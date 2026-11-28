@@ -2,14 +2,6 @@ name: CodeQL
 
 on:
   workflow_call:
-  pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - 'zensical.toml'
-      - '**/*.md'
-  schedule:
-    - cron: '0 6 1 * *'
-  workflow_dispatch:
 
 concurrency:
   group: codeql-${{ github.ref }}
