@@ -1,16 +1,10 @@
 name: CodeQL
 
 on:
-  push:
-    branches: [main]
-  pull_request:
-    branches: [main, 'release/**']
-  schedule:
-    - cron: '23 4 1 * *'   # monthly, 1st of the month
-  workflow_dispatch:
+  workflow_call:
 
 concurrency:
-  group: codeql-${{ github.event.pull_request.number || github.ref }}
+  group: codeql-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:

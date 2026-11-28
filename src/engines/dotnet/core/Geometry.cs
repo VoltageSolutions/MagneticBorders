@@ -1,6 +1,6 @@
 namespace MagneticBorders.Core;
 
-/// <summary>Which side of a window rectangle is meant: Left, Top, Right or Bottom. Used by the seam builder to say which edge of the dragged window is being resized.</summary>
+/// <summary>Which side of a window rectangle is meant: Left, Top, Right, or Bottom. Used by the seam builder to say which edge of the dragged window is being resized.</summary>
 public enum Edge { Left, Top, Right, Bottom }
 
 /// <summary>Physical pixels; R and B exclusive.</summary>
@@ -11,6 +11,11 @@ public readonly record struct Rect(int L, int T, int R, int B)
     /// <summary>Vertical extent in pixels (B minus T).</summary>
     public int Height => B - T;
 }
+
+/// <summary>A screen point in pixels, for example the mouse cursor.</summary>
+/// <param name="X">Horizontal coordinate.</param>
+/// <param name="Y">Vertical coordinate.</param>
+public readonly record struct Point(int X, int Y);
 
 /// <summary>One candidate window in a snapshot: opaque id (the HWND value in the Win32 layer), visual frame, and minimum size.</summary>
 /// <param name="Id">Opaque window identifier; the Win32 layer stores the HWND value.</param>

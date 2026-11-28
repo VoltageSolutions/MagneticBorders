@@ -2,7 +2,7 @@ using System.Runtime.InteropServices;
 
 namespace MagneticBorders.Settings;
 
-/// <summary>Minimal user32 and dwmapi P/Invokes used for window placement, DPI and foreground handling.</summary>
+/// <summary>Minimal user32 and dwmapi P/Invokes used for window placement, DPI, and foreground handling.</summary>
 internal static class NativeMethods
 {
     /// <summary>Screen point in physical pixels (Win32 POINT).</summary>
@@ -19,12 +19,14 @@ internal static class NativeMethods
     [DllImport("user32.dll")] public static extern nint GetForegroundWindow();
     /// <summary>True when the window is minimized.</summary>
     [DllImport("user32.dll")] public static extern bool IsIconic(nint hwnd);
-    /// <summary>Shows, hides, minimizes or restores a window.</summary>
+    /// <summary>Shows, hides, minimizes, or restores a window.</summary>
     [DllImport("user32.dll")] public static extern bool ShowWindow(nint hwnd, int cmd);
     /// <summary>ShowWindow command that restores a minimized window.</summary>
     public const int SW_RESTORE = 9;
     /// <summary>Sets a DWM window attribute (corner preference and border colour).</summary>
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
+    /// <summary>Reads a DWM window attribute (used to read the border colour back).</summary>
+    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hwnd, int attr, out int value, int size);
     /// <summary>Extends the window frame into the client area by the given margins.</summary>
     [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(nint hwnd, ref MARGINS margins);
 
