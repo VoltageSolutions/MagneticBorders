@@ -22,11 +22,11 @@ Out-of-context WinEvent callbacks arrive on the thread that installed the hook, 
 
 ## D-005: Ports and adapters in every engine
 
-Each engine has `core/` (pure geometry), `app/` (drag controller and the ports it needs), `win32/` (adapters), and `host/` (composition root). Dependencies point inward. The geometry and the controller are unit-tested without Windows, and the same structure in three languages makes them easy to compare.
+Each engine has `core/` (pure geometry), `app/` (drag controller and the ports it needs), `win32/` (adapters), and `host/` (composition root). Dependencies point inward. The geometry and the controller are unit-tested without Windows, and the same structure in two languages makes them easy to compare.
 
-## D-006: Three engines, one behaviour
+## D-006: Two engines, one behaviour
 
-The engine exists in C++, Rust, and C# so the languages can be compared for clarity, memory, and responsiveness. Shared `.layout` fixtures in `tests/fixtures/` keep them in agreement: every engine must pass every fixture. C++ is the reference build because PowerToys' FancyZones and module interface are C++.
+The engine exists in C++ and Rust so the languages can be compared for clarity, memory, and responsiveness. Shared `.layout` fixtures in `tests/fixtures/` keep them in agreement: every engine must pass every fixture. C++ is the reference build because PowerToys' FancyZones and module interface are C++.
 
 ## D-007: The trailing flush
 
@@ -46,11 +46,11 @@ Services run in session 0 and cannot see or hook the user's desktop. Start at lo
 
 ## D-011: A local build watcher instead of CI, for now
 
-Gitea has no Windows runners, so `tools/build-watcher.ps1` builds on the developer's Windows PC when a request file appears in `.build/`. Building on request rather than on every save avoids builds of half-written code, and the compact `status-*.json` keeps agents from reading whole logs. Continuous integration followed on GitHub Actions; see D-016.
+Gitea has no Windows runners, so `eng/build-watcher.ps1` builds on the developer's Windows PC when a request file appears in `.build/`. Building on request rather than on every save avoids builds of half-written code, and the compact `status-*.json` keeps agents from reading whole logs. Continuous integration followed on GitHub Actions; see D-016.
 
 ## D-012: Repository layout follows PowerToys
 
-Source lives in `src/` (engines, settings, common), cross-engine tests in `tests/`, docs in `docs/`, tooling in `tools/`. Every engine uses the same folder names so the languages read side by side. Unit tests stay beside their code, which is what each language's tooling expects.
+Source lives in `src/` (engines, settings, common), cross-engine tests in `tests/`, docs in `docs/`, the build in `build.ps1` and `eng/`, and scripts that only the workflows run in `.github/scripts/`. Every engine uses the same folder names so the languages read side by side. Unit tests stay beside their code, which is what each language's tooling expects.
 
 ## D-013: Icon
 
@@ -66,18 +66,18 @@ An earlier build had a runtime pause next to the saved Enabled switch. Two switc
 
 ## D-016: One build entry point
 
-`tools/ci/run.ps1` is the only way to restore, lint, build, test, measure coverage, and publish a part (`cpp`, `rust`, `dotnet`, `settings`, `docs`). Each part has a script in `tools/ci/targets/` that defines only the steps that apply to it. The local build watcher and the GitHub workflows both call `run.ps1`, so a step that passes on the developer's PC passes in CI, and a failure in CI reproduces with the same command. A request to the watcher can name `targets`, `steps`, `arch`, and `ci`. Separate workflow scripts were rejected because two build paths drift apart.
+`build.ps1` is the only way to restore, lint, build, test, measure coverage, and publish a part (`cpp`, `rust`, `settings`, `docs`). Each part has a script in `eng/targets/` that defines only the steps that apply to it. The local build watcher and the GitHub workflows both call `run.ps1`, so a step that passes on the developer's PC passes in CI, and a failure in CI reproduces with the same command. A request to the watcher can name `targets`, `steps`, `arch`, and `ci`. Separate workflow scripts were rejected because two build paths drift apart.
 
 ## D-017: Quality bar
 
 Every part is held to the same bar, and CI enforces it.
 
-- **Lint.** C++: clang-format and clang-tidy, with every finding an error. Rust: rustfmt and clippy with the pedantic group, warnings denied. C# (engine and settings app): `dotnet format` and the .NET analyzers at `latest-recommended`, with warnings as errors. XAML: XamlStyler in passive mode. Docs: a strict Zensical build.
+- **Lint.** C++: clang-format and clang-tidy, with every finding an error. Rust: rustfmt and clippy with the pedantic group, warnings denied. C# (settings app): `dotnet format` and the .NET analyzers at `latest-recommended`, with warnings as errors. XAML: XamlStyler in passive mode. Docs: a strict Zensical build.
 - **Coverage.** The targets match GameControllerForZwift: 40 percent for the project and 60 percent for the lines a pull request changes, configured in `codecov.yml`. The `coverage` step fails below 40 percent line coverage. The goal for `core` and `app` is 80 percent.
 - **Deterministic builds.** Pinned toolchains (`rust-toolchain.toml`, `global.json`), exact package versions with committed lock files (`Cargo.lock`, `packages.lock.json`), locked restores in CI, and `/Brepro` with path remapping, so the same commit gives the same binary.
 - **Architectures.** x64 and ARM64. ARM64 is cross-built and published. Tests, lint, and coverage run on x64.
 
-One strict bar was chosen over per-language leniency so the three engines stay comparable, and a failing check means something is wrong, not that it is noisy.
+One strict bar was chosen over per-language leniency so the two engines stay comparable, and a failing check means something is wrong, not that it is noisy.
 
 ## D-018: Magnetic attraction holds the cursor during Windows' own drag
 

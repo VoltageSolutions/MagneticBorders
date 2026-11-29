@@ -1,8 +1,8 @@
 name: Benchmark
 
-# Runs the C++, Rust, and C# engines through the same scripted workload (tools/bench/bench.ps1) and publishes the
+# Runs the C++ and Rust engines through the same scripted workload (tests/bench/bench.ps1) and publishes the
 # summary table on the run page. Start it by hand (Actions, Benchmark, Run workflow) to pick the run count, the idle time,
-# and the soak length. A pull request that changes the harness runs it with short defaults, so the harness validates itself.
+# and the soak length. The pull request trigger below is commented out, so the workflow runs only by hand.
 #
 # Hosted runners are shared virtual machines and noisy. Use these numbers for trends, leaks (handles, GDI, and USER
 # objects, private bytes per 1,000 drags), and sanity checks. Do not quote absolute latency from them: measure on a
@@ -23,11 +23,10 @@ on:
         description: Drags in the soak scenario per run
         type: number
         default: 300
-  pull_request:
-    paths:
-      - 'tools/bench/**'
-      - 'tools/compare.ps1'
-      - '.github/workflows/bench.yml'
+  # pull_request:
+  #   paths:
+  #     - 'tests/bench/**'
+  #     - '.github/workflows/bench.yml'
 
 concurrency:
   group: bench-${{ github.event.pull_request.number || github.ref }}
@@ -61,14 +60,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: '**/packages.lock.json'
-
       - name: Install Rust toolchain
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
@@ -77,23 +70,20 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            src/engines/rust/target
-          key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/engines/rust/Cargo.lock', 'src/engines/rust/rust-toolchain.toml') }}
+            src/MagneticBorders/rust/target
+          key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-${{ matrix.arch }}-
 
       - uses: actions/cache@v6
         with:
-          path: src/engines/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/engines/cpp/CMakeLists.txt') }}
+          path: src/MagneticBorders/cpp/build/*/_deps
+          key: fetchcontent-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Build C++
-        run: pwsh tools/ci/run.ps1 -Target cpp -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
+        run: pwsh ./build.ps1 -Target cpp -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
 
       - name: Build Rust
-        run: pwsh tools/ci/run.ps1 -Target rust -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
-
-      - name: Build C#
-        run: pwsh tools/ci/run.ps1 -Target dotnet -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
+        run: pwsh ./build.ps1 -Target rust -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
 
       - name: Upload the engines
         uses: actions/upload-artifact@v7
@@ -102,7 +92,6 @@ jobs:
           path: |
             artifacts/cpp/${{ matrix.arch }}
             artifacts/rust/${{ matrix.arch }}
-            artifacts/dotnet/${{ matrix.arch }}
           retention-days: 7
           if-no-files-found: error
 
@@ -134,7 +123,7 @@ jobs:
 
       - name: Run the benchmark
         run: >
-          pwsh tools/bench/bench.ps1
+          pwsh tests/bench/bench.ps1
           -Arch ${{ matrix.arch }}
           -Runs $env:BENCH_RUNS
           -IdleSeconds $env:BENCH_IDLE_SECONDS

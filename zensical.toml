@@ -31,7 +31,6 @@ nav = [
     { "Code tour" = [
       "how-it-works/code-tour/cpp.md",
       "how-it-works/code-tour/rust.md",
-      "how-it-works/code-tour/dotnet.md",
       "how-it-works/code-tour/settings.md",
     ] },
   ] },

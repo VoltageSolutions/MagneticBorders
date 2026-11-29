@@ -1,10 +1,10 @@
 # Benchmarks
 
-The same engine exists in C++, Rust, and C#. The benchmark harness runs all three through one scripted workload, so the choice of which build to keep can rest on numbers instead of impressions. The harness lives in `tools/bench/`.
+The same engine exists in C++ and Rust. The benchmark harness runs both through one scripted workload, so the choice of which build to keep can rest on numbers instead of impressions. The harness lives in `tests/bench/`.
 
 ## What is measured
 
-Every run starts one engine, waits until the named pipe answers `{"cmd":"status"}`, runs the scenarios, and ends the engine with `{"cmd":"quit"}`. Engines take turns in a rotating order (cpp, rust, dotnet; then rust, dotnet, cpp; and so on), so drift in the machine, such as thermal throttling or a background update, does not favor one build. The first run is a warm-up and is left out of the summary.
+Every run starts one engine, waits until the named pipe answers `{"cmd":"status"}`, runs the scenarios, and ends the engine with `{"cmd":"quit"}`. Engines take turns in a rotating order (cpp, rust; then rust, cpp; and so on), so drift in the machine, such as thermal throttling or a background update, does not favor one build. The first run is a warm-up and is left out of the summary.
 
 | Scenario | What it records | Why it matters |
 |---|---|---|
@@ -33,26 +33,25 @@ Context switches and wake-ups are not recorded, because Windows does not expose 
 Use a quiet machine. Close other apps, plug in the power, and leave the mouse alone: the drag scenarios take over the cursor.
 
 1. Quit any running Magnetic Borders. The harness refuses to start when an engine is running, because the engines share one pipe name and one single-instance mutex.
-2. Build and stage the three engines.
+2. Build and stage the two engines.
 
     ```powershell
-    foreach ($t in 'cpp', 'rust', 'dotnet') { pwsh tools/ci/run.ps1 -Target $t -Steps restore,build,publish -Arch x64 }
-    pwsh tools/ci/stage-local.ps1
+    ./build.ps1 -Stage
     ```
 
 3. Run the benchmark.
 
     ```powershell
-    pwsh tools/bench/bench.ps1
+    pwsh tests/bench/bench.ps1
     ```
 
     The defaults are five measured runs per engine, five minutes of idle, 20 drags in each layout, and a soak of 2,000 drags. That takes about an hour and a half. For a quick check, use the short form, which the build watcher also runs for a `compare` request.
 
     ```powershell
-    pwsh tools/compare.ps1
+    pwsh tests/bench/compare.ps1
     ```
 
-The harness uses the builds in `artifacts/local/x64/` first and `artifacts/<target>/x64/` second. Pass `-CppExe`, `-RustExe`, and `-DotnetExe` to name other files. Other useful parameters are `-Engines`, `-Runs`, `-Scenarios`, `-IdleSeconds`, `-Drags`, `-Layouts`, `-SoakDrags`, and `-OutDir`.
+The harness uses the builds in `artifacts/local/x64/` first and `artifacts/<target>/x64/` second. Pass `-CppExe` and `-RustExe` to name other files. Other useful parameters are `-Engines`, `-Runs`, `-Scenarios`, `-IdleSeconds`, `-Drags`, `-Layouts`, `-SoakDrags`, and `-OutDir`.
 
 For the length of the run, the harness replaces `%LOCALAPPDATA%\MagneticBorders\settings.json` with the default settings and puts the original back at the end. Pass `-KeepSettings` to leave the file alone.
 
@@ -60,11 +59,11 @@ Results go to `artifacts/bench/`: `results.json` has every run and every metric,
 
 ### On a virtual machine or a second PC
 
-A second PC is a good second opinion, and a virtual machine is useful for repeatable runs, with caveats. Use a signed-in, unlocked desktop session. A locked session or a disconnected remote desktop session has no input desktop, and the harness falls back to simulated drags or, when it cannot create windows, reports `skipped: no interactive desktop`. Give the machine at least two cores and run it at 100 percent display scaling. Copy `tools/bench/`, `tools/compare.ps1`, and the three published engine folders (`cpp`, `rust`, and `dotnet`), then pass the exe paths with `-CppExe`, `-RustExe`, and `-DotnetExe`. PowerShell 7 is the only requirement. There are no packages to install.
+A second PC is a good second opinion, and a virtual machine is useful for repeatable runs, with caveats. Use a signed-in, unlocked desktop session. A locked session or a disconnected remote desktop session has no input desktop, and the harness falls back to simulated drags or, when it cannot create windows, reports `skipped: no interactive desktop`. Give the machine at least two cores and run it at 100 percent display scaling. Copy `tests/bench/`, `tests/bench/compare.ps1`, and the two published engine folders (`cpp` and `rust`), then pass the exe paths with `-CppExe` and `-RustExe`. PowerShell 7 is the only requirement. There are no packages to install.
 
 ## Run it in GitHub Actions
 
-The **Benchmark** workflow (`.github/workflows/bench.yml`) builds the three engines for x64 and ARM64, runs the harness on a hosted x64 runner and on a Windows 11 on ARM runner, and puts the table on the run page. Start it from Actions with **Run workflow**, and pick the number of runs, the idle seconds, and the soak length. A pull request that changes `tools/bench/` runs it with short settings.
+The **Benchmark** workflow (`.github/workflows/bench.yml`) builds the two engines for x64 and ARM64, runs the harness on a hosted x64 runner and on a Windows 11 on ARM runner, and puts the table on the run page. Start it from Actions with **Run workflow**, and pick the number of runs, the idle seconds, and the soak length. A pull request that changes `tests/bench/` runs it with short settings.
 
 Hosted runners are shared virtual machines, so absolute numbers are noisy. Use them for trends between commits and for leaks, which show up as a steady slope in handles, GDI objects, USER objects, or private bytes, whatever the speed of the machine. Use a quiet local machine for the numbers that decide anything. If a runner cannot create windows at all, the drag and soak rows say `skipped: no interactive desktop`, and the rest of the table is still filled in.
 
@@ -82,7 +81,7 @@ Hosted runners are shared virtual machines, so absolute numbers are noisy. Use t
 Speed and size are only part of the choice of which engine to keep. The numbers sit next to these questions.
 
 - **Maintainability.** How easily can a new contributor read, change, and test the code? Which language will the maintainer still want to use in five years?
-- **Memory safety.** Rust and C# rule out whole classes of memory bugs by design. The C++ build relies on review, clang-tidy, and tests.
+- **Memory safety.** Rust rules out whole classes of memory bugs by design. The C++ build relies on review, clang-tidy, and tests.
 - **PowerToys candidacy.** PowerToys is a C++ and C# code base. A C++ engine fits the existing utilities and their conventions most directly. See [Architecture](architecture.md) for how the engine and the settings app are split.
-- **Build complexity.** Toolchain installs, build time, lock files, and how reproducible the build is. See the [CI scripts](https://github.com/VoltageSolutions/MagneticBorders/tree/main/tools/ci).
+- **Build complexity.** Toolchain installs, build time, lock files, and how reproducible the build is. See the [build scripts](https://github.com/VoltageSolutions/MagneticBorders/tree/main/eng).
 - **CodeQL findings.** The number and severity of open alerts for each language, and how much the queries for each language can see.

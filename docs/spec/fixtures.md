@@ -1,6 +1,6 @@
 # Fixtures
 
-A fixture is a tiny `.layout` text file that describes windows, one drag, and the expected result. Every engine's `fixture-runner` runs the same files in `tests/fixtures/`. They keep three languages in agreement.
+A fixture is a tiny `.layout` text file that describes windows, one drag, and the expected result. Every engine's `fixture-runner` runs the same files in `tests/fixtures/`. They keep the two languages in agreement.
 
 ## Format
 
@@ -82,13 +82,13 @@ fixture-runner tests/fixtures              # PASS or FAIL per file, exit 1 on an
 fixture-runner --print tests/fixtures/02-fancyzones-gaps.layout
 ```
 
-`--print` writes the final frames as `id x,y WxH`, sorted by id. The `compare` target of the build watcher diffs the three engines' output.
+`--print` writes the final frames as `id x,y WxH`, sorted by id. The `compare` target of the build watcher diffs the two engines' output.
 
 ## Adding a fixture
 
 1. Pick the next number and a short name: `10-your-case.layout`.
 2. Add a comment that says what it checks.
 3. Write the layout, the drag, and the expected frames.
-4. Run all three runners. A fixture that fails in one engine is a parity bug.
+4. Run both runners. A fixture that fails in one engine is a parity bug.
 
 Never change a fixture's expected output without updating the matching [spec](magnetic-coupling.md) rule in the same change.

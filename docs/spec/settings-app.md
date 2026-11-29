@@ -52,7 +52,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 |---|---|
 | UI-040 | The app must never read or register a modifier key or hotkey. |
 | UI-041 | The app must never write a setting the schema does not define, and must keep unknown keys. |
-| UI-042 | The app must work with each of the three builds without knowing which is running. It must not show the build name or the word "engine" anywhere. |
+| UI-042 | The app must work with each of the two builds without knowing which is running. It must not show the build name or the word "engine" anywhere. |
 
 ## Smoke test
 

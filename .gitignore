@@ -3,12 +3,12 @@
 artifacts/
 
 # C++
-src/engines/cpp/build/
-src/engines/cpp/out/
+src/MagneticBorders/cpp/build/
+src/MagneticBorders/cpp/out/
 CMakeUserPresets.json
 
 # Rust
-src/engines/rust/target/
+src/MagneticBorders/rust/target/
 
 # .NET
 **/bin/

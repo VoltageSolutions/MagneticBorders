@@ -37,20 +37,6 @@ Windows 10 and 11 draw windows with a thin visible frame, but a window can also 
     }
     ```
 
-=== "C#"
-
-    ```csharp
-    public static unsafe bool TryGetFrame(HWND h, out Rect frame)
-    {
-        RECT r;
-        if (PInvoke.DwmGetWindowAttribute(h,
-                DWMWINDOWATTRIBUTE.DWMWA_EXTENDED_FRAME_BOUNDS,
-                &r, (uint)sizeof(RECT)).Failed) { frame = default; return false; }
-        frame = new Rect(r.left, r.top, r.right, r.bottom);
-        return true;
-    }
-    ```
-
 ## Moving needs the other rectangle
 
 `SetWindowPos` and `DeferWindowPos` expect the **window rect**, with the invisible border. So when MB takes its snapshot, it also reads `GetWindowRect` and stores the difference for each window: four numbers, one per side. When it moves a window, it adds those numbers back to the visual frame it wants.

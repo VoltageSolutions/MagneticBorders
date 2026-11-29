@@ -6,7 +6,7 @@ The specs state, in testable rules, how Magnetic Borders must behave. Every rule
 
 A spec describes one part of the product in plain language, then lists its rules in a table. The rules stay true until a spec changes.
 
-A spec changes in the same change that changes the behavior. A behavior change lands in all three engines (see [Parity](parity.md)).
+A spec changes in the same change that changes the behavior. A behavior change lands in both engines (see [Parity](parity.md)).
 
 ## Words with a fixed meaning
 
@@ -29,7 +29,7 @@ The user-facing names are [Magnetic coupling](magnetic-coupling.md) and [Magneti
 | [Magnetic coupling](magnetic-coupling.md) | `RESIZE` | Eligibility, classifying a drag, seams, propagation, minimums, snap-back, timers. |
 | [Magnetic attraction](magnetic-attraction.md) | `SNAP` | Snapping a moved window to screen edges and other windows, sliding, breakaway, speed. |
 | [Background app](engine.md) | `ENG` | The background app: notification area icon, menu, single instance, logs, start at login. |
-| [Contract](contract.md) | `CFG`, `PIPE` | `settings.json` and the named pipe protocol shared by all four apps. |
+| [Contract](contract.md) | `CFG`, `PIPE` | `settings.json` and the named pipe protocol shared by all three apps. |
 | [Settings app](settings-app.md) | `UI` | The flyout and the full settings window. |
 | [Icon](icon.md) | `ICON` | Shape, colors, gradients, and sizes of the icon. |
 | [Localization](localization.md) | `L10N` | Where user-facing text lives and how it is checked. |

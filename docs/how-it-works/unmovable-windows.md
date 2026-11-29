@@ -23,16 +23,6 @@ MB finds out the hard way. The first move that fails marks that window as banned
     self.shared.banned.borrow_mut().insert(id);
     ```
 
-=== "C#"
-
-    ```csharp
-    if (!PInvoke.SetWindowPos(h, HWND.Null, w.L, w.T, w.Width, w.Height, Flags))
-    {
-        state.Excluded.Add(id);
-        log.Info($"window {id:X} excluded (move failed)");
-    }
-    ```
-
 To move elevated windows, Magnetic Borders itself must run elevated. That is not recommended, because any bug would then run with administrator rights.
 
 ## Hung apps

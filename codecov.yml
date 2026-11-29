@@ -17,16 +17,13 @@ flag_management:
   individual_flags:
     - name: cpp
       paths:
-        - src/engines/cpp/
+        - src/MagneticBorders/cpp/
     - name: rust
       paths:
-        - src/engines/rust/
-    - name: dotnet
-      paths:
-        - src/engines/dotnet/
+        - src/MagneticBorders/rust/
     - name: settings
       paths:
-        - src/settings/
+        - src/MagneticBorders.Settings/
 
 # Ignore specific files or directories
 ignore:
