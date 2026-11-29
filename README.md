@@ -42,7 +42,7 @@ The current app version does not come with an installation wizard. Download the 
 - Running as administrator: resize windows of elevated apps (uiAccess, which needs a signed build installed under Program Files).
 - Packaging: MSIX installer, Microsoft Store listing, and a winget package. Clean uninstall.
 - Updates: automatic updates through MSIX/Store, and an update check against GitHub Releases for the zip build.
-- Support tools: an About page, a "Copy diagnostics" button that bundles logs for bug reports, and issue templates.
+- Support tools: a detailed logging switch in the settings app, a "Copy diagnostics" button that bundles logs for bug reports, and issue templates.
 - Privacy policy (Magnetic Borders does not collect your data)
 - Accessibility checks in CI pipeline
 - Localization

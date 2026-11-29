@@ -37,7 +37,7 @@ The classes are `TrayIcon` (C++) and `Tray` in `app.rs` (Rust).
 | Click | Action |
 |---|---|
 | Left | Starts `MagneticBorders.Settings.exe --flyout`. If the settings app is missing, the notification area menu opens instead. |
-| Right | Opens the context menu: a header, the **Enabled** checkbox, **Settings...**, and **Exit**. |
+| Right | Opens the context menu: a header, the **Enabled** checkbox, **Settings…**, and **Exit**. |
 
 The tooltip names the build and adds "disabled" when the master switch is off.
 

@@ -4,7 +4,7 @@ Magnetic Borders and its settings app are two separate programs. Magnetic Border
 
 ## The settings file
 
-All settings live in `%LOCALAPPDATA%\MagneticBorders\settings.json`. The settings app writes it. It saves to a temporary file in the same folder and then swaps it in, so MB never reads a half-written file. It keeps any keys it does not know. One of its own keys is `ui.flyout_backdrop`, the flyout background (`translucent` or `solid`). Magnetic Borders ignores it.
+All settings live in `%LOCALAPPDATA%\MagneticBorders\settings.json`. The settings app writes it, and so does the notification area menu's **Enabled** checkbox. Each saves to a temporary file in the same folder and then swaps it in, so MB never reads a half-written file. Each keeps any keys it does not know. One key belongs to the settings app: `ui.flyout_backdrop`, the flyout background (`translucent` or `solid`). Magnetic Borders ignores it. One belongs to the engine: `logging.verbose`, which turns detailed logging on while it is `true`. The settings app keeps it as it is.
 
 MB watches the folder on a background thread. The Windows calls are `FindFirstChangeNotification` in C++, and `ReadDirectoryChangesW` in Rust. That thread does not read anything. It only posts a message to the UI thread. The UI thread waits 100 ms, because editors write in several steps, then reads the file and applies it. If the file does not parse, MB keeps its old settings.
 
@@ -16,7 +16,7 @@ For live things that are not settings, Magnetic Borders runs a **named pipe** se
 
 The settings app uses it for three jobs.
 
-- `status` asks which build runs, its version, and drag counts. The app asks every 2 seconds while a window is open.
+- `status` asks which build runs, its version, and drag counts. The app asks every 2 seconds while it runs.
 - `reload` tells Magnetic Borders to read the file now.
 - `quit` stops MB.
 
@@ -99,7 +99,7 @@ There is no view to bind in the main app, so MVVM does not apply there. The near
 2. The `app` layer owns the ports.
 3. One composition root builds the object graph.
 4. One thread runs everything Win32. Other threads only post messages to it.
-5. No modifier keys, and no globals beyond the one hook slot.
+5. No modifier keys, and no globals beyond one slot per hook (the WinEvent hook and the mouse hook).
 
 ### Read the code
 
