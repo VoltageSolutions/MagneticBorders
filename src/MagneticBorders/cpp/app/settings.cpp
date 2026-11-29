@@ -48,6 +48,9 @@ std::optional<Settings> parse_settings(std::string_view text) {
         s.snap_screen_edges = get_bool(*sn, "screen_edges", s.snap_screen_edges);
         s.snap_windows = get_bool(*sn, "windows", s.snap_windows);
     }
+    if (const json* lg = get_obj(doc, "logging")) {
+        s.logging_verbose = get_bool(*lg, "verbose", s.logging_verbose);
+    }
     if (const auto it = doc.find("excluded_apps"); it != doc.end() && it->is_array()) {
         for (const auto& e : *it)
             if (e.is_string() && !e.get<std::string>().empty())

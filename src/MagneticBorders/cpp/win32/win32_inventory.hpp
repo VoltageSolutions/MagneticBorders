@@ -23,6 +23,9 @@ public:
     /// Writes the `diag: move result` line when a diagnostics log is set.
     void report_move_result(WindowId id, const std::optional<Rect>& held) override;
 
+    /// Sets the log that receives the verbose `diag:` lines, or null for none. UI thread.
+    void set_diagnostics(Log* diagnostics) noexcept { diagnostics_ = diagnostics; }
+
 private:
     WindowRegistry& registry_;
     Log* diagnostics_;

@@ -34,7 +34,6 @@ pub fn pointer_release_line(cursor: Point, expected: Point) -> String {
     format!("diag: pointer release cursor={} expected={}", point_text(cursor), point_text(expected))
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;

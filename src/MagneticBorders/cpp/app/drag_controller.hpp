@@ -83,6 +83,8 @@ public:
     void set_snap_active(bool active) { snap_active_ = active; }
     /// Sets the attraction tunables; takes effect on the next drag. UI thread.
     void set_snap_options(const SnapOptions& options) { opts_.snap = options; }
+    /// Turns the verbose `diag:` lines on or off from the next event (ENG-008).
+    void set_verbose(bool verbose) { opts_.verbose = verbose; }
     /// Number of move drags handled by attraction since start.
     [[nodiscard]] std::uint64_t move_drags() const { return move_drags_; }
     /// Number of times an edge started being held since start.

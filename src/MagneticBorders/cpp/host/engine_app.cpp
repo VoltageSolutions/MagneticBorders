@@ -85,12 +85,11 @@ class EngineApp final : public win32::MessageHandler {
 public:
     /// Constructs the adapters and the controller and connects the timer to it.
     explicit EngineApp(const EngineOptions& opts)
-        : log_(win32::log_path(kEngineId), opts.console, opts.verbose), registry_({}),
-          inventory_(registry_, opts.verbose ? &log_ : nullptr),
-          mover_(registry_, opts.verbose ? &log_ : nullptr),
+        : log_(win32::log_path(kEngineId), opts.console, false), registry_({}),
+          inventory_(registry_), mover_(registry_),
           controller_(inventory_, mover_, clock_, timer_, log_,
-                      ControllerOptions{12, "MagneticBorders.Cpp", opts.verbose}),
-          verbose_(opts.verbose), started_(std::chrono::steady_clock::now()) {
+                      ControllerOptions{12, "MagneticBorders.Cpp", false}),
+          cli_verbose_(opts.verbose), started_(std::chrono::steady_clock::now()) {
         timer_.set_sink(controller_);
     }
 
@@ -98,7 +97,6 @@ public:
     int run() {
         log_.info(std::string("Magnetic Borders (C++) ") + std::string(kVersion) +
                   " starting, pid " + std::to_string(GetCurrentProcessId()));
-        if (verbose_) win32::log_system_diagnostics(log_);
         BOOL full_drag = TRUE;
         SystemParametersInfoW(SPI_GETDRAGFULLWINDOWS, 0, &full_drag, 0);
         if (!full_drag)
@@ -213,6 +211,7 @@ private:
         refresh_glue();
         refresh_snap();
         if (tray_) tray_->set_tooltip(tooltip());
+        set_verbose(cli_verbose_ || s.logging_verbose, initial);
         if (initial || s.start_at_login != prev.start_at_login) {
             win32::set_start_at_login(s.start_at_login, win32::exe_path());
             log_.info(std::string("start_at_login=") + (s.start_at_login ? "true" : "false"));
@@ -227,8 +226,26 @@ private:
                       " snap_max_speed=" + std::to_string(s.snap_max_speed) +
                       " snap_screen_edges=" + (s.snap_screen_edges ? "on" : "off") +
                       " snap_windows=" + (s.snap_windows ? "on" : "off") +
-                      " excluded_apps=" + std::to_string(s.excluded_apps.size()));
+                      " excluded_apps=" + std::to_string(s.excluded_apps.size()) +
+                      " verbose_logging=" + (s.logging_verbose ? "on" : "off"));
         }
+    }
+
+    /// Turns verbose logging on or off for the log, the controller, the inventory, and the mover (ENG-008, ENG-009).
+    /// Turning it on writes the system report (ENG-080).
+    void set_verbose(bool on, bool initial) {
+        if (!initial && on == verbose_) return;
+        verbose_ = on;
+        log_.set_debug(on);
+        controller_.set_verbose(on);
+        inventory_.set_diagnostics(on ? &log_ : nullptr);
+        mover_.set_diagnostics(on ? &log_ : nullptr);
+        if (!initial || on) {
+            const char* source = cli_verbose_ ? "--verbose" : "logging.verbose";
+            log_.info(std::string("verbose logging ") + (on ? "on" : "off") + " (" +
+                      (on ? source : "logging.verbose") + ")");
+        }
+        if (on) win32::log_system_diagnostics(log_);
     }
 
     /// Reads and parses settings.json; a missing file gives defaults, an unparsable file keeps the previous settings.
@@ -341,7 +358,8 @@ private:
     DragController controller_;
     Settings settings_;
     std::atomic<bool> alive_{true};
-    bool verbose_;
+    bool cli_verbose_;
+    bool verbose_{false};
     std::chrono::steady_clock::time_point started_;
     HWND hwnd_{};
     UINT taskbar_created_{0};

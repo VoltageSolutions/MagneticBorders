@@ -228,6 +228,44 @@ TEST(Win32FileLog, TruncatesFilesOverOneMegabyte) {
     EXPECT_LT(fs::file_size(file), 1024u);
 }
 
+TEST(Win32FileLog, DebugOutputCanBeSwitchedWhileRunning) {  // ENG-008
+    const auto file = win32::data_dir() / L"test-c.log";
+    std::error_code ec;
+    fs::remove(file, ec);
+    {
+        win32::FileLog log(file, false, false);
+        log.debug("before");
+        log.set_debug(true);
+        EXPECT_TRUE(log.debug_enabled());
+        log.debug("during");
+        log.set_debug(false);
+        log.debug("after");
+    }
+    const auto text = slurp(file);
+    EXPECT_EQ(text.find("before"), std::string::npos);
+    EXPECT_NE(text.find("during"), std::string::npos);
+    EXPECT_EQ(text.find("after"), std::string::npos);
+}
+
+TEST(Win32FileLog, RollsOverToDotOneWhenItGrowsPastTheLimit) {  // ENG-054
+    const auto file = win32::data_dir() / L"test-d.log";
+    auto old = file;
+    old += L".1";
+    std::error_code ec;
+    fs::remove(file, ec);
+    fs::remove(old, ec);
+    {
+        win32::FileLog log(file, false, false, 200);
+        for (int i = 0; i < 10; ++i)
+            log.info("line " + std::to_string(i) + " " + std::string(20, 'x'));
+    }
+    ASSERT_TRUE(fs::exists(old));
+    EXPECT_LT(fs::file_size(file), 200u);
+    EXPECT_LT(fs::file_size(old), 260u);
+    EXPECT_NE(slurp(file).find("line 9"), std::string::npos);
+    fs::remove(old, ec);
+}
+
 TEST(Win32System, SteadyClockNeverGoesBackwards) {
     win32::SteadyClock clock;
     const auto a = clock.now_ms();

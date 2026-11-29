@@ -8,10 +8,12 @@ Each build is a background Windows app with a notification area icon, a context 
 |---|---|
 | ENG-001 | The engine must use the Windows subsystem, so no console window opens by default. |
 | ENG-002 | `--console` must allocate a console and mirror the log to it. |
-| ENG-003 | `--verbose` must enable verbose logging. |
+| ENG-003 | `--verbose` must turn verbose logging on for that run, whatever `logging.verbose` says. It must not change `settings.json`. |
 | ENG-004 | The engine must always write the log file, with or without `--console`. |
 | ENG-005 | At startup the engine must check `SPI_GETDRAGFULLWINDOWS` and log a warning if it is off. |
 | ENG-006 | The engine must log its build name, version, and pid at startup. |
+| ENG-008 | Verbose logging is on while `--verbose` was given or `logging.verbose` is `true` ([contract](contract.md)). A change to `logging.verbose` must take effect when the engine applies the new settings, without a restart. |
+| ENG-009 | When verbose logging turns on or off, the engine must write `verbose logging on (--verbose)`, `verbose logging on (logging.verbose)`, or `verbose logging off (logging.verbose)`. Starting with verbose logging off writes no line. |
 | ENG-007 | An unhandled startup error must show a message box titled `Magnetic Borders - fatal error`. |
 
 ## Single instance
@@ -57,6 +59,7 @@ Each build is a background Windows app with a notification area icon, a context 
 | ENG-051 | The engine must truncate the log file at startup if it is larger than 1 MB. |
 | ENG-052 | The engine must count `drags` (resize drags seen) and `glued_drags` (drags that built a seam). |
 | ENG-053 | The version must come from one source per build system (see [CONTRIBUTING.md](https://github.com/VoltageSolutions/MagneticBorders/blob/main/CONTRIBUTING.md#versioning)). |
+| ENG-054 | While running, a log file that grows past 8 MB must be renamed to `<engine>.log.1`, replacing an older one, and a new `<engine>.log` started. |
 
 ## Start at login
 
@@ -75,35 +78,36 @@ Each build is a background Windows app with a notification area icon, a context 
 
 ## Diagnostics
 
-Verbose logging records how each move batch is applied and what the system looks like, so a report of flicker or a refused size can be traced to a cause. Without `--verbose` the engine writes none of these lines and makes none of the extra reads they need.
+Verbose logging records how each move batch is applied and what the system looks like, so a report of flicker or a refused size can be traced to a cause. While verbose logging is off (ENG-008), the engine writes none of these lines and makes none of the extra reads they need.
 
 | ID | Rule |
 |---|---|
-| ENG-080 | With `--verbose`, the engine must write one `diag: system` line and one `diag: monitor` line per monitor at startup, after the startup line and before the first drag. |
-| ENG-081 | With `--verbose`, every move batch must write one `move: batch` line, then one `move: hwnd` line per window in the batch. |
-| ENG-082 | With `--verbose`, a window left out of a batch must write a `move: skipped` line. |
-| ENG-083 | With `--verbose`, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback must write a `move: SetWindowPos failed` line. |
-| ENG-084 | Without `--verbose`, the mover must not read back window rectangles, measure time or build any of these lines. |
+| ENG-080 | When verbose logging turns on, the engine must write one `diag: system` line and one `diag: monitor` line per monitor. At startup these come after the startup line and before the first drag. |
+| ENG-081 | With verbose logging on, every move batch must write one `move: batch` line, then one `move: hwnd` line per window in the batch. |
+| ENG-082 | With verbose logging on, a window left out of a batch must write a `move: skipped` line. |
+| ENG-083 | With verbose logging on, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback must write a `move: SetWindowPos failed` line. |
+| ENG-084 | While verbose logging is off, the mover must not read back window rectangles, measure time or build any of these lines. |
 | ENG-085 | Both engines must write the same text after the log prefix. The prefix (time stamp and level) may differ. |
-| ENG-086 | With `--verbose`, taking the snapshot at the start of a drag must write one `diag: window` line per candidate window, the dragged window included when it is eligible. |
-| ENG-087 | With `--verbose`, the end of a move (not a resize) must write one `diag: move result` line after the `move end` line. |
-| ENG-088 | With `--verbose`, each mouse movement that the pointer hook changes must write `diag: pointer hold proposed=x,y cursor=x,y window=l,t,r,b`: the position Windows proposed, the cursor position the engine set, and the window frame that position gives. Movements let through unchanged write nothing. |
-| ENG-089 | With `--verbose`, a mouse button release seen by the pointer hook during a move must write `diag: pointer release cursor=x,y expected=x,y`: the position of the release event and the last cursor position the engine set or let through. |
+| ENG-086 | With verbose logging on, taking the snapshot at the start of a drag must write one `diag: window` line per candidate window, the dragged window included when it is eligible. |
+| ENG-087 | With verbose logging on, the end of a move (not a resize) must write one `diag: move result` line after the `move end` line. |
+| ENG-088 | With verbose logging on, each mouse movement that the pointer hook changes must write `diag: pointer hold proposed=x,y cursor=x,y window=l,t,r,b`: the position Windows proposed, the cursor position the engine set, and the window frame that position gives. Movements let through unchanged write nothing. |
+| ENG-089 | With verbose logging on, a mouse button release seen by the pointer hook during a move must write `diag: pointer release cursor=x,y expected=x,y`: the position of the release event and the last cursor position the engine set or let through. |
 
 ### Capture a log
 
-1. Exit Magnetic Borders from its notification area menu. Only one instance runs at a time.
-1. Start the engine from a terminal with `--verbose`. Add `--console` to watch the lines live.
+1. Open `%LOCALAPPDATA%\MagneticBorders\settings.json` in a text editor and add `"logging": { "verbose": true }` to the top-level object. Save the file. The running engine turns verbose logging on within a moment and writes `verbose logging on (logging.verbose)`.
+1. Reproduce the problem with a short drag.
+1. Attach `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`, and `<engine>.log.1` when it exists. The settings app writes `settings.log` in the same folder (see [settings app](settings-app.md#diagnostics)).
+1. Set `"verbose"` back to `false`, or remove the `logging` key.
 
-   | Engine | Command |
-   |---|---|
-   | C++ | `MagneticBorders.Cpp.exe --verbose` |
-   | Rust | `magnetic-borders-rs.exe --verbose` (`-v` also works) |
+To capture one run instead, exit Magnetic Borders from its notification area menu and start the engine from a terminal with `--verbose`. Add `--console` to watch the lines live. The flag does not change `settings.json`.
 
-1. Reproduce the problem with a short drag, then exit the engine.
-1. Attach `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`. The settings app writes `settings.log` in the same folder (see [settings app](settings-app.md#diagnostics)).
+| Engine | Command |
+|---|---|
+| C++ | `MagneticBorders.Cpp.exe --verbose` |
+| Rust | `magnetic-borders-rs.exe --verbose` (`-v` also works) |
 
-A drag writes many lines, and the engine trims the file only at startup when it is over 1 MB. Capture one problem per run.
+A drag writes many lines. The engine trims the file at startup when it is over 1 MB and rolls it over to `<engine>.log.1` while running when it passes 8 MB (ENG-051, ENG-054). Capture one problem at a time.
 
 ### Start-up lines
 

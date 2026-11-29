@@ -170,36 +170,68 @@ pub fn set_run_at_login(exe: Option<&std::path::Path>) -> Result<(), String> {
 }
 
 struct LogInner {
+    path: std::path::PathBuf,
     file: std::cell::RefCell<std::fs::File>,
     console: std::cell::RefCell<Option<std::fs::File>>,
-    debug: bool,
+    debug: std::cell::Cell<bool>,
+    bytes: std::cell::Cell<u64>,
+    roll_bytes: u64,
 }
 
-/// File logger (truncated at 1 MB on start) that can mirror to a console. Clone = shared handle.
+/// File logger that can mirror to a console. Clone = shared handle; UI thread only. The file is truncated at start
+/// when it is over 1 MB (ENG-051). While running, a file that grows past 8 MB is renamed to `<name>.1`, replacing an
+/// older one, and a new file is started (ENG-054).
 #[derive(Clone)]
 pub struct AppLog(std::rc::Rc<LogInner>);
 
 impl AppLog {
+    /// Size at which a running log is rolled over to `<name>.1`.
+    pub const ROLL_BYTES: u64 = 8 * 1024 * 1024;
+
     /// Opens (or creates) the log file; `console` mirrors to CONOUT$, `debug` enables debug lines.
     pub fn open(path: &std::path::Path, console: bool, debug: bool) -> AppLog {
+        Self::open_with_limit(path, console, debug, Self::ROLL_BYTES)
+    }
+
+    /// Like `open`, with the roll-over size in bytes (for tests).
+    pub fn open_with_limit(path: &std::path::Path, console: bool, debug: bool, roll_bytes: u64) -> AppLog {
         if let Some(dir) = path.parent() {
             let _ = std::fs::create_dir_all(dir);
         }
-        let big = std::fs::metadata(path).is_ok_and(|m| m.len() > 1024 * 1024);
+        let size = std::fs::metadata(path).map_or(0, |m| m.len());
+        let big = size > 1024 * 1024;
+        let file = Self::open_file(path, big);
+        let console = if console { std::fs::OpenOptions::new().write(true).open("CONOUT$").ok() } else { None };
+        AppLog(std::rc::Rc::new(LogInner {
+            path: path.to_path_buf(),
+            file: std::cell::RefCell::new(file),
+            console: std::cell::RefCell::new(console),
+            debug: std::cell::Cell::new(debug),
+            bytes: std::cell::Cell::new(if big { 0 } else { size }),
+            roll_bytes,
+        }))
+    }
+
+    fn open_file(path: &std::path::Path, truncate: bool) -> std::fs::File {
         let mut o = std::fs::OpenOptions::new();
         o.create(true);
-        if big {
+        if truncate {
             o.write(true).truncate(true);
         } else {
             o.append(true);
         }
-        let file = o.open(path).unwrap_or_else(|_| std::fs::File::open("NUL").expect("NUL"));
-        let console = if console { std::fs::OpenOptions::new().write(true).open("CONOUT$").ok() } else { None };
-        AppLog(std::rc::Rc::new(LogInner {
-            file: std::cell::RefCell::new(file),
-            console: std::cell::RefCell::new(console),
-            debug,
-        }))
+        o.open(path).unwrap_or_else(|_| std::fs::File::open("NUL").expect("NUL"))
+    }
+
+    /// Turns debug output on or off.
+    pub fn set_debug(&self, on: bool) {
+        self.0.debug.set(on);
+    }
+
+    /// Whether debug output is on.
+    #[must_use]
+    pub fn debug_enabled(&self) -> bool {
+        self.0.debug.get()
     }
 
     /// Writes a warning line.
@@ -218,6 +250,23 @@ impl AppLog {
         if let Some(c) = self.0.console.borrow_mut().as_mut() {
             let _ = c.write_all(format!("[{level}] {msg}\r\n").as_bytes());
         }
+        let bytes = self.0.bytes.get() + line.len() as u64;
+        if bytes >= self.0.roll_bytes {
+            self.roll_over();
+        } else {
+            self.0.bytes.set(bytes);
+        }
+    }
+
+    fn roll_over(&self) {
+        let mut old = self.0.path.as_os_str().to_owned();
+        old.push(".1");
+        let mut file = self.0.file.borrow_mut();
+        // Close the file before renaming it: Windows refuses to rename an open file.
+        *file = std::fs::File::open("NUL").expect("NUL");
+        let _ = std::fs::rename(&self.0.path, old); // replaces an older <name>.1
+        *file = Self::open_file(&self.0.path, true);
+        self.0.bytes.set(0);
     }
 }
 
@@ -226,7 +275,7 @@ impl Log for AppLog {
         self.write("info", msg);
     }
     fn debug(&self, msg: &str) {
-        if self.0.debug {
+        if self.0.debug.get() {
             self.write("debug", msg);
         }
     }
@@ -256,6 +305,40 @@ mod tests {
         let text = std::fs::read_to_string(&path).unwrap();
         assert!(text.contains("[info] hello") && text.contains("[warn] careful") && text.contains("[debug] shown"));
         assert!(!text.contains("hidden"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn app_log_debug_output_can_be_switched_while_running() {
+        // ENG-008
+        let dir = std::env::temp_dir().join(format!("mb-win32-log-switch-{}", std::process::id()));
+        let path = dir.join("test.log");
+        let log = AppLog::open(&path, false, false);
+        log.debug("before");
+        log.set_debug(true);
+        assert!(log.debug_enabled());
+        log.debug("during");
+        log.set_debug(false);
+        log.debug("after");
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.contains("before") && text.contains("during") && !text.contains("after"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn app_log_rolls_over_to_dot_one_when_it_grows_past_the_limit() {
+        // ENG-054
+        let dir = std::env::temp_dir().join(format!("mb-win32-log-roll-{}", std::process::id()));
+        let path = dir.join("test.log");
+        let old = dir.join("test.log.1");
+        let log = AppLog::open_with_limit(&path, false, false, 200);
+        for i in 0..10 {
+            log.info(&format!("line {i} {}", "x".repeat(20)));
+        }
+        assert!(old.exists());
+        assert!(std::fs::metadata(&path).unwrap().len() < 200);
+        assert!(std::fs::read_to_string(&path).unwrap().contains("line 9"));
+        drop(log);
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

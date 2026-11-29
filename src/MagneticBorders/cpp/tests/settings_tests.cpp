@@ -50,6 +50,13 @@ TEST(Settings, ClampsAndIgnoresWrongTypes) {
     EXPECT_EQ(s->excluded_apps, (std::vector<std::string>{"x.exe"}));
 }
 
+TEST(Settings, LoggingVerbose) {  // CFG-019
+    EXPECT_FALSE(parse_settings("{}")->logging_verbose);
+    EXPECT_TRUE(parse_settings(R"({"logging":{"verbose":true}})")->logging_verbose);
+    EXPECT_FALSE(parse_settings(R"({"logging":{"verbose":"yes"}})")->logging_verbose);
+    EXPECT_FALSE(parse_settings(R"({"logging":true})")->logging_verbose);
+}
+
 TEST(Settings, BadJsonIsRejectedSoCallerKeepsPrevious) {
     EXPECT_FALSE(parse_settings(""));
     EXPECT_FALSE(parse_settings("{ not json"));

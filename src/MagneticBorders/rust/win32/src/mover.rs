@@ -43,6 +43,11 @@ impl Win32Mover {
         Self { shared, diagnostics: Some(log) }
     }
 
+    /// The log for the verbose `move:` lines while its debug output is on (ENG-008).
+    fn diag(&self) -> Option<&AppLog> {
+        self.diagnostics.as_ref().filter(|l| l.debug_enabled())
+    }
+
     fn window_rect(&self, id: u64, f: Rect) -> Rect {
         let o = self.shared.offsets.borrow().get(&id).copied().unwrap_or(Rect::new(0, 0, 0, 0));
         Rect::new(f.l + o.l, f.t + o.t, f.r + o.r, f.b + o.b)
@@ -100,13 +105,13 @@ impl WindowMover for Win32Mover {
             let banned = self.shared.banned.borrow().contains(&id);
             let hung = !banned && unsafe { IsHungAppWindow(hwnd_of(id)).as_bool() };
             if banned || hung {
-                if let Some(log) = &self.diagnostics {
+                if let Some(log) = self.diag() {
                     log.debug(&skip_line(id, if banned { "banned" } else { "hung" }));
                 }
                 continue;
             }
             items.push((id, self.window_rect(id, f)));
-            if self.diagnostics.is_some() {
+            if self.diag().is_some() {
                 frames.push(f);
             }
         }
@@ -117,13 +122,13 @@ impl WindowMover for Win32Mover {
         let mut deferred = true;
         if let Err(failure) = Self::batch(&items, flags) {
             deferred = false;
-            if let Some(log) = &self.diagnostics {
+            if let Some(log) = self.diag() {
                 log.debug(&deferred_failure_line(failure.step, failure.id, failure.error));
             }
             for &(id, r) in &items {
                 let res = unsafe { SetWindowPos(hwnd_of(id), None, r.l, r.t, r.width(), r.height(), flags) };
                 if let Err(e) = res {
-                    if let Some(log) = &self.diagnostics {
+                    if let Some(log) = self.diag() {
                         log.debug(&set_window_pos_failure_line(id, win32_code(&e)));
                     }
                     self.shared.banned.borrow_mut().insert(id);
@@ -132,7 +137,7 @@ impl WindowMover for Win32Mover {
         }
         let elapsed_us = started.elapsed().as_micros();
         let actual: Vec<Option<Rect>> = items.iter().map(|&(id, _)| frame_bounds(hwnd_of(id))).collect();
-        if let Some(log) = &self.diagnostics {
+        if let Some(log) = self.diag() {
             Self::log_batch(log, &items, &frames, &actual, (deferred, flags.0, elapsed_us));
         }
         items.iter().zip(actual).filter_map(|(&(id, _), f)| f.map(|f| (id, f))).collect()

@@ -27,7 +27,8 @@ The two engines and the settings app share two interfaces: the file `settings.js
   },
   "ui": { "flyout_backdrop": "translucent" },
   "excluded_apps": [],
-  "start_at_login": false
+  "start_at_login": false,
+  "logging": { "verbose": false }
 }
 ```
 
@@ -43,7 +44,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-006 | `snap.distance_px` must be an integer from 0 to 64, default 16. It is the pull-in distance of Magnetic attraction. |
 | CFG-007 | `excluded_apps` must be an array of executable names, default empty (no apps are excluded by default). |
 | CFG-008 | `start_at_login` must be a boolean, default `false`. |
-| CFG-009 | Retired. Engines used to ignore `snap.*`; Magnetic attraction now uses it. |
+| CFG-009 | Retired. |
 | CFG-010 | A key that is missing or has the wrong type must fall back to its default. |
 | CFG-011 | A number outside its range must be clamped into range. |
 | CFG-012 | A blank string in `excluded_apps` must be ignored. |
@@ -53,13 +54,14 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-016 | `snap.max_speed` must be an integer from 100 to 5000, default 600, in effective pixels per second. |
 | CFG-017 | `snap.screen_edges` must be a boolean, default `true`. |
 | CFG-018 | `snap.windows` must be a boolean, default `true`. |
+| CFG-019 | `logging.verbose` must be a boolean, default `false`. It turns verbose logging on in the engine (see [engine](engine.md), ENG-008). The settings app must ignore it and preserve it. |
 
 ### Reading and writing
 
 | ID | Rule |
 |---|---|
 | CFG-020 | A text that is not a JSON object must be treated as a parse error: the engine keeps its previous settings and logs a warning. |
-| CFG-021 | The settings app must preserve unknown keys when it saves, including unknown keys inside `glue`, `snap`, and `ui`. |
+| CFG-021 | The settings app must preserve unknown keys when it saves, including unknown keys inside `glue`, `snap`, `ui`, and `logging`. |
 | CFG-022 | Every writer must write atomically: a temp file in the same directory, then a replace. |
 | CFG-023 | Parsing must be a pure function with no file or OS access, so it can be unit-tested. |
 

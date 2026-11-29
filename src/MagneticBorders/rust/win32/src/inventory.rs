@@ -40,6 +40,11 @@ impl Win32Inventory {
         self
     }
 
+    /// The log for the verbose `diag:` lines while its debug output is on (ENG-008).
+    fn diag(&self) -> Option<&AppLog> {
+        self.diagnostics.as_ref().filter(|l| l.debug_enabled())
+    }
+
     /// File name of the executable of a process (for example `app.exe`), or `None` when it cannot be read.
     fn exe_file_name(pid: u32) -> Option<String> {
         unsafe {
@@ -183,7 +188,7 @@ unsafe extern "system" fn enum_cb(h: HWND, lp: LPARAM) -> BOOL {
                     .borrow_mut()
                     .insert(id, Rect::new(wr.l - frame.l, wr.t - frame.t, wr.r - frame.r, wr.b - frame.b));
                 ctx.out.push(WinInfo { id, frame, min_w: ctx.min.0, min_h: ctx.min.1 });
-                if let Some(log) = &ctx.inv.diagnostics {
+                if let Some(log) = ctx.inv.diag() {
                     Win32Inventory::log_candidate(log, h, frame, wr, ctx.dragged);
                 }
             }
@@ -227,7 +232,7 @@ impl WindowInventory for Win32Inventory {
     }
 
     fn report_move_result(&mut self, id: u64, held: Option<Rect>) {
-        let Some(log) = &self.diagnostics else { return };
+        let Some(log) = self.diag() else { return };
         let h = hwnd_of(id);
         let mut wr = RECT::default();
         let rect = unsafe { GetWindowRect(h, &raw mut wr) }.ok().map(|()| from_rect(wr));
