@@ -16,16 +16,17 @@ Dependencies point one way: `app` references `core`, and `tests` references `cor
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `Program` | static class | `src/MagneticBorders.Settings/app/Program.cs` | Entry point. Enforces a single instance and starts WinUI. | `App`, `AppInstance` |
-| `App` | class | `src/MagneticBorders.Settings/app/App.xaml.cs` | Application root. Owns the shared `ViewModel`, the 2 second poll, and the one window or flyout. | `Program`, `MainWindow`, `FlyoutWindow`, `SettingsViewModel` |
+| `Program` | static class | `src/MagneticBorders.Settings/app/Program.cs` | Entry point. Enforces a single instance and starts WinUI. `--smoke` skips the single-instance check for the smoke test. | `App`, `AppInstance` |
+| `App` | class | `src/MagneticBorders.Settings/app/App.xaml.cs` | Application root. Owns the shared `ViewModel`, the 2 second poll, and the one window or flyout. With `--smoke`, `RunSmoke` opens the window and the flyout, then exits. | `Program`, `MainWindow`, `FlyoutWindow`, `SettingsViewModel` |
 | `App.xaml` | XAML | `src/MagneticBorders.Settings/app/App.xaml` | Merges the WinUI 3 control styles. | `App` |
-| `MainWindow` | class | `src/MagneticBorders.Settings/app/MainWindow.xaml.cs` | Full settings window code-behind: title bar, size, remove/add/open-spec handlers. | `App.ViewModel`, `NativeMethods` |
+| `MainWindow` | class | `src/MagneticBorders.Settings/app/MainWindow.xaml.cs` | Full settings window code-behind: title bar, size, and the remove and add handlers for excluded apps. | `App.ViewModel`, `NativeMethods` |
 | `MainWindow.xaml` | XAML | `src/MagneticBorders.Settings/app/MainWindow.xaml` | One scrolling page of settings cards in groups: General, Magnetic coupling, Magnetic attraction, Flyout, Excluded apps, and About. | `SettingsViewModel`, `Fmt` |
-| `FlyoutWindow` | class | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml.cs` | Flyout: borderless, topmost, placed near the notification area, closes on focus loss. `ApplyBackdrop` sets the background. | `App`, `NativeMethods`, `SettingsViewModel` |
+| `FlyoutWindow` | class | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml.cs` | Flyout: borderless, topmost, placed near the notification area, closes on focus loss. `ApplyBackdrop` sets the background, and DWM sets the rounded corners and the grey border. Each opening writes `FlyoutDiagnostics` lines to `settings.log`. | `App`, `NativeMethods`, `SettingsViewModel` |
 | `FlyoutWindow.xaml` | XAML | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml` | Flyout layout: header, an Enabled toggle, Magnetic coupling, and Magnetic attraction toggles, and an Open settings button. `SolidFill` is the opaque background used by the solid setting. | `SettingsViewModel` |
 | `Fmt` | static class | `src/MagneticBorders.Settings/app/Fmt.cs` | Looks up strings in `Resources.resw` (`Get`) and formats them for `x:Bind` function bindings (`Px`, `Drags`, `StatusLine`, `Summary`, `Version`). | `MainWindow.xaml`, `EngineStatus` |
 | `Strings/en-US/Resources.resw` | resources | `src/MagneticBorders.Settings/app/Strings/en-US/Resources.resw` | Every user-facing string. XAML picks them up through `x:Uid`, code through `Fmt.Get`. | `MainWindow.xaml`, `FlyoutWindow.xaml`, `Fmt` |
-| `NativeMethods` | internal static class | `src/MagneticBorders.Settings/app/NativeMethods.cs` | `user32` and `dwmapi` P/Invokes: cursor, DPI, foreground, rounded corners. Also holds the `POINT` struct. | `FlyoutWindow`, `MainWindow` |
+| `NativeMethods` | internal static class | `src/MagneticBorders.Settings/app/NativeMethods.cs` | `user32` and `dwmapi` P/Invokes: cursor, DPI, foreground, rounded corners, border color, and frame extension. Also holds the `POINT` and `MARGINS` structs. | `FlyoutWindow`, `MainWindow` |
+| `AotTypes.cs` | assembly attributes | `src/MagneticBorders.Settings/app/AotTypes.cs` | Lists the collection types handed to WinUI, so Native AOT generates their interop code. | `MainWindow.xaml` |
 
 ## Types in `core/`
 
@@ -40,6 +41,9 @@ Dependencies point one way: `app` references `core`, and `tests` references `cor
 | `PipeEngineClient` | sealed class | `src/MagneticBorders.Settings/core/EngineClient.cs` | Named-pipe implementation with a 1 second timeout. | `PipeResponse` |
 | `EngineStatus` | sealed record | `src/MagneticBorders.Settings/core/EngineStatus.cs` | Snapshot of a running build (build id for diagnostics, version, pid, counters, uptime that no screen shows). The build id is never shown. | `PipeResponse`, `Fmt` |
 | `PipeResponse` | sealed record | `src/MagneticBorders.Settings/core/EngineStatus.cs` | Parsed reply line. Never throws; bad input becomes a failure. | `PipeEngineClient`, `EngineStatus` |
+| `CrashLog` | static class | `src/MagneticBorders.Settings/core/CrashLog.cs` | Appends unhandled exceptions to `settings.log`. Never throws. | `App` |
+| `DiagnosticsLog` | static class | `src/MagneticBorders.Settings/core/DiagnosticsLog.cs` | Appends time-stamped lines to `settings.log` and replaces the file past 1 MB. Never throws. | `FlyoutWindow` |
+| `FlyoutDiagnostics`, `BackdropChoice` | static class, record struct | `src/MagneticBorders.Settings/core/FlyoutDiagnostics.cs` | Text of the flyout's `settings.log` lines, and which backdrop Windows is expected to draw. | `FlyoutWindow` |
 | `AppInfo` | sealed record | `src/MagneticBorders.Settings/core/AppInfo.cs` | Build-stamped version without `+` metadata. | `SettingsViewModel` |
 
 ## Types in `tests/`
@@ -92,7 +96,7 @@ Position (`FlyoutWindow.ShowNearTray`, which first calls `ApplyBackdrop`):
 
 1. `GetCursorPos` gives the cursor, and `DisplayArea.GetFromPoint` finds the monitor under it. Its work area is used, which excludes the taskbar.
 2. The window moves to that monitor first so it picks up that monitor's DPI, then the scale is read with `ScaleFor`.
-3. It is sized to 360 x 300 effective pixels (`WidthEpx`, `HeightEpx`, clamped to the work area height) and placed 12 effective pixels (`MarginEpx`) from the bottom-right corner.
+3. It is sized to 360 x 340 effective pixels (`WidthEpx`, `HeightEpx`, clamped to the work area height) and placed 12 effective pixels (`MarginEpx`) from the bottom-right corner.
 4. It is shown, then `Activate` and `SetForegroundWindow` are called.
 
 Closing (`CloseSafe` guarantees a single `Close`):

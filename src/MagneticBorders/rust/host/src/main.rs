@@ -24,6 +24,10 @@ mod app {
         path: PathBuf,
         log: AppLog,
         started: Instant,
+        /// `--verbose` was given: verbose logging stays on for this run (ENG-003).
+        cli_verbose: bool,
+        /// Verbose logging is on now (ENG-008).
+        verbose: bool,
     }
 
     impl App {
@@ -46,6 +50,23 @@ mod app {
             let exe = std::env::current_exe().ok();
             if let Err(e) = set_run_at_login(if s.start_at_login { exe.as_deref() } else { None }) {
                 self.log.warn(&e);
+            }
+            self.set_verbose(self.cli_verbose || self.settings.logging_verbose);
+        }
+
+        /// Turns verbose logging on or off; the inventory and the mover follow the log (ENG-008, ENG-009). Turning
+        /// it on writes the system report (ENG-080).
+        fn set_verbose(&mut self, on: bool) {
+            use mb_app::Log;
+            if on == self.verbose {
+                return;
+            }
+            self.verbose = on;
+            self.log.set_debug(on);
+            let source = if on && self.cli_verbose { "--verbose" } else { "logging.verbose" };
+            self.log.info(&format!("verbose logging {} ({source})", if on { "on" } else { "off" }));
+            if on {
+                log_system_diagnostics(&self.log);
             }
         }
 
@@ -147,11 +168,8 @@ mod app {
         let data = std::env::var_os("LOCALAPPDATA").map_or_default(PathBuf::from).join("MagneticBorders");
         let _ = std::fs::create_dir_all(&data);
         let path = data.join("settings.json");
-        let log = AppLog::open(&data.join("logs").join("rust.log"), console, verbose);
+        let log = AppLog::open(&data.join("logs").join("rust.log"), console, false);
         log.info(&format!("Magnetic Borders (Rust) {VERSION} starting, pid {}", std::process::id()));
-        if verbose {
-            log_system_diagnostics(&log);
-        }
 
         let (s, warn) = apply_reload(
             &Settings::default(),
@@ -172,12 +190,8 @@ mod app {
         let shared = Shared::default();
         let live = Rc::new(Live::new(s.glue_active(), s.glue_tolerance_px));
         let controller = DragController::new(
-            Win32Inventory::new(shared.clone(), &s.excluded_apps),
-            if verbose {
-                Win32Mover::with_diagnostics(shared.clone(), log.clone())
-            } else {
-                Win32Mover::new(shared.clone())
-            },
+            Win32Inventory::new(shared.clone(), &s.excluded_apps).with_diagnostics(log.clone()),
+            Win32Mover::with_diagnostics(shared.clone(), log.clone()),
             MonotonicClock::new(),
             Win32Timer,
             log.clone(),
@@ -186,7 +200,16 @@ mod app {
         )
         .with_live(live.clone())
         .with_pointer_hook(Box::new(Win32PointerHook::new()));
-        let mut app = App { live, settings: s, shared, path, log: log.clone(), started: Instant::now() };
+        let mut app = App {
+            live,
+            settings: s,
+            shared,
+            path,
+            log: log.clone(),
+            started: Instant::now(),
+            cli_verbose: verbose,
+            verbose: false,
+        };
         app.apply();
         let _events = EventSource::install(Box::new(controller))?;
         let _tray =

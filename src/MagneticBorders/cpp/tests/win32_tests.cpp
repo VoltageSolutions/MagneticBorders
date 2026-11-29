@@ -228,6 +228,44 @@ TEST(Win32FileLog, TruncatesFilesOverOneMegabyte) {
     EXPECT_LT(fs::file_size(file), 1024u);
 }
 
+TEST(Win32FileLog, DebugOutputCanBeSwitchedWhileRunning) {  // ENG-008
+    const auto file = win32::data_dir() / L"test-c.log";
+    std::error_code ec;
+    fs::remove(file, ec);
+    {
+        win32::FileLog log(file, false, false);
+        log.debug("before");
+        log.set_debug(true);
+        EXPECT_TRUE(log.debug_enabled());
+        log.debug("during");
+        log.set_debug(false);
+        log.debug("after");
+    }
+    const auto text = slurp(file);
+    EXPECT_EQ(text.find("before"), std::string::npos);
+    EXPECT_NE(text.find("during"), std::string::npos);
+    EXPECT_EQ(text.find("after"), std::string::npos);
+}
+
+TEST(Win32FileLog, RollsOverToDotOneWhenItGrowsPastTheLimit) {  // ENG-054
+    const auto file = win32::data_dir() / L"test-d.log";
+    auto old = file;
+    old += L".1";
+    std::error_code ec;
+    fs::remove(file, ec);
+    fs::remove(old, ec);
+    {
+        win32::FileLog log(file, false, false, 200);
+        for (int i = 0; i < 10; ++i)
+            log.info("line " + std::to_string(i) + " " + std::string(20, 'x'));
+    }
+    ASSERT_TRUE(fs::exists(old));
+    EXPECT_LT(fs::file_size(file), 200u);
+    EXPECT_LT(fs::file_size(old), 260u);
+    EXPECT_NE(slurp(file).find("line 9"), std::string::npos);
+    fs::remove(old, ec);
+}
+
 TEST(Win32System, SteadyClockNeverGoesBackwards) {
     win32::SteadyClock clock;
     const auto a = clock.now_ms();
@@ -364,6 +402,21 @@ TEST(Win32Mover, DiagnosticsLogSkipsAndBatchLines) {
     }));
 }
 
+TEST(Win32Inventory, DiagnosticsLogsCandidatesAndMoveResults) {
+    win32::WindowRegistry registry({});
+    CaptureLog log;
+    win32::Win32Inventory inventory{registry, &log};
+    const auto desktop = win32::to_id(GetDesktopWindow());
+    (void)inventory.snapshot(desktop);
+    EXPECT_TRUE(std::ranges::all_of(
+        log.lines, [](const std::string& l) { return l.starts_with("diag: window id="); }));
+    log.lines.clear();
+    inventory.report_move_result(desktop, std::nullopt);
+    ASSERT_EQ(log.lines.size(), 1U);
+    EXPECT_TRUE(log.lines[0].starts_with("diag: move result id="));
+    EXPECT_TRUE(log.lines[0].ends_with(" held=none"));
+}
+
 TEST(Win32SystemDiagnostics, ReportsSystemAndMonitorLines) {
     CaptureLog log;
     win32::log_system_diagnostics(log);
@@ -388,7 +441,7 @@ namespace {
 /// Pointer sink that lets every movement through.
 struct PassThrough : PointerEvents {
     std::optional<Point> on_pointer_move(const Point&) override { return std::nullopt; }
-    void on_pointer_release() override {}
+    void on_pointer_release(const Point&) override {}
 };
 }  // namespace
 

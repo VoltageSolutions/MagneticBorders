@@ -31,6 +31,8 @@ struct Settings {
     std::vector<std::string> excluded_apps;  // UTF-8
     /// Run at login (`start_at_login`).
     bool start_at_login{false};
+    /// Verbose logging (`logging.verbose`).
+    bool logging_verbose{false};
 
     /// Member-wise equality.
     friend bool operator==(const Settings&, const Settings&) = default;

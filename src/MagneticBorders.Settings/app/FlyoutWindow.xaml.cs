@@ -15,7 +15,7 @@ using static MagneticBorders.Settings.NativeMethods;
 namespace MagneticBorders.Settings;
 
 /// <summary>
-/// Always-on-top tray quick-access flyout (about 360 x 300 epx), anchored bottom-right of the work area of the
+/// Always-on-top tray quick-access flyout (about 360 x 340 epx), anchored bottom-right of the work area of the
 /// monitor under the cursor. It has no XAML border: Windows draws the border (a fixed neutral grey for the light or dark
 /// theme, never the accent color), the rounded corners, and the shadow. The background, acrylic or solid, comes from the
 /// "flyout background" setting and is applied each time the flyout opens. Binds to the shared App.ViewModel

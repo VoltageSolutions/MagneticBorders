@@ -18,6 +18,9 @@ public:
     /// Applies the moves and returns the visual frames read back; skips hung, banned, or never-inventoried windows.
     std::vector<Move> apply(std::span<const Move> moves) override;
 
+    /// Sets the log that receives the verbose `move:` lines, or null for none. UI thread.
+    void set_diagnostics(Log* diagnostics) noexcept { diagnostics_ = diagnostics; }
+
 private:
     WindowRegistry& registry_;
     Log* diagnostics_;

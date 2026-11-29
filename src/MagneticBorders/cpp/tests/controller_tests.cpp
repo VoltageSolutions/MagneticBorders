@@ -15,7 +15,11 @@ namespace {
 struct FakeInventory : WindowInventory {
     Snapshot snap;
     std::map<WindowId, Rect> frames;
+    std::vector<std::pair<WindowId, std::optional<Rect>>> results;
     Snapshot snapshot(WindowId) override { return snap; }
+    void report_move_result(WindowId id, const std::optional<Rect>& held) override {
+        results.emplace_back(id, held);
+    }
     std::optional<Rect> frame_of(WindowId id) override {
         const auto it = frames.find(id);
         return it == frames.end() ? std::nullopt : std::optional{it->second};
@@ -538,6 +542,36 @@ TEST_F(MoveFixture, AFastMoveDoesNotSnap) {  // SNAP-012
     EXPECT_EQ(ctl.snaps(), 0u);
 }
 
+TEST_F(MoveFixture, AVerboseMoveEndReportsTheHeldPositionToTheInventory) {
+    DragController verbose{inv, mover, clock, timer, log, ControllerOptions{12, "Test", true, {}}};
+    verbose.on_move_size_start(1);
+    inv.frames[1] = kNear;
+    clock.t += 100;
+    verbose.on_location_change(1);
+    verbose.on_move_size_end(1);
+    ASSERT_EQ(inv.results.size(), 1U);
+    EXPECT_EQ(inv.results[0].first, 1U);
+    EXPECT_EQ(inv.results[0].second, std::optional<Rect>{kHeld});
+}
+
+TEST_F(MoveFixture, AVerboseMoveEndWithoutAHeldAxisReportsNone) {
+    DragController verbose{inv, mover, clock, timer, log, ControllerOptions{12, "Test", true, {}}};
+    verbose.on_move_size_start(1);
+    inv.frames[1] = {400, 500, 600, 700};
+    clock.t += 100;
+    verbose.on_location_change(1);
+    verbose.on_move_size_end(1);
+    ASSERT_EQ(inv.results.size(), 1U);
+    EXPECT_FALSE(inv.results[0].second.has_value());
+}
+
+TEST_F(MoveFixture, AQuietMoveEndDoesNotReport) {
+    ctl.on_move_size_start(1);
+    move_to(kNear);
+    ctl.on_move_size_end(1);
+    EXPECT_TRUE(inv.results.empty());
+}
+
 TEST_F(MoveFixture, TheEndAppliesTheHeldPositionOnceWhenWindowsPutTheWindowBackAtTheFreePosition) {
     // SNAP-050, SNAP-052
     ctl.on_move_size_start(1);
@@ -795,9 +829,45 @@ TEST_F(PointerFixture, TheEndStopsTheHookAndAppliesNothing) {  // SNAP-075
     EXPECT_EQ(pointer(390, 260), std::nullopt);
 }
 
+namespace {
+/// A verbose controller on a PointerFixture's ports.
+struct VerboseController {
+    DragController ctl;
+    explicit VerboseController(PointerFixture& f)
+        : ctl(f.inv, f.mover, f.clock, f.timer, f.log, ControllerOptions{12, "Test", true, {}}) {
+        ctl.set_pointer_hook(&f.hook);
+    }
+};
+}  // namespace
+
+TEST_F(PointerFixture,
+       VerboseLinesDescribeTheHoldAndTheRelease) {  // ENG-088, ENG-089
+    VerboseController v(*this);
+    v.ctl.on_move_size_start(1);
+    inv.frames[1] = inv.snap.windows[0].frame;
+    clock.t += 100;
+    v.ctl.on_location_change(1);
+    clock.t += 100;
+    EXPECT_EQ(v.ctl.on_pointer_move({310, 270}), std::nullopt);
+    EXPECT_FALSE(log.contains("diag: pointer hold"));
+    clock.t += 100;
+    EXPECT_EQ(v.ctl.on_pointer_move({395, 260}), (Point{400, 260}));
+    EXPECT_TRUE(log.contains("diag: pointer hold proposed=395,260 cursor=400,260 window=300,"));
+    v.ctl.on_pointer_release({398, 260});
+    EXPECT_TRUE(log.contains("diag: pointer release cursor=398,260 expected=400,260"));
+}
+
+TEST_F(PointerFixture, WithoutVerboseNoPointerLinesAreWritten) {  // ENG-088, ENG-089
+    begin();
+    (void)pointer(395, 260);
+    ctl.on_pointer_release({400, 260});
+    ctl.on_move_size_end(1);
+    EXPECT_FALSE(log.contains("diag:"));
+}
+
 TEST_F(PointerFixture, AButtonReleaseStopsTheHookBeforeTheEndEvent) {  // SNAP-075
     begin();
-    ctl.on_pointer_release();
+    ctl.on_pointer_release({300, 260});
     EXPECT_EQ(hook.stops, 1);
     ctl.on_move_size_end(1);
     EXPECT_EQ(hook.stops, 1);

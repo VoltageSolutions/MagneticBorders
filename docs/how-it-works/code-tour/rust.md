@@ -63,6 +63,7 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 | `Action` | enum | `app/src/pipe.rs` | Side effect after a reply: `None`, `Reload`, or `Quit`. | `Reply` |
 | `Reply` | struct | `app/src/pipe.rs` | Response line plus action. | `AppHandler::on_pipe` |
 | `handle_request` | fn | `app/src/pipe.rs` | Parses one request line and builds the reply. | `EngineState`, `Reply` |
+| `pointer_hold_line`, `pointer_release_line`, `rect_text`, `point_text` | fns | `app/src/diagnostics.rs` | Text of the verbose `diag: pointer` lines. | `DragController` |
 | `VERSION` | const | `app/src/lib.rs` | Build version from `CARGO_PKG_VERSION`. | host, pipe |
 
 ### mb-win32
@@ -80,8 +81,9 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 | `Tray` | struct | `win32/src/app.rs` | Hidden window, notification area icon and menu, settings watcher thread, pipe thread. | `AppHandler` |
 | `pipe_request` | fn | `win32/src/app.rs` | Client side: sends one line to a running copy of Magnetic Borders. | `PIPE_NAME` |
 | `MonotonicClock` | struct | `win32/src/misc.rs` | `Clock` over `Instant`. | `DragController` |
-| `ConsoleLog`, `AppLog` | structs | `win32/src/misc.rs` | `Log` implementations: stdout and a size-capped file with optional console mirror. | host |
+| `ConsoleLog`, `AppLog` | structs | `win32/src/misc.rs` | `Log` implementations: stdout, and a file with optional console mirror that is trimmed at start over 1 MB and rolled over to `.1` past 8 MB. `AppLog::set_debug` turns debug lines on and off. | host |
 | `SingleInstance` | struct | `win32/src/misc.rs` | Named mutex guard. | host |
+| `log_system_diagnostics` and the `*_line` fns | fns | `win32/src/diagnostics.rs` | The `diag: system` and `diag: monitor` lines, and the text of the verbose `move:` and `diag:` lines of the mover and the inventory. | host, `Win32Mover`, `Win32Inventory` |
 | `Win32Error` | enum | `win32/src/lib.rs` | Wraps `windows::core::Error` (thiserror). | `EventSource`, `Tray` |
 | misc functions | fns | `win32/src/misc.rs` | `run_message_loop`, `set_dpi_awareness`, `alloc_console`, `message_box`, `set_run_at_login`, `drag_full_windows_enabled`. | host |
 
@@ -89,10 +91,9 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `App` | struct (private) | `host/src/main.rs` | Implements `AppHandler`: settings reload, the Enabled toggle, pipe commands. | `Live`, `Shared`, `AppLog` |
+| `App` | struct (private) | `host/src/main.rs` | Implements `AppHandler`: settings reload, verbose logging (`set_verbose`), the Enabled toggle, and pipe commands. | `Live`, `Shared`, `AppLog` |
 | `run` | fn | `host/src/main.rs` | Composition root: builds adapters, controller, hooks, tray, message loop. | everything |
 | `write_atomic` | fn | `host/src/main.rs` | Writes a temp file next to `settings.json`, then replaces the original. | `App::toggle_enabled` |
-| `engine_label` | fn | `host/src/main.rs` | Names the build for the "already running" message. | `run` |
 
 The host builds `Win32PointerHook` and gives it to the controller with `with_pointer_hook`.
 

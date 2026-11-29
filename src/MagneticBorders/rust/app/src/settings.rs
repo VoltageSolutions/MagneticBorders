@@ -28,6 +28,8 @@ pub struct Settings {
     pub excluded_apps: Vec<String>,
     /// Whether the engine registers itself to start at login.
     pub start_at_login: bool,
+    /// Verbose logging (`logging.verbose`).
+    pub logging_verbose: bool,
 }
 
 impl Default for Settings {
@@ -44,6 +46,7 @@ impl Default for Settings {
             snap_windows: true,
             excluded_apps: vec![],
             start_at_login: false,
+            logging_verbose: false,
         }
     }
 }
@@ -92,6 +95,7 @@ impl Settings {
         let d = Settings::default();
         let glue = root.get("glue").and_then(Value::as_object);
         let snap = root.get("snap").and_then(Value::as_object);
+        let logging = root.get("logging").and_then(Value::as_object);
         // legacy Prototype 1 flat key as a fallback
         let legacy_tol = px_of(root.get("glue_tolerance_px"), d.glue_tolerance_px);
         let excluded = root
@@ -111,6 +115,7 @@ impl Settings {
             snap_windows: bool_of(snap.and_then(|g| g.get("windows")), d.snap_windows),
             excluded_apps: excluded,
             start_at_login: bool_of(root.get("start_at_login"), d.start_at_login),
+            logging_verbose: bool_of(logging.and_then(|g| g.get("verbose")), d.logging_verbose),
         })
     }
 }
@@ -164,6 +169,15 @@ mod tests {
         assert!(!s.enabled && !s.glue_enabled && !s.snap_enabled && s.start_at_login);
         assert_eq!((s.glue_tolerance_px, s.snap_distance_px), (30, 5));
         assert_eq!(s.excluded_apps, vec!["b.exe".to_string()]);
+    }
+
+    #[test]
+    fn logging_verbose() {
+        // CFG-019
+        assert!(!Settings::parse("{}").unwrap().logging_verbose);
+        assert!(Settings::parse(r#"{"logging":{"verbose":true}}"#).unwrap().logging_verbose);
+        assert!(!Settings::parse(r#"{"logging":{"verbose":"yes"}}"#).unwrap().logging_verbose);
+        assert!(!Settings::parse(r#"{"logging":true}"#).unwrap().logging_verbose);
     }
 
     #[test]

@@ -23,6 +23,7 @@ nav = [
     "how-it-works/window-position.md",
     "how-it-works/seams.md",
     "how-it-works/moving-windows.md",
+    "how-it-works/attraction.md",
     "how-it-works/message-loop.md",
     "how-it-works/timers.md",
     "how-it-works/unmovable-windows.md",

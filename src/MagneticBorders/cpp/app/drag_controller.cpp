@@ -4,6 +4,8 @@
 #include <algorithm>
 #include <cmath>
 
+#include "diagnostics.hpp"
+
 namespace mb {
 namespace {
 constexpr std::uint64_t kThrottleMs = 8;
@@ -270,13 +272,17 @@ Attraction* DragController::active_attraction() {
 std::optional<Point> DragController::on_pointer_move(const Point& proposed) {
     if (!pointer_ || state_ != State::Moving) return std::nullopt;
     const Point out = pointer_->move(proposed, clock_.now_ms());
+    const Rect window = pointer_->window();
     log_snap_events();
     if (out == proposed) return std::nullopt;
+    if (opts_.verbose) log_.debug(drag_diag::pointer_hold_line(proposed, out, window));
     return out;
 }
 
-void DragController::on_pointer_release() {
-    if (pointer_ && hook_ != nullptr) hook_->stop();
+void DragController::on_pointer_release(const Point& cursor) {
+    if (!pointer_) return;
+    if (opts_.verbose) log_.debug(drag_diag::pointer_release_line(cursor, pointer_->cursor()));
+    if (hook_ != nullptr) hook_->stop();
 }
 
 void DragController::log_snap_events() {
@@ -313,14 +319,26 @@ void DragController::on_move(const Rect& frame) {
     last_held_ = applied.empty() ? held : applied.front().frame;
 }
 
+std::optional<Rect> DragController::held_position() {
+    const Attraction* a = active_attraction();
+    if (a == nullptr || !a->held()) return std::nullopt;
+    return a->current();
+}
+
+void DragController::finish_pointer_move(WindowId id) {
+    // SNAP-075: Windows already put the window where the cursor is, so nothing is applied.
+    const auto held = opts_.verbose ? held_position() : std::nullopt;
+    stop_pointer();
+    say("move end id=" + std::to_string(id) + " snaps=" + std::to_string(drag_snaps_) + " pointer");
+    if (opts_.verbose) inventory_.report_move_result(id, held);
+}
+
 void DragController::finish_move(WindowId id) {
     if (pointer_) {
-        // SNAP-075: Windows already put the window where the cursor is, so nothing is applied.
-        stop_pointer();
-        say("move end id=" + std::to_string(id) + " snaps=" + std::to_string(drag_snaps_) +
-            " pointer");
+        finish_pointer_move(id);
         return;
     }
+    const auto held = opts_.verbose ? held_position() : std::nullopt;
     const auto frame = inventory_.frame_of(id);
     if (!attraction_) return;
     bool applied = false;
@@ -333,6 +351,7 @@ void DragController::finish_move(WindowId id) {
     }
     say("move end id=" + std::to_string(id) + " snaps=" + std::to_string(drag_snaps_) +
         (applied ? " applied" : ""));
+    if (opts_.verbose) inventory_.report_move_result(id, held);
     attraction_.reset();  // SNAP-052: nothing more is applied
 }
 
