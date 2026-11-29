@@ -1,6 +1,6 @@
 name: CI
 
-# Every lint, build, test, coverage, publish, and smoke step calls tools/ci/run.ps1, the same entry point as local builds.
+# Every lint, build, test, coverage, publish, and smoke step calls build.ps1, the same entry point as local builds.
 # Every app is built on every change. Lint, the x64 and ARM64 builds, parity, and vulnerabilities run in parallel; the
 # test report, coverage upload, ARM smoke test, and tester build follow the builds they need.
 # The docs build is docs-ci.yml. `CI result` is the one check to require.
@@ -11,7 +11,9 @@ on:
     paths:
       - 'src/**'
       - 'tests/**'
-      - 'tools/**'
+      - 'eng/**'
+      - 'build.ps1'
+      - '.github/scripts/**'
       - 'global.json'
       - '.github/workflows/ci.yml'
 
@@ -41,7 +43,7 @@ jobs:
       - uses: actions/checkout@v7
 
       - name: Check version sources
-        run: pwsh tools/ci/check-version.ps1
+        run: pwsh .github/scripts/check-version.ps1
 
   lint:
     name: Lint (${{ matrix.target }})
@@ -84,10 +86,10 @@ jobs:
           key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Restore
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
 
       - name: Lint
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps lint -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps lint -Arch x64 -Ci
 
   x64:
     name: x64 (${{ matrix.target }})
@@ -140,24 +142,24 @@ jobs:
         run: choco install opencppcoverage --no-progress -y
 
       - name: Restore
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
 
       - name: Build
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps build -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch x64 -Ci
 
       - name: Test
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps test -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps test -Arch x64 -Ci
 
       - name: Coverage
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps coverage -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps coverage -Arch x64 -Ci
 
       - name: Publish
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps publish -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps publish -Arch x64 -Ci
 
-      # The published Native AOT settings app opens its window and its flyout, then exits (tools/ci/smoke-settings.ps1).
+      # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
       - name: Smoke test
         if: matrix.target == 'settings'
-        run: pwsh tools/ci/run.ps1 -Target settings -Steps smoke -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target settings -Steps smoke -Arch x64 -Ci
 
       - name: Upload coverage
         if: ${{ !cancelled() }}
@@ -185,7 +187,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # ARM64 is cross-compiled on the x64 runner (run.ps1 enters the MSVC arm64 environment). Tests, lint, and coverage
+  # ARM64 is cross-compiled on the x64 runner (build.ps1 enters the MSVC arm64 environment). Tests, lint, and coverage
   # run on x64 only; the ARM smoke test runs the published ARM64 settings app on an ARM64 runner.
   arm64:
     name: arm64 (${{ matrix.target }})
@@ -228,13 +230,13 @@ jobs:
           key: fetchcontent-${{ runner.os }}-arm64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Restore
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps restore -Arch arm64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch arm64 -Ci
 
       - name: Build
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps build -Arch arm64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch arm64 -Ci
 
       - name: Publish
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps publish -Arch arm64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps publish -Arch arm64 -Ci
 
       - name: Upload published build
         uses: actions/upload-artifact@v7
@@ -245,7 +247,7 @@ jobs:
           if-no-files-found: error
 
   # The two engines must print identical final frames for every fixture. This job builds the fixture runners
-  # itself (restore and build through run.ps1), so it works when only one engine changed.
+  # itself (restore and build through build.ps1), so it works when only one engine changed.
   parity:
     name: Parity
     runs-on: windows-latest
@@ -273,13 +275,13 @@ jobs:
           key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Build C++ fixture runner
-        run: pwsh tools/ci/run.ps1 -Target cpp -Steps restore,build -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target cpp -Steps restore,build -Arch x64 -Ci
 
       - name: Build Rust fixture runner
-        run: pwsh tools/ci/run.ps1 -Target rust -Steps restore,build -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target rust -Steps restore,build -Arch x64 -Ci
 
       - name: Compare engine output
-        run: pwsh tools/ci/parity.ps1
+        run: pwsh tests/parity/parity.ps1
 
   # Runs the published ARM64 settings app on Windows 11 on ARM, the only place an ARM64 build can start.
   arm-smoke:
@@ -296,7 +298,7 @@ jobs:
           path: artifacts/settings/arm64
 
       - name: Smoke test (ARM64 settings app)
-        run: pwsh tools/ci/smoke-settings.ps1 -ExePath artifacts/settings/arm64/MagneticBorders.Settings.exe
+        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/settings/arm64/MagneticBorders.Settings.exe
 
   # One check with the test totals of every part: JUnit XML from C++ (ctest) and Rust (cargo-nextest), TRX from the settings app.
   test-results:
@@ -385,14 +387,15 @@ jobs:
           tool: cargo-audit
 
       - name: Check NuGet packages
-        run: pwsh tools/ci/check-vulnerabilities.ps1 -Kind nuget
+        run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind nuget
 
       - name: Check Rust crates
         if: ${{ !cancelled() }}
-        run: pwsh tools/ci/check-vulnerabilities.ps1 -Kind rust
+        run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind rust
 
-  # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, attached to the run and
-  # linked from a comment on the pull request. Not a release: nothing is signed and it expires after 30 days.
+  # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, attached to the run.
+  # Not a release: nothing is signed and it expires after 30 days. The step that links it from a comment on the pull
+  # request is commented out below, together with the pull-requests: write permission it needs.
   tester-build:
     name: Tester build
     needs: [x64, arm64]
@@ -401,7 +404,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: write
+      # pull-requests: write
     steps:
       - uses: actions/checkout@v7
 
@@ -415,7 +418,7 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
-        run: pwsh tools/ci/tester-build.ps1 -InputDir artifacts -OutDir tester -PullRequest $env:PR -Sha $env:SHA
+        run: pwsh .github/scripts/tester-build.ps1 -InputDir artifacts -OutDir tester -PullRequest $env:PR -Sha $env:SHA
 
       - name: Upload x64
         id: x64
@@ -435,36 +438,36 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-      - name: Comment on the pull request
-        uses: actions/github-script@v9
-        env:
-          X64: ${{ steps.assemble.outputs.x64 }}
-          ARM64: ${{ steps.assemble.outputs.arm64 }}
-          X64_URL: ${{ steps.x64.outputs.artifact-url }}
-          ARM64_URL: ${{ steps.arm64.outputs.artifact-url }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        with:
-          script: |
-            const marker = '<!-- tester-build -->';
-            const { X64, ARM64, X64_URL, ARM64_URL, RUN_URL } = process.env;
-            const body = [
-              marker,
-              '### Tester build',
-              '',
-              'Work-in-progress build of this pull request.',
-              '',
-              `- [${X64}](${X64_URL})`,
-              `- [${ARM64}](${ARM64_URL})`,
-              '',
-              'Unzip it and run `MagneticBorders.exe`. It is not signed, so Windows SmartScreen may ask before it starts.',
-              `Downloads need a GitHub sign-in and expire after 30 days. [Workflow run](${RUN_URL})`,
-            ].join('\n');
-            const { owner, repo } = context.repo;
-            const issue_number = context.payload.pull_request.number;
-            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
-            const mine = comments.find(c => c.body && c.body.includes(marker));
-            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
-            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+      # - name: Comment on the pull request
+      #   uses: actions/github-script@v9
+      #   env:
+      #     X64: ${{ steps.assemble.outputs.x64 }}
+      #     ARM64: ${{ steps.assemble.outputs.arm64 }}
+      #     X64_URL: ${{ steps.x64.outputs.artifact-url }}
+      #     ARM64_URL: ${{ steps.arm64.outputs.artifact-url }}
+      #     RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      #   with:
+      #     script: |
+      #       const marker = '<!-- tester-build -->';
+      #       const { X64, ARM64, X64_URL, ARM64_URL, RUN_URL } = process.env;
+      #       const body = [
+      #         marker,
+      #         '### Tester build',
+      #         '',
+      #         'Work-in-progress build of this pull request.',
+      #         '',
+      #         `- [${X64}](${X64_URL})`,
+      #         `- [${ARM64}](${ARM64_URL})`,
+      #         '',
+      #         'Unzip it and run `MagneticBorders.exe`. It is not signed, so Windows SmartScreen may ask before it starts.',
+      #         `Downloads need a GitHub sign-in and expire after 30 days. [Workflow run](${RUN_URL})`,
+      #       ].join('\n');
+      #       const { owner, repo } = context.repo;
+      #       const issue_number = context.payload.pull_request.number;
+      #       const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+      #       const mine = comments.find(c => c.body && c.body.includes(marker));
+      #       if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+      #       else await github.rest.issues.createComment({ owner, repo, issue_number, body });
 
   result:
     name: CI result

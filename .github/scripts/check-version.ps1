@@ -18,9 +18,9 @@
   Exit code 1 when a check fails.
 
 .EXAMPLE
-  pwsh tools/ci/check-version.ps1
+  pwsh .github/scripts/check-version.ps1
 .EXAMPLE
-  pwsh tools/ci/check-version.ps1 -Branch release/v0.3.0
+  pwsh .github/scripts/check-version.ps1 -Branch release/v0.3.0
 #>
 [CmdletBinding()]
 param(
@@ -91,7 +91,7 @@ function Get-CargoLockMismatch([string]$Expected) {
     $name = $null; $version = $null; $hasSource = $false
     $check = {
         if ($name -and -not $hasSource -and $version -and $version -ne $Expected) {
-            Add-VersionError "$rel has $name $version, expected $Expected. Run 'cargo update --workspace' in src/MagneticBorders/rust (or tools/ci/set-version.ps1)."
+            Add-VersionError "$rel has $name $version, expected $Expected. Run 'cargo update --workspace' in src/MagneticBorders/rust (or .github/scripts/set-version.ps1)."
         }
     }
     foreach ($line in $lines) {
@@ -119,7 +119,7 @@ foreach ($k in $sources.Keys) {
 }
 $distinct = @($values | Select-Object -Unique)
 if ($distinct.Count -gt 1) {
-    Add-VersionError ('The three version sources disagree: ' + (($sources.Keys | ForEach-Object { "$_ = $($sources[$_])" }) -join '; ') + '. Run tools/ci/set-version.ps1 -Version X.Y.Z.')
+    Add-VersionError ('The three version sources disagree: ' + (($sources.Keys | ForEach-Object { "$_ = $($sources[$_])" }) -join '; ') + '. Run .github/scripts/set-version.ps1 -Version X.Y.Z.')
 }
 $version = if ($distinct.Count -ge 1) { $distinct[0] } else { $null }
 if ($version -and $distinct.Count -eq 1) { Get-CargoLockMismatch $version }
@@ -142,7 +142,7 @@ if (-not $SkipBranchCheck -and $version) {
         if (-not $m.Success -or $m.Groups['v'].Value -notmatch $semver) {
             Add-VersionError "The $label '$name' is not named release/vX.Y.Z (for example release/v0.3.0)."
         } elseif ($m.Groups['v'].Value -ne $version) {
-            Add-VersionError "The $label '$name' is for $($m.Groups['v'].Value), but the sources have $version. Run tools/ci/set-version.ps1 -Version $($m.Groups['v'].Value)."
+            Add-VersionError "The $label '$name' is for $($m.Groups['v'].Value), but the sources have $version. Run .github/scripts/set-version.ps1 -Version $($m.Groups['v'].Value)."
         } else {
             Write-Host "The $label '$name' matches version $version."
         }

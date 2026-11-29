@@ -12,7 +12,7 @@ Open an issue. For a bug, tell me what you did, what you expected, what happened
 - Visual Studio 2026 with the Desktop development with C++ workload
 - The .NET 10 SDK
 - Rust through `rustup`, with the MSVC toolchain
-- PowerShell 7 for the build watcher
+- PowerShell 7 for `build.ps1` and the build watcher
 
 The docs site needs Python and `pip install -r docs/requirements.txt`.
 
@@ -21,10 +21,20 @@ The docs site needs Python and `pip install -r docs/requirements.txt`.
 Close Visual Studio, open an elevated PowerShell 7 window, and run:
 
 ```powershell
-pwsh tools/setup-dev.ps1
+pwsh ./build.ps1 -Setup
 ```
 
 It installs or checks everything below, so you do not have to do it by hand.
+
+## Build everything
+
+From the root of the repo:
+
+```powershell
+./build.ps1                         # restore, lint, build, and test every part for x64
+./build.ps1 cpp,rust -Steps test    # some parts, some steps
+./build.ps1 -Stage                  # publish the apps into artifacts/local/x64/, ready to run
+```
 
 ## Building each part
 
@@ -75,18 +85,18 @@ zensical build --clean --strict  # must finish with no warnings
 Run the same steps CI runs, for each part you changed:
 
 ```powershell
-pwsh tools/ci/run.ps1 -Target <part> -Steps lint,build,test,coverage
+pwsh ./build.ps1 -Target <part> -Steps lint,build,test,coverage
 ```
 
 `<part>` is `cpp`, `rust`, `settings`, or `docs`. The build watcher and GitHub both use this script, so a green run here means a green run there. Lint is read-only. It tells you what to fix and never rewrites your files.
 
 ## The build watcher
 
-`tools/build-watcher.ps1` builds everything on request, so half-written code is never built. Start it in a terminal and leave it running.
+`eng/build-watcher.ps1` builds everything on request, so half-written code is never built. Start it in a terminal and leave it running.
 
 ```powershell
-pwsh tools/build-watcher.ps1 -Check   # report the toolchains it finds
-pwsh tools/build-watcher.ps1          # watch .build/ for requests
+pwsh eng/build-watcher.ps1 -Check   # report the toolchains it finds
+pwsh eng/build-watcher.ps1          # watch .build/ for requests
 ```
 
 Ask for a build by writing a request file, then read the status file.
@@ -95,7 +105,7 @@ Ask for a build by writing a request file, then read the status file.
 {"id":"cpp-1","targets":["cpp"],"test":true,"publish":true}
 ```
 
-Save that as `.build/request-<name>.json`. A request can also name `steps`, `arch` (`x64` or `arm64`), and `ci`. The watcher answers in `.build/status-<name>.json` when `state` is `done`. Targets are `cpp`, `rust`, `dotnet`, `settings`, and `compare`. Published exes land in `artifacts/<target>/<arch>/`. To run them together, `pwsh tools/ci/stage-local.ps1` arranges them in `artifacts/local/<arch>/` with the same layout as a release zip, so each build finds the settings app.
+Save that as `.build/request-<name>.json`. A request can also name `steps`, `arch` (`x64` or `arm64`), and `ci`. The watcher answers in `.build/status-<name>.json` when `state` is `done`. Targets are `cpp`, `rust`, `settings`, `docs`, and `compare`. Published exes land in `artifacts/<target>/<arch>/`. To run them together, `pwsh ./build.ps1 -Stage` arranges them in `artifacts/local/<arch>/` with the same layout as a release zip, so each build finds the settings app.
 
 ## Tests
 
@@ -113,7 +123,7 @@ The version lives in three files. A release bumps all three together.
 | Rust engine | `src/MagneticBorders/rust/Cargo.toml` | `[workspace.package] version` |
 | Settings app | `src/MagneticBorders.Settings/Directory.Build.props` | `<Version>` |
 
-Change it with `pwsh tools/ci/set-version.ps1 -Version x.y.z`. It edits all three files and the Rust `Cargo.lock`, then runs `tools/ci/check-version.ps1` to confirm they agree.
+Change it with `pwsh .github/scripts/set-version.ps1 -Version x.y.z`. It edits all three files and the Rust `Cargo.lock`, then runs `.github/scripts/check-version.ps1` to confirm they agree.
 
 ## Pull requests
 

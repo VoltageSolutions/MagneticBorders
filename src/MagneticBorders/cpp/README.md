@@ -13,6 +13,6 @@ Ports and adapters; dependencies point inward: host -> win32 -> app -> core.
 
 Build: `cmake --preset release && cmake --build --preset release && ctest --preset release`.
 ARM64 cross build: `cmake --preset release-arm64` from an ARM64 developer prompt (tests are not built). `debug` is the preset for IDEs.
-CI entry point: `pwsh tools/ci/run.ps1 -Target cpp -Steps restore,lint,build,test,coverage,publish [-Arch arm64] [-Ci]`.
+CI entry point: `pwsh ./build.ps1 -Target cpp -Steps restore,lint,build,test,coverage,publish [-Arch arm64] [-Ci]`.
 Lint uses `.clang-format` and `.clang-tidy` (warnings are errors; NOLINT needs a reason). Dependencies are pinned by SHA-256 in `CMakeLists.txt`.
 Output: `MagneticBorders.Cpp.exe`. Globals: the thread_local hook slot and the Ctrl+C thread id.

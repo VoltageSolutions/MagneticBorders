@@ -13,11 +13,11 @@
     { "id": "a1", "targets": ["cpp","rust"], "test": true, "publish": false }
 
 .EXAMPLE
-  pwsh tools/build-watcher.ps1            # run the loop
+  pwsh eng/build-watcher.ps1            # run the loop
 .EXAMPLE
-  pwsh tools/build-watcher.ps1 -Check     # report toolchains and exit
+  pwsh eng/build-watcher.ps1 -Check     # report toolchains and exit
 .EXAMPLE
-  pwsh tools/build-watcher.ps1 -PushOnGreen
+  pwsh eng/build-watcher.ps1 -PushOnGreen
 #>
 [CmdletBinding()]
 param(
@@ -101,14 +101,14 @@ function Invoke-Step($target, $name, $workDir, [string]$exe, [string[]]$stepArgs
 }
 
 function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
-    # Targets with a tools/ci/targets/<target>.ps1 script run through tools/ci/run.ps1, the same
+    # Targets with a eng/targets/<target>.ps1 script run through build.ps1, the same
     # entry point the GitHub workflows use. A request may name steps and an architecture:
     #   {"targets":["cpp"],"steps":["lint","build","test","coverage"],"arch":"x64"}
-    $ciScript = Join-Path $Root "tools\ci\targets\$target.ps1"
+    $ciScript = Join-Path $Root "eng/targets\$target.ps1"
     if ($target -in 'cpp', 'rust', 'settings', 'docs' -and (Test-Path $ciScript)) {
         $steps = if ($req.steps) { @($req.steps) } else { @('restore', 'build') + ($test ? @('test') : @()) + ($publish ? @('publish') : @()) }
         $arch  = if ($req.arch) { "$($req.arch)" } else { 'x64' }
-        $run   = Join-Path $Root 'tools\ci\run.ps1'
+        $run   = Join-Path $Root 'build.ps1'
         $plan  = @()
         $ciFlag = if ($req.ci) { @('-Ci') } else { @() }   # {"ci":true} runs locked restores and deterministic builds, as in GitHub CI
         foreach ($st in $steps) { $plan += ,(@($st, 'pwsh', (@('-NoProfile', '-File', $run, '-Target', $target, '-Steps', $st, '-Arch', $arch) + $ciFlag))) }
@@ -158,7 +158,7 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
             return @{ dir = $Root; steps = @(,@('push', 'git', @('push', '-u', 'origin', $branch))) }
         }
         'compare' {
-            $script = Join-Path $Root 'tools\compare.ps1'
+            $script = Join-Path $Root 'tests/bench/compare.ps1'
             if (-not (Test-Path $script)) { return $null }
             return @{ dir = $Root; steps = @(,@('compare', 'pwsh', @('-NoProfile', '-File', $script))) }
         }

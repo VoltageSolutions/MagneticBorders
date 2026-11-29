@@ -1,12 +1,12 @@
-# C++ engine (src/MagneticBorders/cpp). Steps follow tools/ci/README.md; run.ps1 calls them from the engine folder.
+# C++ engine (src/MagneticBorders/cpp). Steps follow eng/README.md; build.ps1 calls them from the engine folder.
 # x64 builds and tests natively; arm64 is cross-compiled (tests, lint, and coverage are x64 only).
 
 function Get-CppPreset($ctx) { if ($ctx.Arch -eq 'arm64') { 'release-arm64' } else { 'release' } }
 
 function Initialize-CppEnv($ctx) {
-    Assert-Tool cmake 'Run tools/setup-dev.ps1 (Visual Studio CMake component).'
+    Assert-Tool cmake 'Run ./build.ps1 -Setup (Visual Studio CMake component).'
     Enter-VsDevEnv $ctx.Arch
-    Assert-Tool cl 'Run tools/setup-dev.ps1 (Visual Studio C++ tools).'
+    Assert-Tool cl 'Run ./build.ps1 -Setup (Visual Studio C++ tools).'
 }
 
 function Invoke-CppConfigure($ctx, [string]$Preset) {
@@ -23,7 +23,7 @@ function Find-ClangTool([string]$Name) {
     $candidates = @()
     if ($vs) { $candidates += Join-Path $vs "VC\Tools\Llvm\x64\bin\$Name.exe" }
     foreach ($c in $candidates) { if (Test-Path $c) { return $c } }
-    throw "$Name.exe not found. Install the Visual Studio component 'C++ Clang tools for Windows' (Microsoft.VisualStudio.Component.VC.Llvm.Clang) by running tools/setup-dev.ps1."
+    throw "$Name.exe not found. Install the Visual Studio component 'C++ Clang tools for Windows' (Microsoft.VisualStudio.Component.VC.Llvm.Clang) by running ./build.ps1 -Setup."
 }
 
 function Get-CppSources($ctx, [string[]]$Extensions) {
@@ -85,7 +85,7 @@ function Invoke-Coverage($ctx) {
     Initialize-CppEnv $ctx
     $occ = (Get-Command OpenCppCoverage -ErrorAction SilentlyContinue)?.Source
     if (-not $occ) { $occ = Join-Path $env:ProgramFiles 'OpenCppCoverage\OpenCppCoverage.exe' }
-    if (-not (Test-Path $occ)) { throw 'OpenCppCoverage not found. Run tools/setup-dev.ps1.' }
+    if (-not (Test-Path $occ)) { throw 'OpenCppCoverage not found. Run ./build.ps1 -Setup.' }
 
     # Debug binaries keep line information accurate; the release build stays untouched.
     Invoke-CppConfigure $ctx 'debug'

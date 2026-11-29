@@ -15,8 +15,10 @@ The same engine is built twice, in C++ and Rust, so the languages can be compare
 | Settings app | `src/MagneticBorders.Settings/` | WinUI 3 (Windows App SDK), MVVM. `MagneticBorders.Settings.exe` (`--flyout` or full window). |
 | Common | `src/common/` | `assets/`: icon sources (`icon.svg`, `icon-small.svg`), `icon.ico`, brand wordmarks. Shared contract files and engine strings also live here. |
 | Fixtures | `tests/fixtures/` | Shared `.layout` test cases. Every engine must pass all of them. |
+| Tests | `tests/` | `parity/parity.ps1` (the engines print identical fixture results), `smoke/smoke-settings.ps1` (the published settings app starts), `bench/` (engine benchmark, and `compare.ps1` for the watcher's `compare` target). |
 | Docs | `docs/` | The specs in `docs/spec/` and the docs site. |
-| Tools | `tools/` | `ci/run.ps1` (the one build entry point), `build-watcher.ps1` (local build loop), `setup-dev.ps1` (installs the toolchains), `bench/bench.ps1` (engine benchmark), `compare.ps1` (quick benchmark for the watcher's `compare` target). |
+| Build | `build.ps1`, `eng/` | `build.ps1` at the root is the one build entry point. `eng/` holds its targets (`targets/`), `build-watcher.ps1` (local build loop), `setup-dev.ps1` (behind `build.ps1 -Setup`), and `stage-local.ps1` (behind `build.ps1 -Stage`). |
+| Workflow scripts | `.github/scripts/` | Scripts that only the workflows run: version checks, packaging, the tester build, and the vulnerability check. |
 
 Every engine uses the same folders, so the languages can be read side by side: `core/` (pure geometry), `app/` (drag controller, ports, settings, pipe protocol), `win32/` (adapters), `host/` (composition root), `fixture-runner/`, and unit tests beside the code (`tests/` in C++, inside each crate in Rust). Dependencies point inward only: core <- app <- win32 <- host. Keep Win32 types out of core and app. The settings app uses `app/` (WinUI 3 exe), `core/` (view models, settings model, pipe client) and `tests/`.
 
@@ -24,14 +26,14 @@ Every engine uses the same folders, so the languages can be read side by side: `
 
 The engines and the settings app build on Windows only. The C++ domain library and fixture runner have no Windows headers and also build with g++/clang.
 
-Every build step is `pwsh tools/ci/run.ps1 -Target <cpp|rust|settings|docs> -Steps <restore,lint,build,test,coverage,publish,smoke> [-Arch x64|arm64] [-Ci]`. `smoke` (settings only) starts the published app with `--smoke`, which opens the settings window and the flyout and exits; it catches start-up crashes that only the Native AOT build has. The build watcher and the GitHub workflows both call it, so results match. Agents do not run compilers on the Windows machine directly. Go through the watcher (`tools/build-watcher.ps1`):
+Every build step is `pwsh ./build.ps1 -Target <cpp|rust|settings|docs> -Steps <restore,lint,build,test,coverage,publish,smoke> [-Arch x64|arm64] [-Ci]`. With no `-Target` it runs every part, and with no `-Steps` it runs restore, lint, build, and test. `smoke` (settings only) starts the published app with `--smoke`, which opens the settings window and the flyout and exits; it catches start-up crashes that only the Native AOT build has. The build watcher and the GitHub workflows both call it, so results match. Agents do not run compilers on the Windows machine directly. Go through the watcher (`eng/build-watcher.ps1`):
 
 1. Write `.build/request-<name>.json`, for example `{"id":"cpp-12","targets":["cpp"],"steps":["lint","build","test","coverage"],"arch":"x64","ci":false}`. `targets` are `cpp`, `rust`, `settings`, `docs` (and `commit`, `push`, `compare`). `steps` defaults to restore, build, and test or publish when `test` or `publish` is true. `arch` is `x64` or `arm64`. `ci` runs locked restores and deterministic builds as GitHub does.
 2. Poll `.build/status-<name>.json` until `state` is `done` and `id` matches.
 3. Read `results.<target>.errors` (the first 30 error lines). Open the log it names only with grep or tail.
 4. Published exes land in `artifacts/<target>/<arch>/`, and coverage in `artifacts/coverage/<target>.cobertura.xml`.
 
-`commit` uses `.build/commit-msg.txt` as the message and `push` pushes the current branch. Do not commit or push unless asked. `pwsh tools/setup-dev.ps1` (elevated, Visual Studio closed) installs the tools.
+`commit` uses `.build/commit-msg.txt` as the message and `push` pushes the current branch. Do not commit or push unless asked. `pwsh ./build.ps1 -Setup` (elevated, Visual Studio closed) installs the tools.
 
 ### Quality rules
 
@@ -51,15 +53,15 @@ Run `lint,build,test,coverage` for each part you change before you finish. All f
 
 ### Versions
 
-The version lives in three files: `src/MagneticBorders/cpp/CMakeLists.txt`, `src/MagneticBorders/rust/Cargo.toml` (and the workspace crates in `Cargo.lock`), and `src/MagneticBorders.Settings/Directory.Build.props`. Change it only with `pwsh tools/ci/set-version.ps1 -Version x.y.z`. `pwsh tools/ci/check-version.ps1` verifies that all three agree and that a `release/vX.Y.Z` branch carries X.Y.Z.
+The version lives in three files: `src/MagneticBorders/cpp/CMakeLists.txt`, `src/MagneticBorders/rust/Cargo.toml` (and the workspace crates in `Cargo.lock`), and `src/MagneticBorders.Settings/Directory.Build.props`. Change it only with `pwsh .github/scripts/set-version.ps1 -Version x.y.z`. `pwsh .github/scripts/check-version.ps1` verifies that all three agree and that a `release/vX.Y.Z` branch carries X.Y.Z.
 
 ### GitHub workflows
 
 In `.github/workflows/`, named after GameControllerForZwift's workflows without the platform prefix:
 
-- `ci.yml` (**CI**): every app on every pull request (into `main` or a `release/**` branch). Not on push to `main`: the pull request already ran it. Jobs: Version, Lint (per part), x64 (build, test, coverage, publish, and the settings smoke test), ARM64 (cross-built), ARM smoke test (on an ARM64 runner), Unit Test Results (one check with the totals), Coverage (Codecov, one flag per part), Vulnerabilities (NuGet and RustSec), Parity, and Tester build (a downloadable build linked from a comment on the pull request).
+- `ci.yml` (**CI**): every app on every pull request (into `main` or a `release/**` branch). Not on push to `main`: the pull request already ran it. Jobs: Version, Lint (per part), x64 (build, test, coverage, publish, and the settings smoke test), ARM64 (cross-built), ARM smoke test (on an ARM64 runner), Unit Test Results (one check with the totals), Coverage (Codecov, one flag per part), Vulnerabilities (NuGet and RustSec), Parity, and Tester build (a downloadable build attached to the run).
 - `cd.yml` (**CD**): when a new version lands on `main`, builds, packages, and publishes the GitHub release `vX.Y.Z`, then opens `release/vX.(Y+1).0` with its version set.
-- `bench.yml` (**Benchmark**): by hand, and on pull requests that touch `tools/bench/`. Builds the two engines and runs `tools/bench/bench.ps1` on x64 and ARM64 runners. Hosted runners are noisy, so read it for trends and leaks. It is not a required check.
+- `bench.yml` (**Benchmark**): by hand. Builds the two engines and runs `tests/bench/bench.ps1` on x64 and ARM64 runners. Hosted runners are noisy, so read it for trends and leaks. It is not a required check.
 - `docs-ci.yml` (**Docs CI**): strict docs build on pull requests that touch the docs.
 - `docs-cd.yml` (**Docs CD**): builds the docs and deploys them to GitHub Pages from `main`.
 - `codeql.yml` (**CodeQL**): on pull requests and monthly, and called by `codeql-and-coverage.yml`.

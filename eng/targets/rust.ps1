@@ -1,11 +1,11 @@
-# Rust engine (src/MagneticBorders/rust). Steps follow tools/ci/README.md; run.ps1 calls them from the Cargo workspace.
+# Rust engine (src/MagneticBorders/rust). Steps follow eng/README.md; build.ps1 calls them from the Cargo workspace.
 # rust-toolchain.toml pins the compiler, Cargo.lock pins the crates, and every cargo call uses --locked.
 
 $script:RustExe = 'magnetic-borders-rs.exe'
 
 # Enters the MSVC environment for the target architecture and sets the compiler flags for this step.
 function Initialize-RustEnv($ctx, [switch]$DenyWarnings) {
-    Assert-Tool cargo 'Run tools/setup-dev.ps1.'
+    Assert-Tool cargo 'Run ./build.ps1 -Setup.'
     Enter-VsDevEnv $ctx.Arch
     $flags = @()
     if ($DenyWarnings) { $flags += @('-D', 'warnings') }
@@ -51,7 +51,7 @@ function Invoke-Test($ctx) {
         Copy-Item (Join-Path $ctx.SourceDir 'target\nextest\ci\junit.xml') (Join-Path $ctx.TestResults 'rust.xml') -Force
     }
     else {
-        Write-Host 'cargo-nextest not found (tools/setup-dev.ps1 installs it); running cargo test without a JUnit report.' -ForegroundColor DarkGray
+        Write-Host 'cargo-nextest not found (./build.ps1 -Setup installs it); running cargo test without a JUnit report.' -ForegroundColor DarkGray
         Exec { cargo test --workspace --locked }
     }
 }
@@ -59,7 +59,7 @@ function Invoke-Test($ctx) {
 function Invoke-Coverage($ctx) {
     if ($ctx.Arch -ne 'x64') { Write-Host 'Coverage runs on x64 only.'; return }
     Initialize-RustEnv $ctx
-    Assert-Tool cargo-llvm-cov 'Run tools/setup-dev.ps1.'
+    Assert-Tool cargo-llvm-cov 'Run ./build.ps1 -Setup.'
     $out = Join-Path $ctx.CoverageDir 'rust.cobertura.xml'
     # The fixture-runner binary, integration-test files, and the build script are tooling, not engine code.
     $ignore = '(fixture-runner[\\/]src[\\/]main\.rs|[\\/]tests[\\/]|[\\/]build\.rs)'

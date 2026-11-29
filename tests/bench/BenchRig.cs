@@ -1,4 +1,4 @@
-// Native helper for tools/bench/bench.ps1, compiled at run time with Add-Type. It has no dependencies beyond the
+// Native helper for tests/bench/bench.ps1, compiled at run time with Add-Type. It has no dependencies beyond the
 // .NET runtime that PowerShell 7 ships with. It provides three things:
 //   Rig   - plain top-level windows at exact visible rects, scripted border drags with SendInput, and lag sampling.
 //   Pipe  - one request and one response line on the engine's named pipe.

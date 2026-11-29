@@ -58,7 +58,7 @@ jobs:
 
       - name: Read version
         id: version
-        run: pwsh tools/ci/check-version.ps1
+        run: pwsh .github/scripts/check-version.ps1
 
       - name: Look for an existing release
         id: exists
@@ -102,7 +102,7 @@ jobs:
         run: rustup toolchain install
 
       - name: Restore, build and publish
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
 
       - uses: actions/upload-artifact@v7
         with:
@@ -128,7 +128,7 @@ jobs:
 
       # TODO: code signing. Sign the engine exes and the settings app exe and dlls here, before the zips are made.
       - name: Package
-        run: pwsh tools/ci/package.ps1 -Version $env:VERSION -InputDir artifacts/in -OutDir artifacts/release
+        run: pwsh .github/scripts/package.ps1 -Version $env:VERSION -InputDir artifacts/in -OutDir artifacts/release
 
       - uses: actions/upload-artifact@v7
         with:
@@ -213,8 +213,8 @@ jobs:
             exit 0
           fi
           git switch -c "$branch" "$GITHUB_SHA"
-          pwsh tools/ci/set-version.ps1 -Version "$next"
-          pwsh tools/ci/check-version.ps1 -Branch "$branch"
+          pwsh .github/scripts/set-version.ps1 -Version "$next"
+          pwsh .github/scripts/check-version.ps1 -Branch "$branch"
           git add -A src
           git -c user.name='github-actions[bot]' -c user.email='41898173+github-actions[bot]@users.noreply.github.com' \
             commit -m "Start ${next} development" -m "Opened automatically after v${RELEASED} was released."

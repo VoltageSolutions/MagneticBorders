@@ -1,7 +1,7 @@
 name: Release Branch
 
 # Keeps the version in step with a release branch made by hand: when release/vX.Y.Z is created, the version in all
-# three sources on that branch is set to X.Y.Z with tools/ci/set-version.ps1. The version must be higher than the
+# three sources on that branch is set to X.Y.Z with .github/scripts/set-version.ps1. The version must be higher than the
 # latest release (versions never go backwards).
 #
 # Branches pushed by a workflow with GITHUB_TOKEN do not trigger `create` events. That is why the branch the CD
@@ -74,7 +74,7 @@ jobs:
           fi
           # The three sources must agree for CI to pass; set-version.ps1 below writes all three.
           current="$(sed -n 's:.*<Version>\([^<]*\)</Version>.*:\1:p' src/MagneticBorders.Settings/Directory.Build.props | head -n 1 | tr -d '[:space:]')"
-          if [ "$current" = "$version" ] && ! pwsh tools/ci/check-version.ps1 -Branch "$BRANCH" > /dev/null; then current="mixed"; fi
+          if [ "$current" = "$version" ] && ! pwsh .github/scripts/check-version.ps1 -Branch "$BRANCH" > /dev/null; then current="mixed"; fi
           echo "Version in the sources: ${current:-unknown}"
           if [ "$current" = "$version" ]; then
             echo "::notice title=Version already set::${BRANCH} already has ${version}; nothing to commit."
@@ -86,8 +86,8 @@ jobs:
             echo "Dry run: would set ${BRANCH} to version ${version} (now ${current:-unknown}). Nothing was pushed." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          pwsh tools/ci/set-version.ps1 -Version "$version"
-          pwsh tools/ci/check-version.ps1 -Branch "$BRANCH"
+          pwsh .github/scripts/set-version.ps1 -Version "$version"
+          pwsh .github/scripts/check-version.ps1 -Branch "$BRANCH"
           git add -A src
           git -c user.name='github-actions[bot]' -c user.email='41898173+github-actions[bot]@users.noreply.github.com' \
             commit -m "Set version to ${version}" -m "Matches the branch name ${BRANCH}."

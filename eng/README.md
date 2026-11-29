@@ -1,9 +1,11 @@
-# tools/ci
+# eng
 
-`run.ps1` is the one way to build, check, and package each part of the repo. The local build watcher and the GitHub workflows both call it, so results match.
+The code behind `build.ps1` at the root of the repo. `build.ps1` is the one way to build, check, and package each part of the repo. Developers, the local build watcher, and the GitHub workflows all call it, so results match.
 
 ```powershell
-pwsh tools/ci/run.ps1 -Target <cpp|rust|settings|docs> -Steps <steps> [-Arch x64|arm64] [-Ci]
+./build.ps1 [-Target <cpp|rust|settings|docs>] [-Steps <steps>] [-Arch x64|arm64] [-Ci]
+./build.ps1 -Stage     # publish, then lay out artifacts/local/<arch>/ to run the apps
+./build.ps1 -Setup     # install the toolchains (elevated, Visual Studio closed)
 ```
 
 | Step | Meaning |
@@ -16,8 +18,12 @@ pwsh tools/ci/run.ps1 -Target <cpp|rust|settings|docs> -Steps <steps> [-Arch x64
 | `publish` | Release output into `artifacts/<target>/<arch>/`. |
 | `smoke` | `settings` only: starts the published app with `--smoke`; it opens the settings window and the flyout, then exits. Fails on a crash (the exception is printed). Opens windows on the desktop, so the watcher runs it only when asked. |
 
+With no `-Target`, every part runs; with no `-Steps`, the steps are restore, lint, build, and test.
+
 Each target lives in `targets/<target>.ps1` and defines only the steps that apply to it as `Invoke-<Step>` functions taking the context from `common.ps1`. `-Ci` makes restores locked and builds deterministic (`ContinuousIntegrationBuild`, `/Brepro`, `--locked`).
 
-Run `pwsh tools/setup-dev.ps1` once to install the tools these steps need.
+Run `./build.ps1 -Setup` once to install the tools these steps need.
 
-Other scripts here: `check-version.ps1`, `set-version.ps1`, `parity.ps1`, `package.ps1` (release zips), `tester-build.ps1` (the pull request tester build), `smoke-settings.ps1`, and `check-vulnerabilities.ps1`.
+Also here: `build-watcher.ps1` (the local build loop), `setup-dev.ps1` (behind `-Setup`), and `stage-local.ps1` (behind `-Stage`).
+
+Scripts that only the workflows run are in `.github/scripts/`. Test and benchmark scripts are in `tests/`: `parity/`, `smoke/`, and `bench/`.

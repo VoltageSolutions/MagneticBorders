@@ -46,7 +46,7 @@ jobs:
         shell: pwsh
         env:
           MB_BUILD_TESTS: 'OFF'
-        run: pwsh tools/ci/run.ps1 -Target cpp -Steps restore,build -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target cpp -Steps restore,build -Arch x64 -Ci
 
       # The C++ results are uploaded after the filter below, the other languages directly.
       - uses: github/codeql-action/analyze@v4

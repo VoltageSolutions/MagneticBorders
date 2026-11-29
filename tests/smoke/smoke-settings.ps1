@@ -9,7 +9,7 @@
   This catches start-up crashes that only the published Native AOT build has.
 
 .EXAMPLE
-  pwsh tools/ci/smoke-settings.ps1 -ExePath artifacts/settings/x64/MagneticBorders.Settings.exe
+  pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/settings/x64/MagneticBorders.Settings.exe
 #>
 [CmdletBinding()]
 param(

@@ -157,7 +157,7 @@ WinUI 3 has no XAML designer in Visual Studio, so design happens against the run
 
 ## Tests and quality
 
-Every step runs through `pwsh tools/ci/run.ps1 -Target settings -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script. The step definitions are in `tools/ci/targets/settings.ps1`.
+Every step runs through `pwsh ./build.ps1 -Target settings -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script. The step definitions are in `eng/targets/settings.ps1`.
 
 - **Test framework.** xUnit with `coverlet.collector`. The tests project references only `core`, so it never loads WinUI. It runs on x64 only.
 - **Where tests live.** `src/MagneticBorders.Settings/tests/`, in the four files listed above. The pipe client tests talk to a real named pipe created inside the test process.

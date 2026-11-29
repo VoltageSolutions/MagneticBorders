@@ -1,16 +1,16 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  Quick comparison of the two engines: runs tools/bench/bench.ps1 with short defaults and prints the summary.
+  Quick comparison of the two engines: runs tests/bench/bench.ps1 with short defaults and prints the summary.
 
 .DESCRIPTION
-  The build watcher calls this for the "compare" target. It expects the published builds (tools/ci/run.ps1 -Steps
-  publish, then tools/ci/stage-local.ps1). Parameters override the quick defaults, for example -IdleSeconds 60. For a full run, call tools/bench/bench.ps1 directly.
+  The build watcher calls this for the "compare" target. It expects the published builds (build.ps1 -Steps
+  publish, then eng/stage-local.ps1). Parameters override the quick defaults, for example -IdleSeconds 60. For a full run, call tests/bench/bench.ps1 directly.
 
 .EXAMPLE
-  pwsh tools/compare.ps1
+  pwsh tests/bench/compare.ps1
 .EXAMPLE
-  pwsh tools/compare.ps1 -Runs 3 -Engines cpp,rust
+  pwsh tests/bench/compare.ps1 -Runs 3 -Engines cpp,rust
 #>
 [CmdletBinding()]
 param(

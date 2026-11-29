@@ -11,15 +11,15 @@
     MagneticBorders.exe     the app, whichever build it is (it finds the settings app in settings\)
     settings/               the settings app folder (no .pdb files)
     LICENSE
-  Inputs come from `pwsh tools/ci/run.ps1 -Target <t> -Steps publish -Arch <a>`: <InputDir>/<t>/<a>. A folder named
+  Inputs come from `pwsh ./build.ps1 -Target <t> -Steps publish -Arch <a>`: <InputDir>/<t>/<a>. A folder named
   publish-<t>-<a> in <InputDir> (as download-artifact creates) is accepted too.
 
 .EXAMPLE
-  pwsh tools/ci/package.ps1
+  pwsh .github/scripts/package.ps1
 .EXAMPLE
-  pwsh tools/ci/package.ps1 -Version 0.3.0 -Arch x64 -Engine cpp
+  pwsh .github/scripts/package.ps1 -Version 0.3.0 -Arch x64 -Engine cpp
 .EXAMPLE
-  pwsh tools/ci/package.ps1 -Version 0.3.0-pr2-0123abc -Engine cpp -Folders
+  pwsh .github/scripts/package.ps1 -Version 0.3.0-pr2-0123abc -Engine cpp -Folders
 #>
 [CmdletBinding()]
 param(
@@ -48,7 +48,7 @@ function Find-Published([string]$Target, [string]$Architecture) {
     foreach ($candidate in (Join-Path $InputDir $Target $Architecture), (Join-Path $InputDir "publish-$Target-$Architecture")) {
         if (Test-Path -LiteralPath $candidate -PathType Container) { return $candidate }
     }
-    throw "No published $Target build for $Architecture under $InputDir. Run: pwsh tools/ci/run.ps1 -Target $Target -Steps publish -Arch $Architecture"
+    throw "No published $Target build for $Architecture under $InputDir. Run: pwsh ./build.ps1 -Target $Target -Steps publish -Arch $Architecture"
 }
 
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null

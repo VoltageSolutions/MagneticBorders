@@ -4,13 +4,13 @@
   Checks dependencies for known vulnerabilities and fails on serious ones.
 
 .DESCRIPTION
-  -Kind nuget restores the settings app through run.ps1, then lists vulnerable NuGet packages
+  -Kind nuget restores the settings app through build.ps1, then lists vulnerable NuGet packages
   (direct and transitive). High and critical findings fail; others are warnings.
   -Kind rust runs cargo-audit against src/MagneticBorders/rust/Cargo.lock (RustSec advisory database). A vulnerability fails; unmaintained or yanked crates are listed but do not fail.
   Findings go to the GitHub job summary when one exists.
 
 .EXAMPLE
-  pwsh tools/ci/check-vulnerabilities.ps1 -Kind nuget
+  pwsh .github/scripts/check-vulnerabilities.ps1 -Kind nuget
 #>
 [CmdletBinding()]
 param([Parameter(Mandatory)][ValidateSet('nuget', 'rust')][string]$Kind)
@@ -40,7 +40,7 @@ $solutions = @(
 )
 $rows = [Collections.Generic.List[object]]::new()
 foreach ($sln in $solutions) {
-    & pwsh -NoProfile -File (Join-Path $PSScriptRoot 'run.ps1') -Target $sln.Target -Steps restore -Arch x64 -Ci
+    & pwsh -NoProfile -File (Join-Path $PSScriptRoot '..' '..' 'build.ps1') -Target $sln.Target -Steps restore -Arch x64 -Ci
     if ($LASTEXITCODE -ne 0) { throw "Restore failed for $($sln.Target)." }
     $json = dotnet list (Join-Path $root $sln.Path) package --vulnerable --include-transitive --format json --output-version 1 | Out-String
     if ($LASTEXITCODE -ne 0) { Write-Host $json; throw "dotnet list package failed for $($sln.Path)." }

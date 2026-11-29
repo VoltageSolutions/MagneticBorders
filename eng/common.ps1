@@ -1,6 +1,6 @@
-# Shared helpers for tools/ci/run.ps1 and the target scripts in tools/ci/targets/.
+# Shared helpers for build.ps1 and the target scripts in eng/targets/.
 
-$script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
+$script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
 function New-CiContext([string]$Target, [string]$Arch, [switch]$Ci) {
     $sourceDirs = @{
@@ -35,7 +35,7 @@ function Enter-VsDevEnv([string]$Arch = 'x64') {
     if ($env:VSCMD_ARG_TGT_ARCH -eq $Arch) { return }
     $vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
     $vs = & $vswhere -latest -prerelease -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
-    if (-not $vs) { throw 'Visual Studio with the C++ x64 tools was not found. Run tools/setup-dev.ps1.' }
+    if (-not $vs) { throw 'Visual Studio with the C++ x64 tools was not found. Run ./build.ps1 -Setup.' }
     Import-Module (Join-Path $vs 'Common7\Tools\Microsoft.VisualStudio.DevShell.dll')
     Enter-VsDevShell -VsInstallPath $vs -SkipAutomaticLocation -DevCmdArguments "-arch=$Arch -host_arch=x64" | Out-Null
 }

@@ -73,7 +73,7 @@ If this app helps, you, please consider supporting me on [Ko-fi](https://ko-fi.c
 
 ## Building from source
 
-You need Windows 11, Visual Studio 2026 with the Desktop development with C++ workload, the .NET 10 SDK (for the settings app), and Rust through `rustup` (MSVC toolchain). The build loop is `tools/build-watcher.ps1`; see [CONTRIBUTING.md](CONTRIBUTING.md).
+You need Windows 11, Visual Studio 2026 with the Desktop development with C++ workload, the .NET 10 SDK (for the settings app), and Rust through `rustup` (MSVC toolchain). Run `./build.ps1` to build and test everything; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```text
 src/MagneticBorders/cpp        C++ engine (CMake + MSVC)
@@ -83,5 +83,6 @@ src/MagneticBorders.Settings   Settings app and tray flyout (WinUI 3): app/ core
 src/common                     Shared icon and brand assets
 tests/fixtures                 Shared test layouts every engine must pass
 docs                           Documentation site: Home, How it works, Spec
-tools                Build watcher
+build.ps1, eng                 The build: ./build.ps1 builds and tests everything
+tests/parity, smoke, bench     Cross-engine and app checks, and the benchmark
 ```

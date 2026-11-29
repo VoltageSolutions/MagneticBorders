@@ -202,7 +202,7 @@ The controller slot in `win32/src/events.rs` is the only route from C callbacks 
 
 ## Tests and quality
 
-Every step runs through `pwsh tools/ci/run.ps1 -Target rust -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script. The step definitions are in `tools/ci/targets/rust.ps1`.
+Every step runs through `pwsh ./build.ps1 -Target rust -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script. The step definitions are in `eng/targets/rust.ps1`.
 
 - **Test framework.** The built-in `cargo test`. There is no extra test crate.
 - **Where tests live.** Unit tests sit in `#[cfg(test)] mod tests` blocks at the bottom of each source file, for example `core/src/seam.rs`, `core/src/attraction.rs`, `app/src/controller.rs` (with fake ports `Inv`, `Mov`, `Clk`, `Tmr`, `Rec`, and `Fake`) and `app/src/settings.rs`. `fixture-runner/tests/fixtures.rs` runs every `.layout` file in `tests/fixtures/`.

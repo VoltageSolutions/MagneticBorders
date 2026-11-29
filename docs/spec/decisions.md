@@ -46,11 +46,11 @@ Services run in session 0 and cannot see or hook the user's desktop. Start at lo
 
 ## D-011: A local build watcher instead of CI, for now
 
-Gitea has no Windows runners, so `tools/build-watcher.ps1` builds on the developer's Windows PC when a request file appears in `.build/`. Building on request rather than on every save avoids builds of half-written code, and the compact `status-*.json` keeps agents from reading whole logs. Continuous integration followed on GitHub Actions; see D-016.
+Gitea has no Windows runners, so `eng/build-watcher.ps1` builds on the developer's Windows PC when a request file appears in `.build/`. Building on request rather than on every save avoids builds of half-written code, and the compact `status-*.json` keeps agents from reading whole logs. Continuous integration followed on GitHub Actions; see D-016.
 
 ## D-012: Repository layout follows PowerToys
 
-Source lives in `src/` (engines, settings, common), cross-engine tests in `tests/`, docs in `docs/`, tooling in `tools/`. Every engine uses the same folder names so the languages read side by side. Unit tests stay beside their code, which is what each language's tooling expects.
+Source lives in `src/` (engines, settings, common), cross-engine tests in `tests/`, docs in `docs/`, the build in `build.ps1` and `eng/`, and scripts that only the workflows run in `.github/scripts/`. Every engine uses the same folder names so the languages read side by side. Unit tests stay beside their code, which is what each language's tooling expects.
 
 ## D-013: Icon
 
@@ -66,7 +66,7 @@ An earlier build had a runtime pause next to the saved Enabled switch. Two switc
 
 ## D-016: One build entry point
 
-`tools/ci/run.ps1` is the only way to restore, lint, build, test, measure coverage, and publish a part (`cpp`, `rust`, `settings`, `docs`). Each part has a script in `tools/ci/targets/` that defines only the steps that apply to it. The local build watcher and the GitHub workflows both call `run.ps1`, so a step that passes on the developer's PC passes in CI, and a failure in CI reproduces with the same command. A request to the watcher can name `targets`, `steps`, `arch`, and `ci`. Separate workflow scripts were rejected because two build paths drift apart.
+`build.ps1` is the only way to restore, lint, build, test, measure coverage, and publish a part (`cpp`, `rust`, `settings`, `docs`). Each part has a script in `eng/targets/` that defines only the steps that apply to it. The local build watcher and the GitHub workflows both call `run.ps1`, so a step that passes on the developer's PC passes in CI, and a failure in CI reproduces with the same command. A request to the watcher can name `targets`, `steps`, `arch`, and `ci`. Separate workflow scripts were rejected because two build paths drift apart.
 
 ## D-017: Quality bar
 

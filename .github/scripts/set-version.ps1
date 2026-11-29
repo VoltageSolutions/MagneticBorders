@@ -11,7 +11,7 @@
     src/MagneticBorders.Settings/Directory.Build.props  <Version>
 
 .EXAMPLE
-  pwsh tools/ci/set-version.ps1 -Version 0.3.0
+  pwsh .github/scripts/set-version.ps1 -Version 0.3.0
 #>
 [CmdletBinding()]
 param(

@@ -5,9 +5,9 @@
   Safe to re-run. Visual Studio changes need an elevated prompt and Visual Studio closed.
 
 .EXAMPLE
-  pwsh tools/setup-dev.ps1            # install what is missing
+  pwsh ./build.ps1 -Setup            # install what is missing
 .EXAMPLE
-  pwsh tools/setup-dev.ps1 -CheckOnly # report only
+  pwsh ./build.ps1 -Setup -CheckOnly # report only
 #>
 [CmdletBinding()]
 param([switch]$CheckOnly)

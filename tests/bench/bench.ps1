@@ -28,12 +28,12 @@
   Output: results.json (every run, every metric) and summary.md (medians and ranges) in -OutDir.
 
 .EXAMPLE
-  pwsh tools/ci/stage-local.ps1
-  pwsh tools/bench/bench.ps1
+  pwsh ./build.ps1 -Stage
+  pwsh tests/bench/bench.ps1
 .EXAMPLE
-  pwsh tools/bench/bench.ps1 -Runs 2 -IdleSeconds 20 -SoakDrags 100 -Drags 5
+  pwsh tests/bench/bench.ps1 -Runs 2 -IdleSeconds 20 -SoakDrags 100 -Drags 5
 .EXAMPLE
-  pwsh tools/bench/bench.ps1 -Engines cpp,rust -Scenarios idle,size
+  pwsh tests/bench/bench.ps1 -Engines cpp,rust -Scenarios idle,size
 #>
 [CmdletBinding()]
 param(
@@ -79,7 +79,7 @@ function Resolve-EngineExe([string]$name) {
         $candidate = Join-Path $repo (Join-Path $base $info.File)
         if (Test-Path -LiteralPath $candidate) { return $candidate }
     }
-    throw "No $name build found. Run: pwsh tools/ci/run.ps1 -Target $($info.Dir) -Steps restore,build,publish -Arch $Arch (then tools/ci/stage-local.ps1), or pass -$((Get-Culture).TextInfo.ToTitleCase($name))Exe."
+    throw "No $name build found. Run: pwsh ./build.ps1 -Target $($info.Dir) -Steps restore,build,publish -Arch $Arch (then eng/stage-local.ps1), or pass -$((Get-Culture).TextInfo.ToTitleCase($name))Exe."
 }
 
 function Get-Median([double[]]$values) {

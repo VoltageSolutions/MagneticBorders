@@ -1,5 +1,5 @@
 # WinUI 3 settings app (src/MagneticBorders.Settings): restore, lint, build, test, coverage, publish.
-# Called by tools/ci/run.ps1 with the context from common.ps1. Runs in src/MagneticBorders.Settings.
+# Called by build.ps1 with the context from common.ps1. Runs in src/MagneticBorders.Settings.
 
 function Get-SettingsPlatform($ctx) { if ($ctx.Arch -ieq 'arm64') { 'ARM64' } else { 'x64' } }
 
@@ -52,7 +52,7 @@ function Invoke-Smoke($ctx) {
     if ($ctx.Arch -ieq 'arm64' -and $env:PROCESSOR_ARCHITECTURE -ine 'ARM64') { Write-Host 'An ARM64 build needs an ARM64 machine; skipped.' -ForegroundColor DarkGray; return }
     $exe = Join-Path $ctx.ArtifactsDir 'MagneticBorders.Settings.exe'
     if (-not (Test-Path $exe)) { throw "Missing $exe. Run the publish step for $($ctx.Arch) first." }
-    Exec { pwsh -NoProfile -File (Join-Path $ctx.RepoRoot 'tools\ci\smoke-settings.ps1') -ExePath $exe } 'settings smoke test'
+    Exec { pwsh -NoProfile -File (Join-Path $ctx.RepoRoot 'tests\smoke\smoke-settings.ps1') -ExePath $exe } 'settings smoke test'
 }
 
 function Invoke-Coverage($ctx) {

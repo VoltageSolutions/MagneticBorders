@@ -200,7 +200,7 @@ Solid arrows from `EngineApp` mean it owns the object and destroys it in reverse
 
 ## Tests and quality
 
-Every step runs through `pwsh tools/ci/run.ps1 -Target cpp -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script, so a result here matches CI. The step definitions are in `tools/ci/targets/cpp.ps1`.
+Every step runs through `pwsh ./build.ps1 -Target cpp -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script, so a result here matches CI. The step definitions are in `eng/targets/cpp.ps1`.
 
 - **Test framework.** GoogleTest 1.15.2, fetched by CMake `FetchContent` and pinned with a `URL_HASH`. `mb_tests` holds all the unit tests. The `fixtures` CTest entry runs `fixture_runner` over `tests/fixtures/`. `ctest --preset release` runs both.
 - **Where tests live.** `src/MagneticBorders/cpp/tests/`, one file per area (core, controller, fixtures, settings and pipe, Win32 adapters). The Win32 tests use the real OS, with a temporary data folder, so they run on a Windows machine only.

@@ -90,7 +90,7 @@ jobs:
         run: choco install opencppcoverage --no-progress -y
 
       - name: Restore, build and coverage
-        run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps restore,build,coverage -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore,build,coverage -Arch x64 -Ci
 
       - uses: codecov/codecov-action@v7
         with:

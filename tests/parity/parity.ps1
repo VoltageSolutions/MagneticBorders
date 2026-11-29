@@ -6,10 +6,10 @@
 .DESCRIPTION
   The two engines must behave identically. For each .layout file this prints the final frames from the C++ and
   Rust fixture runners and compares them line by line (line endings and trailing whitespace ignored).
-  The runners must be built first (pwsh tools/ci/run.ps1 -Target <cpp|rust> -Steps restore,build).
+  The runners must be built first (pwsh ./build.ps1 -Target <cpp|rust> -Steps restore,build).
 
 .EXAMPLE
-  pwsh tools/ci/parity.ps1
+  pwsh tests/parity/parity.ps1
 #>
 [CmdletBinding()]
 param(
@@ -27,7 +27,7 @@ if (-not $RustRunner) { $RustRunner = Join-Path $RepoRoot 'src' 'MagneticBorders
 $runners = [ordered]@{ cpp = $CppRunner; rust = $RustRunner }
 foreach ($name in $runners.Keys) {
     if (-not (Test-Path -LiteralPath $runners[$name])) {
-        throw "The $name fixture runner is missing: $($runners[$name]). Build it with: pwsh tools/ci/run.ps1 -Target $name -Steps restore,build"
+        throw "The $name fixture runner is missing: $($runners[$name]). Build it with: pwsh ./build.ps1 -Target $name -Steps restore,build"
     }
 }
 

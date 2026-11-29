@@ -2,7 +2,7 @@
 # Zensical builds into site/ (git-ignored); publish moves it into the artifacts folder.
 
 function Invoke-Restore($ctx) {
-    Assert-Tool python 'Install Python 3.12+ (tools/setup-dev.ps1).'
+    Assert-Tool python 'Install Python 3.12+ (./build.ps1 -Setup).'
     Exec { python -m pip install --disable-pip-version-check -q -r (Join-Path $ctx.RepoRoot 'docs\requirements.txt') }
 }
 

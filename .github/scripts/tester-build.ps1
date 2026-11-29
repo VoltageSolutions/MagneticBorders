@@ -11,7 +11,7 @@
   as download-artifact creates them.
 
 .EXAMPLE
-  pwsh tools/ci/tester-build.ps1 -InputDir artifacts -OutDir tester -PullRequest 2 -Sha 0123456789abcdef
+  pwsh .github/scripts/tester-build.ps1 -InputDir artifacts -OutDir tester -PullRequest 2 -Sha 0123456789abcdef
 #>
 [CmdletBinding()]
 param(
