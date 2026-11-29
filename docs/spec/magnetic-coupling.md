@@ -76,7 +76,7 @@ A window is eligible when all of these hold.
 | RESIZE-041 | An update skipped by the throttle must be kept as pending and applied by the Flush timer when the throttle window ends. |
 | RESIZE-042 | A pending frame must never stay unapplied while the mouse is still. |
 | RESIZE-043 | After each location change in Resizing, the Settle timer must be armed at 150 ms. |
-| RESIZE-044 | When Settle fires, the controller must re-read every member, learn minimums for members whose size differs from the last request, re-plan with the dragged window's current frame, and apply. |
+| RESIZE-044 | When Settle fires, the controller must re-read every member, learn minimums for members whose size differs from the last request, re-plan with the dragged window's current frame, and apply the plan only when a member's size differed. |
 | RESIZE-045 | On `MOVESIZEEND` in Resizing, the controller must cancel the timers, apply the final frame, and move the dragged edge to the clamp if it passed it. |
 | RESIZE-046 | After the final apply, the Verify timer must be armed at 60 ms. |
 | RESIZE-047 | When Verify fires, the controller must re-apply once if the dragged edge is not at the clamp or a member's frame mismatches, then drop the seams. |

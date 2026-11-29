@@ -40,7 +40,7 @@ Each build is a background Windows app with a notification area icon, a context 
 |---|---|
 | ENG-030 | The first item must be a disabled header `Magnetic Borders <version>`. |
 | ENG-031 | The second item must be a checkbox named `Enabled`. It must be checked while `enabled` is true, and choosing it must flip the saved `enabled` key. |
-| ENG-032 | The third item must be `Settings...` and must launch the settings app with no arguments. |
+| ENG-032 | The third item must be `Settings…` (with a single ellipsis character) and must launch the settings app with no arguments. |
 | ENG-033 | A separator must come before `Exit`, the last item, which ends the engine cleanly. |
 
 ## Finding the settings app
