@@ -3,7 +3,7 @@
 `run.ps1` is the one way to build, check, and package each part of the repo. The local build watcher and the GitHub workflows both call it, so results match.
 
 ```powershell
-pwsh tools/ci/run.ps1 -Target <cpp|rust|dotnet|settings|docs> -Steps <steps> [-Arch x64|arm64] [-Ci]
+pwsh tools/ci/run.ps1 -Target <cpp|rust|settings|docs> -Steps <steps> [-Arch x64|arm64] [-Ci]
 ```
 
 | Step | Meaning |
@@ -11,7 +11,7 @@ pwsh tools/ci/run.ps1 -Target <cpp|rust|dotnet|settings|docs> -Steps <steps> [-A
 | `restore` | Fetch pinned dependencies from lock files (fails if a lock file would change). |
 | `lint` | Formatting and static analysis. Read-only: it reports, it never rewrites files. |
 | `build` | Release build for `-Arch`, warnings as errors. |
-| `test` | Unit tests and every fixture in `tests/fixtures/` (x64 only; ARM64 is cross-built). Results go to `artifacts/test-results/<target>/`: JUnit XML from C++ and Rust (with cargo-nextest), TRX from C#. |
+| `test` | Unit tests and every fixture in `tests/fixtures/` (x64 only; ARM64 is cross-built). Results go to `artifacts/test-results/<target>/`: JUnit XML from C++ and Rust (with cargo-nextest), TRX from the settings app. |
 | `coverage` | Tests with coverage, writes `artifacts/coverage/<target>.cobertura.xml`, fails below 40% line coverage. |
 | `publish` | Release output into `artifacts/<target>/<arch>/`. |
 | `smoke` | `settings` only: starts the published app with `--smoke`; it opens the settings window and the flyout, then exits. Fails on a crash (the exception is printed). Opens windows on the desktop, so the watcher runs it only when asked. |

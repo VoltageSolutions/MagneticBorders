@@ -22,7 +22,7 @@ The hook uses `WINEVENT_OUTOFCONTEXT`. Windows does not load MB's code into the 
 
 The callback runs on the thread that installed the hook, so that thread must run a [message loop](message-loop.md).
 
-## In the three builds
+## In both builds
 
 === "C++"
 
@@ -57,24 +57,6 @@ The callback runs on the thread that installed the hook, so that thread must run
     ```
 
     The callbacks are `extern "system"` functions. They reach the controller through a `thread_local!` slot.
-
-=== "C#"
-
-    ```csharp
-    // WinEventSource.Install
-    s_slot = this;
-    _rangeHook = PInvoke.SetWinEventHook(
-        PInvoke.EVENT_SYSTEM_MOVESIZESTART, PInvoke.EVENT_SYSTEM_MOVESIZEEND,
-        HMODULE.Null, &RangeCb, 0, 0,
-        PInvoke.WINEVENT_OUTOFCONTEXT | PInvoke.WINEVENT_SKIPOWNPROCESS);
-
-    [UnmanagedCallersOnly(CallConvs = [typeof(CallConvStdcall)])]
-    private static void RangeCb(HWINEVENTHOOK hook, uint evt, HWND hwnd,
-                                int idObject, int idChild, uint thread, uint time)
-        => s_slot?.OnRange(evt, hwnd, idObject, idChild);
-    ```
-
-    `[UnmanagedCallersOnly]` lets native code call a static method directly. It works with Native AOT. A static field `s_slot` holds the instance.
 
 ## One callback, one global
 

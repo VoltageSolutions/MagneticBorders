@@ -1,16 +1,16 @@
 # Rust build reference
 
-This page lists every type in `src/engines/rust/` so the code is easy to navigate. Behavior is defined in the [specs](../../spec/index.md). This page only describes how the Rust code is organized.
+This page lists every type in `src/MagneticBorders/rust/` so the code is easy to navigate. Behavior is defined in the [specs](../../spec/index.md). This page only describes how the Rust code is organized.
 
 ## Crate map
 
 | Folder | Crate | Layer |
 |---|---|---|
-| `src/engines/rust/core` | `mb-core` | Domain. Pure geometry, the seam algorithm, and magnetic attraction. |
-| `src/engines/rust/app` | `mb-app` | Application. Port traits, `DragController`, settings, pipe protocol. |
-| `src/engines/rust/win32` | `mb-win32` | Win32 adapters. Windows only (`cfg(windows)`). |
-| `src/engines/rust/host` | `mb-host` | Host. The `magnetic-borders-rs` binary and composition root. |
-| `src/engines/rust/fixture-runner` | `mb-fixtures` | Test tooling. `fixture-runner` binary and the fixture integration test. |
+| `src/MagneticBorders/rust/core` | `mb-core` | Domain. Pure geometry, the seam algorithm, and magnetic attraction. |
+| `src/MagneticBorders/rust/app` | `mb-app` | Application. Port traits, `DragController`, settings, pipe protocol. |
+| `src/MagneticBorders/rust/win32` | `mb-win32` | Win32 adapters. Windows only (`cfg(windows)`). |
+| `src/MagneticBorders/rust/host` | `mb-host` | Host. The `magnetic-borders-rs` binary and composition root. |
+| `src/MagneticBorders/rust/fixture-runner` | `mb-fixtures` | Test tooling. `fixture-runner` binary and the fixture integration test. |
 
 Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can be tested with fake ports.
 

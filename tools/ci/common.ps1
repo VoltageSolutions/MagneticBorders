@@ -4,8 +4,8 @@ $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..\..')).Path
 
 function New-CiContext([string]$Target, [string]$Arch, [switch]$Ci) {
     $sourceDirs = @{
-        cpp = 'src\engines\cpp'; rust = 'src\engines\rust'; dotnet = 'src\engines\dotnet'
-        settings = 'src\settings'; docs = '.'
+        cpp = 'src\MagneticBorders\cpp'; rust = 'src\MagneticBorders\rust'
+        settings = 'src\MagneticBorders.Settings'; docs = '.'
     }
     $ctx = [ordered]@{
         Target       = $Target

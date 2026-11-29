@@ -46,12 +46,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpp, rust, dotnet, settings]
+        target: [cpp, rust, settings]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'dotnet' || matrix.target == 'settings'
+        if: matrix.target == 'settings'
         with:
           global-json-file: global.json
           cache: true
@@ -60,7 +60,7 @@ jobs:
       # rust-toolchain.toml pins the compiler, components, and both Windows targets.
       - name: Install Rust toolchain
         if: matrix.target == 'rust'
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
@@ -70,8 +70,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            src/engines/rust/target
-          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/engines/rust/Cargo.lock', 'src/engines/rust/rust-toolchain.toml') }}
+            src/MagneticBorders/rust/target
+          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-x64-
 
       - uses: taiki-e/install-action@v2
@@ -82,8 +82,8 @@ jobs:
       - uses: actions/cache@v6
         if: matrix.target == 'cpp'
         with:
-          path: src/engines/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/engines/cpp/CMakeLists.txt') }}
+          path: src/MagneticBorders/cpp/build/*/_deps
+          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Install OpenCppCoverage
         if: matrix.target == 'cpp'

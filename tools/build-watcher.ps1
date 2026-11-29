@@ -5,12 +5,12 @@
 
 .DESCRIPTION
   Polls .build/request.json. When a request appears, builds and tests the requested
-  targets (cpp, rust, dotnet, compare), then writes a compact .build/status.json
+  targets (cpp, rust, settings, docs, compare), then writes a compact .build/status.json
   (per-step pass/fail, durations, first N error lines) plus full logs in .build/logs/.
   Agents write the request and read the status; nothing builds on plain file saves.
 
   Request example:
-    { "id": "a1", "targets": ["cpp","rust","dotnet"], "test": true, "publish": false }
+    { "id": "a1", "targets": ["cpp","rust"], "test": true, "publish": false }
 
 .EXAMPLE
   pwsh tools/build-watcher.ps1            # run the loop
@@ -105,7 +105,7 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
     # entry point the GitHub workflows use. A request may name steps and an architecture:
     #   {"targets":["cpp"],"steps":["lint","build","test","coverage"],"arch":"x64"}
     $ciScript = Join-Path $Root "tools\ci\targets\$target.ps1"
-    if ($target -in 'cpp', 'rust', 'dotnet', 'settings', 'docs' -and (Test-Path $ciScript)) {
+    if ($target -in 'cpp', 'rust', 'settings', 'docs' -and (Test-Path $ciScript)) {
         $steps = if ($req.steps) { @($req.steps) } else { @('restore', 'build') + ($test ? @('test') : @()) + ($publish ? @('publish') : @()) }
         $arch  = if ($req.arch) { "$($req.arch)" } else { 'x64' }
         $run   = Join-Path $Root 'tools\ci\run.ps1'
@@ -116,7 +116,7 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
     }
     switch ($target) {
         'cpp' {
-            $dir = Join-Path $Root 'src\engines\cpp'
+            $dir = Join-Path $Root 'src\MagneticBorders\cpp'
             if (-not (Test-Path (Join-Path $dir 'CMakePresets.json'))) { return $null }
             $s = @(
                 @('configure', 'cmake', @('--preset', 'release')),
@@ -127,7 +127,7 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
             return @{ dir = $dir; steps = $s }
         }
         'rust' {
-            $dir = Join-Path $Root 'src\engines\rust'
+            $dir = Join-Path $Root 'src\MagneticBorders\rust'
             if (-not (Test-Path (Join-Path $dir 'Cargo.toml'))) { return $null }
             $s = @(,@('build', 'cargo', @('build', '--release', '--workspace')))
             if ($test)    { $s += ,@('test', 'cargo', @('test', '--release', '--workspace')) }
@@ -135,17 +135,8 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
                 "New-Item -ItemType Directory -Force '$Artifacts\rust' | Out-Null; Copy-Item target\release\*.exe '$Artifacts\rust' -Force")) }
             return @{ dir = $dir; steps = $s }
         }
-        'dotnet' {
-            $dir = Join-Path $Root 'src\engines\dotnet'
-            $sln = Get-ChildItem $dir -Filter 'MagneticBorders.sln*' -ErrorAction SilentlyContinue | Select-Object -First 1
-            if (-not $sln) { return $null }
-            $s = @(,@('build', 'dotnet', @('build', $sln.Name, '-c', 'Release')))
-            if ($test)    { $s += ,@('test', 'dotnet', @('test', $sln.Name, '-c', 'Release', '--no-build')) }
-            if ($publish) { $s += ,@('publish', 'dotnet', @('publish', 'host', '-c', 'Release', '-r', 'win-x64', "-p:PublishDir=$(Join-Path $Artifacts 'dotnet')\\")) }
-            return @{ dir = $dir; steps = $s }
-        }
         { $_ -in 'settings', 'ui' } {
-            $dir = Join-Path $Root 'src\settings'
+            $dir = Join-Path $Root 'src\MagneticBorders.Settings'
             $sln = Get-ChildItem $dir -Filter 'MagneticBorders.Settings.sln*' -ErrorAction SilentlyContinue | Select-Object -First 1
             if (-not $sln) { return $null }
             $s = @(,@('build', 'dotnet', @('build', $sln.Name, '-c', 'Release', '-p:Platform=x64')))
@@ -177,7 +168,7 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
 
 function Invoke-Request($req, [string]$StatusPath) {
     $id      = if ($req.id) { "$($req.id)" } else { (Get-Date).ToString('yyyyMMdd-HHmmss') }
-    $targets = if ($req.targets) { @($req.targets) } else { @('cpp', 'rust', 'dotnet') }
+    $targets = if ($req.targets) { @($req.targets) } else { @('cpp', 'rust') }
     $test    = if ($null -ne $req.test) { [bool]$req.test } else { $true }
     $publish = [bool]$req.publish
     $started = Get-Date

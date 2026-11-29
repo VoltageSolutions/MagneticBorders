@@ -18,17 +18,12 @@ This application is made possible through the use of open source libraries. The 
 - [thiserror](https://github.com/dtolnay/thiserror) and [anyhow](https://github.com/dtolnay/anyhow) - *MIT License or Apache License 2.0*
 - [embed-resource](https://github.com/nabijaczleweli/rust-embed-resource) (build only) - *MIT License*
 
-### C# engine
-
-- [Microsoft.Extensions.Hosting](https://github.com/dotnet/runtime) - *MIT License*
-- [CsWin32](https://github.com/microsoft/CsWin32) (build only) - *MIT License*
-- [xUnit](https://github.com/xunit/xunit) (tests only) - *Apache License 2.0*
-
 ### Settings app
 
 - [Windows App SDK](https://github.com/microsoft/WindowsAppSDK) - *MIT License*
 - [CommunityToolkit.Mvvm](https://github.com/CommunityToolkit/dotnet) - *MIT License*
 - [CommunityToolkit.WinUI.Controls.SettingsControls](https://github.com/CommunityToolkit/Windows) - *MIT License*
+- [xUnit](https://github.com/xunit/xunit) (tests only) - *Apache License 2.0*
 
 ### Design
 

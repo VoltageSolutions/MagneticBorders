@@ -1,7 +1,7 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  Quick comparison of the three engines: runs tools/bench/bench.ps1 with short defaults and prints the summary.
+  Quick comparison of the two engines: runs tools/bench/bench.ps1 with short defaults and prints the summary.
 
 .DESCRIPTION
   The build watcher calls this for the "compare" target. It expects the published builds (tools/ci/run.ps1 -Steps
@@ -18,7 +18,7 @@ param(
     [int]$IdleSeconds = 20,
     [int]$Drags = 5,
     [int]$SoakDrags = 100,
-    [ValidateSet('cpp', 'rust', 'dotnet')][string[]]$Engines = @('cpp', 'rust', 'dotnet')
+    [ValidateSet('cpp', 'rust')][string[]]$Engines = @('cpp', 'rust')
 )
 $ErrorActionPreference = 'Stop'
 $bench = Join-Path $PSScriptRoot 'bench/bench.ps1'

@@ -1,6 +1,6 @@
 # Contract
 
-The three engines and the settings app share two interfaces: the file `settings.json` and the named pipe `\\.\pipe\MagneticBorders`. Every engine implements the same contract, so one settings app drives whichever engine runs. Changing either interface means changing all four apps and this page.
+The two engines and the settings app share two interfaces: the file `settings.json` and the named pipe `\\.\pipe\MagneticBorders`. Every engine implements the same contract, so one settings app drives whichever engine runs. Changing either interface means changing all four apps and this page.
 
 ## Paths
 
@@ -89,7 +89,7 @@ The engine is the server and the settings app is the client. The pipe name is `\
 
 | ID | Request | Response and effect |
 |---|---|---|
-| PIPE-010 | `{"cmd":"status"}` | `{"ok":true,"engine":"cpp","version":"0.2.0","pid":1234,"enabled":true,"glue":{"enabled":true,"tolerance_px":12},"drags":17,"glued_drags":9,"uptime_s":360}`. `engine` is `cpp`, `rust`, or `dotnet`. |
+| PIPE-010 | `{"cmd":"status"}` | `{"ok":true,"engine":"cpp","version":"0.2.0","pid":1234,"enabled":true,"glue":{"enabled":true,"tolerance_px":12},"drags":17,"glued_drags":9,"uptime_s":360}`. `engine` is `cpp` or `rust`. |
 | PIPE-011 | Retired | There is no pause command. |
 | PIPE-012 | Retired | There is no resume command. |
 | PIPE-013 | `{"cmd":"reload"}` | `{"ok":true}`. The engine re-reads `settings.json` now. |

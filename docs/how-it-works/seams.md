@@ -1,6 +1,6 @@
 # Seams
 
-A **seam** is the set of window edges that lie on one line and should move together. It is the core idea of the app, and it is plain geometry. It needs no Windows calls, so it lives in the `core` layer and all three builds share the same test cases.
+A **seam** is the set of window edges that lie on one line and should move together. It is the core idea of the app, and it is plain geometry. It needs no Windows calls, so it lives in the `core` layer and both builds share the same test cases.
 
 ## Building a seam
 
@@ -64,4 +64,4 @@ In fixture `04-min-width-clamp`, B is 1720 wide and cannot go below 1600. A is a
 
 ## In the code
 
-The functions are `build_seam` and `propagate` in the `core` layer of each build. `SeamBuilder.Build` and `SeamBuilder.Propagate` are the C# names. See the [code tour](code-tour/cpp.md) and the [fixtures](../spec/fixtures.md).
+The functions are `build_seam` and `propagate` in the `core` layer of each build. See the [code tour](code-tour/cpp.md) and the [fixtures](../spec/fixtures.md).

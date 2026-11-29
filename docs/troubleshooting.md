@@ -6,7 +6,7 @@ If you grab one of the posted releases for Magnetic Borders, you're running the 
 
 ## Find the log
 
-Magnetic Borders writes a log to `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`. The `<engine>` part is `cpp`, `rust`, or `dotnet`. The engine trims the file at startup if it grows past 1 MB.
+Magnetic Borders writes a log to `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`. The `<engine>` part is `cpp` or `rust`. The engine trims the file at startup if it grows past 1 MB.
 
 To watch the log live, start the engine from a terminal with `--console`. Add `--verbose` for more detail.
 

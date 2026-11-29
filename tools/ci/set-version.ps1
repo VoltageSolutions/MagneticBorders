@@ -1,15 +1,14 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  Sets the version in all four sources (and the workspace crates in Cargo.lock), then verifies them.
+  Sets the version in all three sources (and the workspace crates in Cargo.lock), then verifies them.
 
 .DESCRIPTION
   Edits only the version text. Line endings and a UTF-8 BOM stay as they are.
-    src/engines/cpp/CMakeLists.txt          project(MagneticBorders VERSION x.y.z ...)
-    src/engines/rust/Cargo.toml             [workspace.package] version
-    src/engines/rust/Cargo.lock             workspace crates (entries without a source)
-    src/engines/dotnet/Directory.Build.props <Version>
-    src/settings/Directory.Build.props       <Version>
+    src/MagneticBorders/cpp/CMakeLists.txt              project(MagneticBorders VERSION x.y.z ...)
+    src/MagneticBorders/rust/Cargo.toml                 [workspace.package] version
+    src/MagneticBorders/rust/Cargo.lock                 workspace crates (entries without a source)
+    src/MagneticBorders.Settings/Directory.Build.props  <Version>
 
 .EXAMPLE
   pwsh tools/ci/set-version.ps1 -Version 0.3.0
@@ -50,14 +49,14 @@ function Update-Once([string[]]$Lines, [string]$What, [scriptblock]$Match, [scri
 
 Write-Host "Setting version $Version"
 
-Update-File 'src/engines/cpp/CMakeLists.txt' {
+Update-File 'src/MagneticBorders/cpp/CMakeLists.txt' {
     param($lines)
     Update-Once $lines 'project(MagneticBorders VERSION ...) line in CMakeLists.txt' `
         { param($l) $l -match '^\s*project\(\s*MagneticBorders\s+VERSION\s+' } `
         { param($l) [regex]::Replace($l, '(?i)(project\(\s*MagneticBorders\s+VERSION\s+)[^\s)]+', "`${1}$Version") }
 }
 
-Update-File 'src/engines/rust/Cargo.toml' {
+Update-File 'src/MagneticBorders/rust/Cargo.toml' {
     param($lines)
     $section = ''; $done = $false
     $result = foreach ($line in $lines) {
@@ -73,7 +72,7 @@ Update-File 'src/engines/rust/Cargo.toml' {
 }
 
 # Cargo.lock: path crates (no `source` line) carry the workspace version; --locked builds fail if it is stale.
-Update-File 'src/engines/rust/Cargo.lock' {
+Update-File 'src/MagneticBorders/rust/Cargo.lock' {
     param($lines)
     $starts = @(0..($lines.Count - 1) | Where-Object { $lines[$_] -match '^\[\[package\]\]' })
     $result = [string[]]$lines.Clone()
@@ -92,7 +91,7 @@ Update-File 'src/engines/rust/Cargo.lock' {
     , $result
 }
 
-foreach ($rel in 'src/engines/dotnet/Directory.Build.props', 'src/settings/Directory.Build.props') {
+foreach ($rel in @('src/MagneticBorders.Settings/Directory.Build.props')) {
     Update-File $rel {
         param($lines)
         Update-Once $lines "<Version> element in $rel" `

@@ -1,4 +1,4 @@
-# Rust engine (src/engines/rust). Steps follow tools/ci/README.md; run.ps1 calls them from the Cargo workspace.
+# Rust engine (src/MagneticBorders/rust). Steps follow tools/ci/README.md; run.ps1 calls them from the Cargo workspace.
 # rust-toolchain.toml pins the compiler, Cargo.lock pins the crates, and every cargo call uses --locked.
 
 $script:RustExe = 'magnetic-borders-rs.exe'

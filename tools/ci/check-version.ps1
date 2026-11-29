@@ -1,15 +1,14 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  Checks that the four version sources agree, and that a release branch carries its own version.
+  Checks that the three version sources agree, and that a release branch carries its own version.
 
 .DESCRIPTION
   Sources (see CONTRIBUTING.md, Versioning):
-    src/engines/cpp/CMakeLists.txt          project(MagneticBorders VERSION x.y.z ...)
-    src/engines/rust/Cargo.toml             [workspace.package] version
-    src/engines/dotnet/Directory.Build.props <Version>
-    src/settings/Directory.Build.props       <Version>
-  The workspace crates in src/engines/rust/Cargo.lock must carry the same version, because CI builds with --locked.
+    src/MagneticBorders/cpp/CMakeLists.txt              project(MagneticBorders VERSION x.y.z ...)
+    src/MagneticBorders/rust/Cargo.toml                 [workspace.package] version
+    src/MagneticBorders.Settings/Directory.Build.props  <Version>
+  The workspace crates in src/MagneticBorders/rust/Cargo.lock must carry the same version, because CI builds with --locked.
 
   On a branch named release/vX.Y.Z the version must equal X.Y.Z. The branch is -Branch, else GITHUB_HEAD_REF,
   else GITHUB_REF_NAME, else the checked-out branch. A pull request into release/vX.Y.Z (-BaseBranch, else
@@ -48,7 +47,7 @@ function Read-AllLines([string]$RelativePath) {
 }
 
 function Get-CMakeVersion {
-    $rel = 'src/engines/cpp/CMakeLists.txt'
+    $rel = 'src/MagneticBorders/cpp/CMakeLists.txt'
     $lines = Read-AllLines $rel
     if ($null -eq $lines) { return $null }
     foreach ($line in $lines) {
@@ -60,7 +59,7 @@ function Get-CMakeVersion {
 }
 
 function Get-CargoVersion {
-    $rel = 'src/engines/rust/Cargo.toml'
+    $rel = 'src/MagneticBorders/rust/Cargo.toml'
     $lines = Read-AllLines $rel
     if ($null -eq $lines) { return $null }
     $section = ''
@@ -86,13 +85,13 @@ function Get-PropsVersion([string]$rel) {
 
 # Workspace crates are the [[package]] entries without a source. Their version must match Cargo.toml.
 function Get-CargoLockMismatch([string]$Expected) {
-    $rel = 'src/engines/rust/Cargo.lock'
+    $rel = 'src/MagneticBorders/rust/Cargo.lock'
     $lines = Read-AllLines $rel
     if ($null -eq $lines) { return }
     $name = $null; $version = $null; $hasSource = $false
     $check = {
         if ($name -and -not $hasSource -and $version -and $version -ne $Expected) {
-            Add-VersionError "$rel has $name $version, expected $Expected. Run 'cargo update --workspace' in src/engines/rust (or tools/ci/set-version.ps1)."
+            Add-VersionError "$rel has $name $version, expected $Expected. Run 'cargo update --workspace' in src/MagneticBorders/rust (or tools/ci/set-version.ps1)."
         }
     }
     foreach ($line in $lines) {
@@ -105,14 +104,13 @@ function Get-CargoLockMismatch([string]$Expected) {
 }
 
 $sources = [ordered]@{
-    'src/engines/cpp/CMakeLists.txt'           = Get-CMakeVersion
-    'src/engines/rust/Cargo.toml'              = Get-CargoVersion
-    'src/engines/dotnet/Directory.Build.props' = Get-PropsVersion 'src/engines/dotnet/Directory.Build.props'
-    'src/settings/Directory.Build.props'       = Get-PropsVersion 'src/settings/Directory.Build.props'
+    'src/MagneticBorders/cpp/CMakeLists.txt'             = Get-CMakeVersion
+    'src/MagneticBorders/rust/Cargo.toml'                = Get-CargoVersion
+    'src/MagneticBorders.Settings/Directory.Build.props' = Get-PropsVersion 'src/MagneticBorders.Settings/Directory.Build.props'
 }
 
 Write-Host 'Version sources:'
-foreach ($k in $sources.Keys) { Write-Host ("  {0,-45} {1}" -f $k, $(if ($sources[$k]) { $sources[$k] } else { '(missing)' })) }
+foreach ($k in $sources.Keys) { Write-Host ("  {0,-52} {1}" -f $k, $(if ($sources[$k]) { $sources[$k] } else { '(missing)' })) }
 
 $values = @($sources.Values | Where-Object { $_ })
 foreach ($k in $sources.Keys) {
@@ -121,7 +119,7 @@ foreach ($k in $sources.Keys) {
 }
 $distinct = @($values | Select-Object -Unique)
 if ($distinct.Count -gt 1) {
-    Add-VersionError ('The four version sources disagree: ' + (($sources.Keys | ForEach-Object { "$_ = $($sources[$_])" }) -join '; ') + '. Run tools/ci/set-version.ps1 -Version X.Y.Z.')
+    Add-VersionError ('The three version sources disagree: ' + (($sources.Keys | ForEach-Object { "$_ = $($sources[$_])" }) -join '; ') + '. Run tools/ci/set-version.ps1 -Version X.Y.Z.')
 }
 $version = if ($distinct.Count -ge 1) { $distinct[0] } else { $null }
 if ($version -and $distinct.Count -eq 1) { Get-CargoLockMismatch $version }
@@ -161,5 +159,5 @@ if ($errors.Count -gt 0) {
 
 Write-Host "All version sources agree: $version" -ForegroundColor Green
 if ($env:GITHUB_OUTPUT) { "version=$version" | Add-Content -LiteralPath $env:GITHUB_OUTPUT }
-if ($env:GITHUB_STEP_SUMMARY) { "Version $version (all four sources agree)." | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY }
+if ($env:GITHUB_STEP_SUMMARY) { "Version $version (all three sources agree)." | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY }
 Write-Output $version

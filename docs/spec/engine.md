@@ -1,6 +1,6 @@
 # Background app
 
-Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, a log file, and an optional start-at-login entry. All three behave the same. `--console` adds a console that mirrors the log.
+Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, a log file, and an optional start-at-login entry. Both behave the same. `--console` adds a console that mirrors the log.
 
 ## Process
 
@@ -18,7 +18,7 @@ Each build is a background Windows app with a notification area icon, a context 
 
 | ID | Rule |
 |---|---|
-| ENG-010 | The engine must hold the named mutex `Local\MagneticBorders.Instance`. All three engines use the same name. |
+| ENG-010 | The engine must hold the named mutex `Local\MagneticBorders.Instance`. Both engines use the same name. |
 | ENG-011 | A second launch of any build must show a message box "Magnetic Borders is already running." and exit. The text must not name the build. |
 
 ## Notification area icon
@@ -53,7 +53,7 @@ Each build is a background Windows app with a notification area icon, a context 
 
 | ID | Rule |
 |---|---|
-| ENG-050 | The log file must be `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`, where `<engine>` is `cpp`, `rust`, or `dotnet`. |
+| ENG-050 | The log file must be `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`, where `<engine>` is `cpp` or `rust`. |
 | ENG-051 | The engine must truncate the log file at startup if it is larger than 1 MB. |
 | ENG-052 | The engine must count `drags` (resize drags seen) and `glued_drags` (drags that built a seam). |
 | ENG-053 | The version must come from one source per build system (see [CONTRIBUTING.md](https://github.com/VoltageSolutions/MagneticBorders/blob/main/CONTRIBUTING.md#versioning)). |
@@ -84,7 +84,7 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-082 | With `--verbose`, a window left out of a batch must write a `move: skipped` line. |
 | ENG-083 | With `--verbose`, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback must write a `move: SetWindowPos failed` line. |
 | ENG-084 | Without `--verbose`, the mover must not read back window rectangles, measure time or build any of these lines. |
-| ENG-085 | All three engines must write the same text after the log prefix. The prefix (time stamp and level) may differ. |
+| ENG-085 | Both engines must write the same text after the log prefix. The prefix (time stamp and level) may differ. |
 
 ### Capture a log
 
@@ -95,7 +95,6 @@ Verbose logging records how each move batch is applied and what the system looks
    |---|---|
    | C++ | `MagneticBorders.Cpp.exe --verbose` |
    | Rust | `magnetic-borders-rs.exe --verbose` (`-v` also works) |
-   | C# | `MagneticBorders.Net.exe --verbose` |
 
 1. Reproduce the problem with a short drag, then exit the engine.
 1. Attach `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`. The settings app writes `settings.log` in the same folder (see [settings app](settings-app.md#diagnostics)).

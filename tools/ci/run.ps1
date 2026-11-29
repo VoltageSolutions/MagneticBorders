@@ -12,7 +12,7 @@
 #>
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('cpp', 'rust', 'dotnet', 'settings', 'docs')][string]$Target,
+    [Parameter(Mandatory)][ValidateSet('cpp', 'rust', 'settings', 'docs')][string]$Target,
     # Not a ValidateSet: `pwsh run.ps1 -Steps restore,lint` (how the workflows call it) passes one string, "restore,lint".
     [string[]]$Steps = @('restore', 'lint', 'build', 'test'),
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',

@@ -1,17 +1,17 @@
 # C++ build reference
 
-This page explains every type in `src/engines/cpp/` so the code can be read file by file. Behavior is defined in the [specs](../../spec/index.md). This page only describes how the C++ code implements it. Every header also carries `///` comments, so the code and this page tell the same story.
+This page explains every type in `src/MagneticBorders/cpp/` so the code can be read file by file. Behavior is defined in the [specs](../../spec/index.md). This page only describes how the C++ code implements it. Every header also carries `///` comments, so the code and this page tell the same story.
 
 ## Folder map
 
 | Folder | CMake target | Layer | Depends on |
 |---|---|---|---|
-| `src/engines/cpp/core/` | `mb_core` | Domain: rectangles, seams, the glue algorithm. No OS types. | nothing |
-| `src/engines/cpp/app/` | `mb_app` | Ports (pure virtual), `DragController`, settings, pipe protocol. No Win32 types. | `core` |
-| `src/engines/cpp/win32/` | `mb_win32` | Adapters for the ports, hooks, tray, pipe, RAII handles. | `app`, `core` |
-| `src/engines/cpp/host/` | `magnetic_borders` | Composition root (`engine_app.cpp`), `main.cpp`, manifest, resources. | all |
-| `src/engines/cpp/fixture-runner/` | `mb_fixture`, `fixture_runner` | Parses `tests/fixtures/*.layout` and checks the domain. `mb_fixture` is the library, `fixture_runner` the console tool. | `core` |
-| `src/engines/cpp/tests/` | `mb_tests` | GoogleTest: domain, controller with fake ports, settings, pipe, fixtures, and the Win32 adapters. | `app`, `mb_fixture`, `win32` |
+| `src/MagneticBorders/cpp/core/` | `mb_core` | Domain: rectangles, seams, the glue algorithm. No OS types. | nothing |
+| `src/MagneticBorders/cpp/app/` | `mb_app` | Ports (pure virtual), `DragController`, settings, pipe protocol. No Win32 types. | `core` |
+| `src/MagneticBorders/cpp/win32/` | `mb_win32` | Adapters for the ports, hooks, tray, pipe, RAII handles. | `app`, `core` |
+| `src/MagneticBorders/cpp/host/` | `magnetic_borders` | Composition root (`engine_app.cpp`), `main.cpp`, manifest, resources. | all |
+| `src/MagneticBorders/cpp/fixture-runner/` | `mb_fixture`, `fixture_runner` | Parses `tests/fixtures/*.layout` and checks the domain. `mb_fixture` is the library, `fixture_runner` the console tool. | `core` |
+| `src/MagneticBorders/cpp/tests/` | `mb_tests` | GoogleTest: domain, controller with fake ports, settings, pipe, fixtures, and the Win32 adapters. | `app`, `mb_fixture`, `win32` |
 
 The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also builds with g++ or clang. Only two globals exist: the `thread_local` instance slots in `win32_event_source.cpp` and `win32_timer.cpp`, and `g_ui_thread` in `engine_app.cpp` for the Ctrl+C handler.
 
@@ -203,9 +203,9 @@ Solid arrows from `EngineApp` mean it owns the object and destroys it in reverse
 Every step runs through `pwsh tools/ci/run.ps1 -Target cpp -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script, so a result here matches CI. The step definitions are in `tools/ci/targets/cpp.ps1`.
 
 - **Test framework.** GoogleTest 1.15.2, fetched by CMake `FetchContent` and pinned with a `URL_HASH`. `mb_tests` holds all the unit tests. The `fixtures` CTest entry runs `fixture_runner` over `tests/fixtures/`. `ctest --preset release` runs both.
-- **Where tests live.** `src/engines/cpp/tests/`, one file per area (core, controller, fixtures, settings and pipe, Win32 adapters). The Win32 tests use the real OS, with a temporary data folder, so they run on a Windows machine only.
+- **Where tests live.** `src/MagneticBorders/cpp/tests/`, one file per area (core, controller, fixtures, settings and pipe, Win32 adapters). The Win32 tests use the real OS, with a temporary data folder, so they run on a Windows machine only.
 - **Coverage.** OpenCppCoverage runs the debug build of `mb_tests.exe` and `fixture_runner.exe` (the debug build keeps line information accurate), merges both into `artifacts/coverage/cpp.cobertura.xml`, and the step fails below 40 percent line coverage. The script warns when `core` or `app` fall under 80 percent. Tests and `fixture-runner/` are excluded from the numbers.
-- **Lint.** `clang-format --dry-run --Werror` with `src/engines/cpp/.clang-format`, and `clang-tidy` with `src/engines/cpp/.clang-tidy` over every translation unit. Every clang-tidy finding is an error. The tools come from the Visual Studio "C++ Clang tools for Windows" component. `tests/.clang-tidy` turns off the few checks that GoogleTest macros trip.
+- **Lint.** `clang-format --dry-run --Werror` with `src/MagneticBorders/cpp/.clang-format`, and `clang-tidy` with `src/MagneticBorders/cpp/.clang-tidy` over every translation unit. Every clang-tidy finding is an error. The tools come from the Visual Studio "C++ Clang tools for Windows" component. `tests/.clang-tidy` turns off the few checks that GoogleTest macros trip.
 - **Compiler.** `/W4 /permissive- /WX`, so a warning fails the build.
 - **Deterministic builds.** With `-Ci` the script passes `MB_DETERMINISTIC=ON`, which adds `/Brepro` and the deterministic compiler switch.
 - **Architectures.** x64 builds and tests natively. ARM64 uses the `release-arm64` preset and is cross-built without tests (`MB_BUILD_TESTS=OFF`).

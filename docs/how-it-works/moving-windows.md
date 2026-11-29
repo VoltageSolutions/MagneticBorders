@@ -38,20 +38,7 @@ MB uses the flags `SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER`. The neigh
     }
     ```
 
-=== "C#"
-
-    ```csharp
-    var hdwp = PInvoke.BeginDeferWindowPos(todo.Count);
-    foreach (var (_, h, w) in todo)
-    {
-        hdwp = PInvoke.DeferWindowPos(hdwp, h, HWND.Null,
-                                      w.L, w.T, w.Width, w.Height, Flags);
-        if (hdwp.IsNull) { ok = false; break; }
-    }
-    if (ok) ok = PInvoke.EndDeferWindowPos(hdwp);
-    ```
-
-The class is `Win32Mover` in all three builds.
+The class is `Win32Mover` in both builds.
 
 ## Window rects, not visual frames
 

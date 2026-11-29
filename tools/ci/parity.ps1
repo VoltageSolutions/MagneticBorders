@@ -4,10 +4,9 @@
   Runs every engine's fixture runner with --print over tests/fixtures and fails on any difference.
 
 .DESCRIPTION
-  The three engines must behave identically. For each .layout file this prints the final frames from the C++,
-  Rust and C# fixture runners and compares them line by line (line endings and trailing whitespace ignored).
-  The runners must be built first (pwsh tools/ci/run.ps1 -Target <cpp|rust|dotnet> -Steps restore,build).
-  A runner path ending in .dll runs through `dotnet`.
+  The two engines must behave identically. For each .layout file this prints the final frames from the C++ and
+  Rust fixture runners and compares them line by line (line endings and trailing whitespace ignored).
+  The runners must be built first (pwsh tools/ci/run.ps1 -Target <cpp|rust> -Steps restore,build).
 
 .EXAMPLE
   pwsh tools/ci/parity.ps1
@@ -17,17 +16,15 @@ param(
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path,
     [string]$FixturesDir,
     [string]$CppRunner,
-    [string]$RustRunner,
-    [string]$DotnetRunner
+    [string]$RustRunner
 )
 $ErrorActionPreference = 'Stop'
 
 if (-not $FixturesDir) { $FixturesDir = Join-Path $RepoRoot 'tests' 'fixtures' }
-if (-not $CppRunner) { $CppRunner = Join-Path $RepoRoot 'src' 'engines' 'cpp' 'build' 'release' 'bin' 'fixture_runner.exe' }
-if (-not $RustRunner) { $RustRunner = Join-Path $RepoRoot 'src' 'engines' 'rust' 'target' 'release' 'fixture-runner.exe' }
-if (-not $DotnetRunner) { $DotnetRunner = Join-Path $RepoRoot 'src' 'engines' 'dotnet' 'fixture-runner' 'bin' 'Release' 'net10.0' 'FixtureRunner.dll' }
+if (-not $CppRunner) { $CppRunner = Join-Path $RepoRoot 'src' 'MagneticBorders' 'cpp' 'build' 'release' 'bin' 'fixture_runner.exe' }
+if (-not $RustRunner) { $RustRunner = Join-Path $RepoRoot 'src' 'MagneticBorders' 'rust' 'target' 'release' 'fixture-runner.exe' }
 
-$runners = [ordered]@{ cpp = $CppRunner; rust = $RustRunner; dotnet = $DotnetRunner }
+$runners = [ordered]@{ cpp = $CppRunner; rust = $RustRunner }
 foreach ($name in $runners.Keys) {
     if (-not (Test-Path -LiteralPath $runners[$name])) {
         throw "The $name fixture runner is missing: $($runners[$name]). Build it with: pwsh tools/ci/run.ps1 -Target $name -Steps restore,build"
@@ -37,7 +34,7 @@ foreach ($name in $runners.Keys) {
 # Runs one fixture runner with --print and returns its normalized output. Throws when it fails or prints nothing.
 function Invoke-Runner([string]$Name, [string]$Runner, [string]$Fixture) {
     $psi = [Diagnostics.ProcessStartInfo]::new()
-    if ($Runner -like '*.dll') { $psi.FileName = 'dotnet'; $psi.ArgumentList.Add($Runner) } else { $psi.FileName = $Runner }
+    $psi.FileName = $Runner
     $psi.ArgumentList.Add('--print')
     $psi.ArgumentList.Add($Fixture)
     $psi.RedirectStandardOutput = $true
@@ -74,7 +71,7 @@ foreach ($f in $fixtures) {
     }
     $reference = $out['cpp']
     $diffs = @()
-    foreach ($name in 'rust', 'dotnet') {
+    foreach ($name in @('rust')) {
         $other = $out[$name]
         $same = $reference.Count -eq $other.Count -and -not (0..($reference.Count - 1) | Where-Object { $reference[$_] -cne $other[$_] })
         if (-not $same) {
@@ -95,7 +92,7 @@ foreach ($f in $fixtures) {
     }
 }
 
-$summary = "Parity: $($fixtures.Count - $failed) of $($fixtures.Count) fixtures identical across cpp, rust and dotnet."
+$summary = "Parity: $($fixtures.Count - $failed) of $($fixtures.Count) fixtures identical across cpp and rust."
 Write-Host $summary
 if ($env:GITHUB_STEP_SUMMARY) { $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY }
 if ($failed -gt 0) { exit 1 }

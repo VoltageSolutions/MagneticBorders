@@ -4,9 +4,9 @@
   Checks dependencies for known vulnerabilities and fails on serious ones.
 
 .DESCRIPTION
-  -Kind nuget restores the C# engine and the settings app through run.ps1, then lists vulnerable NuGet packages
+  -Kind nuget restores the settings app through run.ps1, then lists vulnerable NuGet packages
   (direct and transitive). High and critical findings fail; others are warnings.
-  -Kind rust runs cargo-audit against src/engines/rust/Cargo.lock (RustSec advisory database). A vulnerability fails; unmaintained or yanked crates are listed but do not fail.
+  -Kind rust runs cargo-audit against src/MagneticBorders/rust/Cargo.lock (RustSec advisory database). A vulnerability fails; unmaintained or yanked crates are listed but do not fail.
   Findings go to the GitHub job summary when one exists.
 
 .EXAMPLE
@@ -23,7 +23,7 @@ function Write-Summary([string]$Text) {
 }
 
 if ($Kind -eq 'rust') {
-    Push-Location (Join-Path $root 'src/engines/rust')
+    Push-Location (Join-Path $root 'src/MagneticBorders/rust')
     try {
         $out = cargo audit 2>&1 | Out-String
         $code = $LASTEXITCODE
@@ -36,8 +36,7 @@ if ($Kind -eq 'rust') {
 }
 
 $solutions = @(
-    @{ Target = 'dotnet'; Path = 'src/engines/dotnet/MagneticBorders.slnx' },
-    @{ Target = 'settings'; Path = 'src/settings/MagneticBorders.Settings.slnx' }
+    @{ Target = 'settings'; Path = 'src/MagneticBorders.Settings/MagneticBorders.Settings.slnx' }
 )
 $rows = [Collections.Generic.List[object]]::new()
 foreach ($sln in $solutions) {

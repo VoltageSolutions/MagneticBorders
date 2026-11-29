@@ -49,7 +49,7 @@ else { Write-Host '  optional WinUI application development workload (templates 
 
 Write-Host 'Rust' -ForegroundColor White
 Step 'rustup' { Has rustup } { winget install --id Rustlang.Rustup -e --accept-source-agreements --accept-package-agreements }
-Push-Location (Join-Path $Root 'src\engines\rust')   # rust-toolchain.toml pins the toolchain here
+Push-Location (Join-Path $Root 'src\MagneticBorders\rust')   # rust-toolchain.toml pins the toolchain here
 try {
     Step 'pinned toolchain'        { (rustup show active-toolchain 2>$null) -match 'msvc' } { rustup show active-toolchain | Out-Null }
     Step 'rustfmt + clippy'        { (rustup component list --installed) -match 'clippy' -and (rustup component list --installed) -match 'rustfmt' } { rustup component add rustfmt clippy }

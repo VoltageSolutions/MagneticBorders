@@ -1,6 +1,6 @@
 name: Benchmark
 
-# Runs the C++, Rust, and C# engines through the same scripted workload (tools/bench/bench.ps1) and publishes the
+# Runs the C++ and Rust engines through the same scripted workload (tools/bench/bench.ps1) and publishes the
 # summary table on the run page. Start it by hand (Actions, Benchmark, Run workflow) to pick the run count, the idle time,
 # and the soak length. A pull request that changes the harness runs it with short defaults, so the harness validates itself.
 #
@@ -61,14 +61,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: '**/packages.lock.json'
-
       - name: Install Rust toolchain
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
@@ -77,23 +71,20 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            src/engines/rust/target
-          key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/engines/rust/Cargo.lock', 'src/engines/rust/rust-toolchain.toml') }}
+            src/MagneticBorders/rust/target
+          key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-${{ matrix.arch }}-
 
       - uses: actions/cache@v6
         with:
-          path: src/engines/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/engines/cpp/CMakeLists.txt') }}
+          path: src/MagneticBorders/cpp/build/*/_deps
+          key: fetchcontent-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Build C++
         run: pwsh tools/ci/run.ps1 -Target cpp -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
 
       - name: Build Rust
         run: pwsh tools/ci/run.ps1 -Target rust -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
-
-      - name: Build C#
-        run: pwsh tools/ci/run.ps1 -Target dotnet -Steps restore,build,publish -Arch ${{ matrix.arch }} -Ci
 
       - name: Upload the engines
         uses: actions/upload-artifact@v7
@@ -102,7 +93,6 @@ jobs:
           path: |
             artifacts/cpp/${{ matrix.arch }}
             artifacts/rust/${{ matrix.arch }}
-            artifacts/dotnet/${{ matrix.arch }}
           retention-days: 7
           if-no-files-found: error
 

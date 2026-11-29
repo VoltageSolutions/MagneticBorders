@@ -1,7 +1,7 @@
 name: CD
 
 # A merged release branch lands on main. When v<version> has no release yet, this builds every engine and the
-# settings app for x64 and arm64, packages the primary C++ zips plus Rust and C# comparison zips per architecture,
+# settings app for x64 and arm64, packages the primary C++ zips plus Rust comparison zips per architecture,
 # publishes the GitHub release v<version>, and opens the next release branch release/vX.(Y+1).0 with its version set.
 # Builds are not tested again here: the pull request already ran CI.
 #
@@ -84,13 +84,13 @@ jobs:
     strategy:
       fail-fast: true
       matrix:
-        target: [cpp, rust, dotnet, settings]
+        target: [cpp, rust, settings]
         arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'dotnet' || matrix.target == 'settings'
+        if: matrix.target == 'settings'
         with:
           global-json-file: global.json
           cache: true
@@ -98,7 +98,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: matrix.target == 'rust'
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - name: Restore, build and publish
@@ -168,7 +168,7 @@ jobs:
 
           ## Comparison builds
 
-          The -rust and -dotnet zips are Rust and C# builds of the same app, for performance comparison.
+          The -rust zips are a Rust build of the same app, for performance comparison.
           Run only one build at a time."
           gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "v${VERSION}" --notes "$notes" \

@@ -1,10 +1,10 @@
 #Requires -Version 7
 <#
 .SYNOPSIS
-  Runs the C++, Rust, and C# engines through the same scripted workload and records comparable metrics.
+  Runs the C++ and Rust engines through the same scripted workload and records comparable metrics.
 
 .DESCRIPTION
-  For every run and every engine, in rotating order (cpp, rust, dotnet; then rust, dotnet, cpp; and so on), the script
+  For every run and every engine, in rotating order (cpp, rust; then rust, cpp; and so on), the script
   starts the engine, waits for the named pipe to answer {"cmd":"status"}, runs the selected scenarios, and stops the
   engine with {"cmd":"quit"}. The first -Warmups runs are recorded but left out of the summary.
 
@@ -39,8 +39,7 @@
 param(
     [string]$CppExe,
     [string]$RustExe,
-    [string]$DotnetExe,
-    [ValidateSet('cpp', 'rust', 'dotnet')][string[]]$Engines = @('cpp', 'rust', 'dotnet'),
+    [ValidateSet('cpp', 'rust')][string[]]$Engines = @('cpp', 'rust'),
     [ValidateSet('x64', 'arm64')][string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }),
     [ValidateRange(1, 100)][int]$Runs = 5,
     [ValidateRange(0, 10)][int]$Warmups = 1,
@@ -71,7 +70,6 @@ if (-not ('MagneticBorders.Bench.Rig' -as [type])) {
 $engineInfo = [ordered]@{
     cpp    = @{ Dir = 'cpp';    File = 'MagneticBorders.Cpp.exe';  Given = $CppExe }
     rust   = @{ Dir = 'rust';   File = 'magnetic-borders-rs.exe';  Given = $RustExe }
-    dotnet = @{ Dir = 'dotnet'; File = 'MagneticBorders.Net.exe';  Given = $DotnetExe }
 }
 
 function Resolve-EngineExe([string]$name) {

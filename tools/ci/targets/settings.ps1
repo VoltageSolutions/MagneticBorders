@@ -1,5 +1,5 @@
-# WinUI 3 settings app (src/settings): restore, lint, build, test, coverage, publish.
-# Called by tools/ci/run.ps1 with the context from common.ps1. Runs in src/settings.
+# WinUI 3 settings app (src/MagneticBorders.Settings): restore, lint, build, test, coverage, publish.
+# Called by tools/ci/run.ps1 with the context from common.ps1. Runs in src/MagneticBorders.Settings.
 
 function Get-SettingsPlatform($ctx) { if ($ctx.Arch -ieq 'arm64') { 'ARM64' } else { 'x64' } }
 
@@ -26,7 +26,7 @@ function Invoke-Lint($ctx) {
     try {
         Exec { dotnet tool restore } 'dotnet tool restore'
         $config = Join-Path $ctx.RepoRoot 'Settings.XamlStyler'
-        $files = Get-ChildItem (Join-Path $ctx.RepoRoot 'src\settings') -Recurse -Filter '*.xaml' |
+        $files = Get-ChildItem (Join-Path $ctx.RepoRoot 'src\MagneticBorders.Settings') -Recurse -Filter '*.xaml' |
             Where-Object { $_.FullName -notmatch '\\(obj|bin|\.vs)\\' }
         $env:DOTNET_ROLL_FORWARD = 'Major'   # the tool may target an older runtime than the pinned SDK provides
         foreach ($f in $files) {

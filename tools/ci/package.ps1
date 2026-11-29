@@ -6,7 +6,7 @@
 
 .DESCRIPTION
   Output: <OutDir>/MagneticBorders-<version>-<x64|arm64>.zip (the C++ build, the primary product),
-  <OutDir>/MagneticBorders-<version>-<rust|dotnet>-<x64|arm64>.zip (comparison builds) and <OutDir>/SHA256SUMS.txt.
+  <OutDir>/MagneticBorders-<version>-rust-<x64|arm64>.zip (the comparison build) and <OutDir>/SHA256SUMS.txt.
   Each zip holds:
     MagneticBorders.exe     the app, whichever build it is (it finds the settings app in settings\)
     settings/               the settings app folder (no .pdb files)
@@ -25,7 +25,7 @@
 param(
     [string]$Version,
     [ValidateSet('x64', 'arm64')][string[]]$Arch = @('x64', 'arm64'),
-    [ValidateSet('cpp', 'rust', 'dotnet')][string[]]$Engine = @('cpp', 'rust', 'dotnet'),
+    [ValidateSet('cpp', 'rust')][string[]]$Engine = @('cpp', 'rust'),
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path,
     [string]$InputDir,
     [string]$OutDir,
@@ -42,7 +42,7 @@ if (-not $Version) {
     if ($LASTEXITCODE -ne 0 -or -not $Version) { throw 'The version sources disagree; see check-version.ps1.' }
 }
 
-$engineExe = @{ cpp = 'MagneticBorders.Cpp.exe'; rust = 'magnetic-borders-rs.exe'; dotnet = 'MagneticBorders.Net.exe' }
+$engineExe = @{ cpp = 'MagneticBorders.Cpp.exe'; rust = 'magnetic-borders-rs.exe' }
 
 function Find-Published([string]$Target, [string]$Architecture) {
     foreach ($candidate in (Join-Path $InputDir $Target $Architecture), (Join-Path $InputDir "publish-$Target-$Architecture")) {

@@ -50,12 +50,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpp, rust, dotnet, settings]
+        target: [cpp, rust, settings]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'dotnet' || matrix.target == 'settings'
+        if: matrix.target == 'settings'
         with:
           global-json-file: global.json
           cache: true
@@ -63,7 +63,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: matrix.target == 'rust'
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
@@ -73,15 +73,15 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            src/engines/rust/target
-          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/engines/rust/Cargo.lock', 'src/engines/rust/rust-toolchain.toml') }}
+            src/MagneticBorders/rust/target
+          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-x64-
 
       - uses: actions/cache@v6
         if: matrix.target == 'cpp'
         with:
-          path: src/engines/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/engines/cpp/CMakeLists.txt') }}
+          path: src/MagneticBorders/cpp/build/*/_deps
+          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Restore
         run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
@@ -96,12 +96,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpp, rust, dotnet, settings]
+        target: [cpp, rust, settings]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'dotnet' || matrix.target == 'settings'
+        if: matrix.target == 'settings'
         with:
           global-json-file: global.json
           cache: true
@@ -110,7 +110,7 @@ jobs:
       # rust-toolchain.toml pins the compiler, components, and both Windows targets.
       - name: Install Rust toolchain
         if: matrix.target == 'rust'
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
@@ -120,8 +120,8 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            src/engines/rust/target
-          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/engines/rust/Cargo.lock', 'src/engines/rust/rust-toolchain.toml') }}
+            src/MagneticBorders/rust/target
+          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-x64-
 
       - uses: taiki-e/install-action@v2
@@ -132,8 +132,8 @@ jobs:
       - uses: actions/cache@v6
         if: matrix.target == 'cpp'
         with:
-          path: src/engines/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/engines/cpp/CMakeLists.txt') }}
+          path: src/MagneticBorders/cpp/build/*/_deps
+          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Install OpenCppCoverage
         if: matrix.target == 'cpp'
@@ -194,12 +194,12 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpp, rust, dotnet, settings]
+        target: [cpp, rust, settings]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'dotnet' || matrix.target == 'settings'
+        if: matrix.target == 'settings'
         with:
           global-json-file: global.json
           cache: true
@@ -207,7 +207,7 @@ jobs:
 
       - name: Install Rust toolchain
         if: matrix.target == 'rust'
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
@@ -217,15 +217,15 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            src/engines/rust/target
-          key: cargo-${{ runner.os }}-arm64-${{ hashFiles('src/engines/rust/Cargo.lock', 'src/engines/rust/rust-toolchain.toml') }}
+            src/MagneticBorders/rust/target
+          key: cargo-${{ runner.os }}-arm64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-arm64-
 
       - uses: actions/cache@v6
         if: matrix.target == 'cpp'
         with:
-          path: src/engines/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-arm64-${{ hashFiles('src/engines/cpp/CMakeLists.txt') }}
+          path: src/MagneticBorders/cpp/build/*/_deps
+          key: fetchcontent-${{ runner.os }}-arm64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Restore
         run: pwsh tools/ci/run.ps1 -Target ${{ matrix.target }} -Steps restore -Arch arm64 -Ci
@@ -244,7 +244,7 @@ jobs:
           retention-days: 14
           if-no-files-found: error
 
-  # The three engines must print identical final frames for every fixture. This job builds the fixture runners
+  # The two engines must print identical final frames for every fixture. This job builds the fixture runners
   # itself (restore and build through run.ps1), so it works when only one engine changed.
   parity:
     name: Parity
@@ -253,14 +253,8 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: '**/packages.lock.json'
-
       - name: Install Rust toolchain
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
@@ -269,23 +263,20 @@ jobs:
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
-            src/engines/rust/target
-          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/engines/rust/Cargo.lock', 'src/engines/rust/rust-toolchain.toml') }}
+            src/MagneticBorders/rust/target
+          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
           restore-keys: cargo-${{ runner.os }}-x64-
 
       - uses: actions/cache@v6
         with:
-          path: src/engines/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/engines/cpp/CMakeLists.txt') }}
+          path: src/MagneticBorders/cpp/build/*/_deps
+          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Build C++ fixture runner
         run: pwsh tools/ci/run.ps1 -Target cpp -Steps restore,build -Arch x64 -Ci
 
       - name: Build Rust fixture runner
         run: pwsh tools/ci/run.ps1 -Target rust -Steps restore,build -Arch x64 -Ci
-
-      - name: Build C# fixture runner
-        run: pwsh tools/ci/run.ps1 -Target dotnet -Steps restore,build -Arch x64 -Ci
 
       - name: Compare engine output
         run: pwsh tools/ci/parity.ps1
@@ -307,7 +298,7 @@ jobs:
       - name: Smoke test (ARM64 settings app)
         run: pwsh tools/ci/smoke-settings.ps1 -ExePath artifacts/settings/arm64/MagneticBorders.Settings.exe
 
-  # One check with the test totals of every part: JUnit XML from C++ (ctest) and Rust (cargo-nextest), TRX from C#.
+  # One check with the test totals of every part: JUnit XML from C++ (ctest) and Rust (cargo-nextest), TRX from the settings app.
   test-results:
     name: Test results
     needs: x64
@@ -348,7 +339,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        target: [cpp, rust, dotnet, settings]
+        target: [cpp, rust, settings]
     steps:
       # Checkout gives Codecov the repository layout for path fixing.
       - uses: actions/checkout@v7
@@ -369,7 +360,7 @@ jobs:
           # upload for a branch of this repository, so a missing token does not fail the job.
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
 
-  # Known vulnerabilities in dependencies: NuGet packages of the C# engine and the settings app, and Rust crates
+  # Known vulnerabilities in dependencies: NuGet packages of the settings app, and Rust crates
   # (RustSec advisory database). The C++ engine fetches pinned tags of nlohmann/json and GoogleTest (tests only).
   # High and critical NuGet findings and any RustSec advisory fail the job.
   vulnerabilities:
@@ -386,7 +377,7 @@ jobs:
           cache-dependency-path: '**/packages.lock.json'
 
       - name: Install Rust toolchain
-        working-directory: src/engines/rust
+        working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: taiki-e/install-action@v2
