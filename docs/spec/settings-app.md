@@ -42,9 +42,10 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-025 | **Excluded apps** must list executable names, each with a **Remove** button, and a text box with an **Add** button. |
 | UI-026 | **About** must show the icon, the version, and a link to the documentation. |
 | UI-027 | Every change must save immediately, debounced by 300 ms. |
-| UI-028 | While it runs, the app must poll the running app's status every 2 seconds. |
+| UI-028 | While a window is open, the app must ask Magnetic Borders for its status every 2 seconds over the pipe, and re-read `settings.json` when its write time changed. The app exits when its last window closes, so nothing polls while no window is open. |
 | UI-029 | **Quit Magnetic Borders** must send `quit`. |
 | UI-030 | When Magnetic Borders is not running, the status area must say "Not running" and the buttons that need it must be disabled. |
+| UI-031 | A **Troubleshooting** group after **Excluded apps** must have a **Detailed logging** toggle that saves `logging.verbose` (CFG-019) and a **Log files** card with an **Open folder** button that opens `%LOCALAPPDATA%\MagneticBorders\logs` in File Explorer, creating the folder when it does not exist. Neither depends on Enabled. |
 
 ## Rules for all surfaces
 
@@ -54,11 +55,25 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-041 | The app must never write a setting the schema does not define, and must keep unknown keys. |
 | UI-042 | The app must work with each of the two builds without knowing which is running. It must not show the build name or the word "engine" anywhere. |
 
+## Settings file
+
+The app classifies `settings.json` each time it reads it: missing, readable, unreadable (it cannot be opened, is not valid JSON, or is not a JSON object), or newer (a readable file whose `schema` is greater than 1).
+
+| ID | Rule |
+|---|---|
+| UI-060 | The app must never write over an unreadable file. While the file is unreadable, every control that changes a setting must be disabled, and a change that was still waiting to be saved when the file became unreadable must be dropped. |
+| UI-061 | While the file is unreadable, the full window must show an error banner at the top of the page that says the file cannot be read, with the reason, and offers **Open file** and **Reset to defaults**. **Open file** must open `settings.json` in the app Windows uses for `.json` files, or in Notepad when that fails. |
+| UI-062 | **Reset to defaults** must rename the unreadable file to `settings.json.bak`, replacing an older one, then save the defaults. |
+| UI-063 | While the file is unreadable, the app must re-read it on every poll (UI-028). Once it reads cleanly, the app must load it, enable the controls, and remove the banner. |
+| UI-064 | A newer file must be read for the keys this version knows. Saving must keep its `schema` value and every other key. The full window must show an informational banner that the file comes from a newer version of Magnetic Borders. |
+| UI-065 | A save that fails must not end the app. The change must stay pending, the full window must show a warning banner with the reason, and the app must try again on every poll until a save succeeds, which removes the banner. |
+| UI-066 | While the file is unreadable or a save has failed, the flyout must show one line under its toggles that says settings cannot be saved and points to the settings window. |
+
 ## Smoke test
 
 | ID | Rule |
 |---|---|
-| UI-043 | `MagneticBorders.Settings.exe --smoke [folder]` must open the settings window and then the flyout, let each load, and exit with code 0, without single-instance redirection. It must read and write settings and the crash log in `folder` (a temporary folder by default), never in `%LOCALAPPDATA%`. An unhandled exception must exit with 1 and a timeout with 2. CI runs it on the published x64 and ARM64 builds. |
+| UI-043 | `MagneticBorders.Settings.exe --smoke [folder]` must open the settings window and then the flyout, let each load, and exit with code 0, without single-instance redirection. It must start from a settings file that lists one excluded app, and add and remove a second one while the settings window is open, so the Excluded apps list is drawn with items and changed under Native AOT. It must read and write settings and the crash log in `folder` (a temporary folder by default), never in `%LOCALAPPDATA%`. An unhandled exception must exit with 1 and a timeout with 2. CI runs it on the published x64 and ARM64 builds. |
 
 ## Diagnostics
 
