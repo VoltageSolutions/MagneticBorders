@@ -93,6 +93,7 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-088 | With verbose logging on, each mouse movement that the pointer hook changes must write `diag: pointer hold proposed=x,y cursor=x,y window=l,t,r,b`: the position Windows proposed, the cursor position the engine set, and the window frame that position gives. Movements let through unchanged write nothing. |
 | ENG-089 | With verbose logging on, a mouse button release seen by the pointer hook during a move must write `diag: pointer release cursor=x,y expected=x,y`: the position of the release event and the last cursor position the engine set or let through. |
 | ENG-090 | With verbose logging on, a grip learned from a location change (SNAP-077) must write `diag: pointer grip before=x,y after=x,y`: the cursor's offset from the window's top-left corner before and after. A grip that stays the same writes nothing. |
+| ENG-091 | With verbose logging on, a held axis that landed off its target (SNAP-078) must write `diag: pointer settle cursor=x,y window=l,t,r,b`: the cursor position MB sets and the window position it puts the window at. |
 
 ### Capture a log
 

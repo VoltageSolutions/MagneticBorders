@@ -1,4 +1,4 @@
-//! `PointerDrag`: magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-076). No OS types.
+//! `PointerDrag`: magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-078). No OS types.
 
 use crate::{Attraction, Point, Rect};
 
@@ -12,11 +12,21 @@ fn at_y(r: &Rect, y: i32) -> Rect {
     Rect::new(r.l, y, r.r, r.b + y - r.t)
 }
 
+/// What a location report taught: the grip before and after when it changed, and where the cursor must go when a held
+/// axis landed off its target (SNAP-078).
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub struct Observation {
+    /// The grip before and after, when it changed.
+    pub grip: Option<(Point, Point)>,
+    /// Where the cursor must go so Windows puts the window on its target.
+    pub cursor: Option<Point>,
+}
+
 /// Runs an `Attraction` from mouse movement instead of from window positions. Windows keeps the window at a fixed
 /// offset from the cursor during a move, so holding the window means holding the cursor: on a held axis the cursor
 /// stays put while the mouse's movement builds up in the free position, and on a free axis the cursor goes where
-/// the mouse sends it. Windows then moves the window to the held position itself, so nothing is corrected after
-/// the fact. Single-threaded and pure: the caller supplies the clock.
+/// the mouse sends it. Windows then moves the window to the held position itself; when the grip turns out wrong, the
+/// cursor is moved once more (SNAP-078). Single-threaded and pure: the caller supplies the clock.
 #[derive(Debug)]
 pub struct PointerDrag {
     attraction: Attraction,
@@ -25,37 +35,79 @@ pub struct PointerDrag {
     cursor: Point,
     free: Rect,
     seen: Option<Point>,
+    /// A held-axis correction was made and has not been seen to land.
+    settling_x: bool,
+    settling_y: bool,
 }
 
 impl PointerDrag {
     /// Starts from the window's frame and the cursor position at the same moment.
     pub fn new(attraction: Attraction, frame: Rect, cursor: Point) -> Self {
-        Self { attraction, frame0: frame, cursor0: cursor, cursor, free: frame, seen: None }
+        Self {
+            attraction,
+            frame0: frame,
+            cursor0: cursor,
+            cursor,
+            free: frame,
+            seen: None,
+            settling_x: false,
+            settling_y: false,
+        }
     }
 
-    /// Learns the grip from where Windows put the window (SNAP-077). Windows puts the window at the cursor position it
-    /// was given minus the grip, so `frame` minus the cursor returned by the last move is the grip. When two reports in
-    /// a row give the same grip, the free axes take it. Returns the grip before and after, or `None` when it stayed
-    /// the same.
-    pub fn observe(&mut self, frame: Rect) -> Option<(Point, Point)> {
+    /// Learns the grip from where Windows put the window (SNAP-077, SNAP-078). Windows puts the window at the cursor
+    /// position it was given minus the grip, so the cursor returned by the last move minus `frame` is the grip. When
+    /// two reports in a row give the same grip, the free axes take it. A held axis takes it too when the window landed
+    /// off its target, and the result then names the cursor position that puts the window on the target. After such a
+    /// correction the axis waits until a report shows the window on the target before it corrects again.
+    pub fn observe(&mut self, frame: Rect) -> Observation {
         let seen = Point { x: self.cursor.x - frame.l, y: self.cursor.y - frame.t };
         let repeated = self.seen == Some(seen);
         self.seen = Some(seen);
-        if !repeated {
-            return None; // the cursor may have moved on before Windows reported this frame
-        }
+        let held_x = self.attraction.held_x();
+        let held_y = self.attraction.held_y();
         let before = self.grip();
-        // A held axis keeps its grip, so a snap never shifts after it lands.
-        if !self.attraction.held_x() {
+        // SNAP-078: a correction has landed once a report shows the window where the cursor puts it.
+        if !held_x || seen.x == before.x {
+            self.settling_x = false;
+        }
+        if !held_y || seen.y == before.y {
+            self.settling_y = false;
+        }
+        if !repeated {
+            return Observation::default(); // the cursor may have moved on before Windows reported this frame
+        }
+
+        let target = self.window();
+        let mut corrected = false;
+        // SNAP-077: a free axis takes the grip. SNAP-078: a held axis takes it only when the window landed off its
+        // target and no earlier correction is still on its way, since reports from before it would teach the wrong
+        // grip.
+        if !held_x || (!self.settling_x && seen.x != before.x) {
             self.frame0 = at_x(&self.frame0, frame.l);
             self.cursor0.x = self.cursor.x;
+            if held_x {
+                self.cursor.x = self.cursor0.x + target.l - self.frame0.l;
+                self.settling_x = true;
+                corrected = true;
+            }
         }
-        if !self.attraction.held_y() {
+        if !held_y || (!self.settling_y && seen.y != before.y) {
             self.frame0 = at_y(&self.frame0, frame.t);
             self.cursor0.y = self.cursor.y;
+            if held_y {
+                self.cursor.y = self.cursor0.y + target.t - self.frame0.t;
+                self.settling_y = true;
+                corrected = true;
+            }
         }
         let after = self.grip();
-        (after != before).then_some((before, after))
+        let mut out = Observation { grip: (after != before).then_some((before, after)), cursor: None };
+        if corrected {
+            out.cursor = Some(self.cursor);
+            self.seen = None; // the next two reports must come from the new cursor position
+        }
+        out
     }
 
     /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner.
@@ -88,6 +140,8 @@ impl PointerDrag {
         if held_y && !self.attraction.held_y() {
             out.y = self.cursor.y + dy;
         }
+        self.settling_x &= self.attraction.held_x();
+        self.settling_y &= self.attraction.held_y();
         self.cursor = out;
         out
     }
@@ -240,9 +294,11 @@ mod tests {
         // the cursor.
         let mut r = Rig::new();
         r.nudge(10, 0); // cursor 160: Windows puts the window at 115
-        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), None); // one report could be stale
-        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), Some((pt(50, 10), pt(45, 10))));
-        // Pulled in to the left screen edge, the cursor goes where Windows puts the window exactly on it.
+        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)).grip, None); // one report could be stale
+        let seen = r.d.observe(Rect::new(115, 400, 215, 500));
+        assert_eq!(seen.grip, Some((pt(50, 10), pt(45, 10))));
+        assert_eq!(seen.cursor, None); // a free axis moves nothing
+                                       // Pulled in to the left screen edge, the cursor goes where Windows puts the window exactly on it.
         assert_eq!(r.nudge(-105, 0), pt(45, 410));
         assert!(r.d.attraction().held_x());
     }
@@ -252,19 +308,53 @@ mod tests {
         // SNAP-077
         let mut r = Rig::new();
         r.nudge(10, 0);
-        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), None);
+        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)).grip, None);
         r.nudge(10, 0);
-        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), None); // the cursor moved on: 170 - 115 differs
+        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)).grip, None); // the cursor moved on: 170 - 115 differs
         assert_eq!(r.d.grip(), pt(50, 10));
     }
 
     #[test]
-    fn a_held_axis_keeps_its_grip() {
-        // SNAP-077
+    fn a_held_axis_on_its_target_changes_nothing() {
+        // SNAP-078
         let mut r = Rig::new();
         r.nudge(-90, 0); // held at x = 0, cursor x 50
-        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)), None);
-        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)), None); // x is held; y already matches
-        assert_eq!(r.d.grip(), pt(50, 10));
+        assert_eq!(r.d.observe(Rect::new(0, 400, 100, 500)).cursor, None);
+        assert_eq!(r.d.observe(Rect::new(0, 400, 100, 500)), Observation::default());
+    }
+
+    #[test]
+    fn a_held_axis_off_its_target_moves_the_cursor_onto_it() {
+        // SNAP-078: Windows really keeps the window 45 px left of the cursor, so it landed at 5.
+        let mut r = Rig::new();
+        r.nudge(-90, 0); // held at x = 0, cursor x 50
+        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)).cursor, None); // one report could be stale
+        let seen = r.d.observe(Rect::new(5, 400, 105, 500));
+        assert_eq!(seen.grip, Some((pt(50, 10), pt(45, 10))));
+        assert_eq!(seen.cursor, Some(pt(45, 410)));
+        assert_eq!(r.d.cursor(), pt(45, 410));
+        assert_eq!(r.d.window(), Rect::new(0, 400, 100, 500));
+        assert!(r.d.attraction().held_x());
+        // The mouse keeps pushing into the edge: the cursor stays where it now puts the window on it.
+        r.cursor = r.d.cursor();
+        assert_eq!(r.nudge(-3, 0), pt(45, 410));
+    }
+
+    #[test]
+    fn reports_from_before_a_correction_are_ignored() {
+        // SNAP-078
+        let mut r = Rig::new();
+        r.nudge(-90, 0);
+        r.d.observe(Rect::new(5, 400, 105, 500));
+        assert!(r.d.observe(Rect::new(5, 400, 105, 500)).cursor.is_some()); // cursor now 45
+                                                                            // Two late reports of the old position would teach a grip of 40: they are ignored until the window lands.
+        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)).cursor, None);
+        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)).cursor, None);
+        assert_eq!(r.d.grip(), pt(45, 10));
+        // The window lands on the edge; a later miss is corrected again.
+        r.d.observe(Rect::new(0, 400, 100, 500));
+        r.d.observe(Rect::new(0, 400, 100, 500));
+        r.d.observe(Rect::new(2, 400, 102, 500));
+        assert_eq!(r.d.observe(Rect::new(2, 400, 102, 500)).cursor, Some(pt(43, 410)));
     }
 }

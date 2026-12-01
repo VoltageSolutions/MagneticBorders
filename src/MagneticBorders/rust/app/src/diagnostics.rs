@@ -41,6 +41,13 @@ pub fn pointer_grip_line(before: Point, after: Point) -> String {
     format!("diag: pointer grip before={} after={}", point_text(before), point_text(after))
 }
 
+/// Line for a held axis that landed off its target: the cursor position that puts the window on it and that window
+/// position.
+#[must_use]
+pub fn pointer_settle_line(cursor: Point, window: Rect) -> String {
+    format!("diag: pointer settle cursor={} window={}", point_text(cursor), rect_text(window))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -69,6 +76,15 @@ mod tests {
         assert_eq!(
             pointer_grip_line(Point { x: 100, y: 10 }, Point { x: 105, y: 10 }),
             "diag: pointer grip before=100,10 after=105,10"
+        );
+    }
+
+    #[test]
+    fn pointer_settle_line_text() {
+        // ENG-091
+        assert_eq!(
+            pointer_settle_line(Point { x: 45, y: 410 }, Rect::new(0, 400, 100, 500)),
+            "diag: pointer settle cursor=45,410 window=0,400,100,500"
         );
     }
 }

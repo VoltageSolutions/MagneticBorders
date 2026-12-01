@@ -28,25 +28,48 @@ Rect PointerDrag::window() const noexcept {
                 frame0_.t + cursor_.y - cursor0_.y);
 }
 
-std::optional<GripChange> PointerDrag::observe(const Rect& frame) {
+Observation PointerDrag::observe(const Rect& frame) {
     const Point seen{cursor_.x - frame.l, cursor_.y - frame.t};
     const bool repeated = seen_ && *seen_ == seen;
     seen_ = seen;
-    if (!repeated)
-        return std::nullopt;  // the cursor may have moved on before Windows reported this frame
+    const bool held_x = attraction_.held_x();
+    const bool held_y = attraction_.held_y();
     const Point before = grip();
-    // A held axis keeps its grip, so a snap never shifts after it lands.
-    if (!attraction_.held_x()) {
+    // SNAP-078: a correction has landed once a report shows the window where the cursor puts it.
+    if (!held_x || seen.x == before.x) settling_x_ = false;
+    if (!held_y || seen.y == before.y) settling_y_ = false;
+    if (!repeated) return {};  // the cursor may have moved on before Windows reported this frame
+
+    const Rect target = window();
+    bool corrected = false;
+    // SNAP-077: a free axis takes the grip. SNAP-078: a held axis takes it only when the window landed off its target
+    // and no earlier correction is still on its way, since reports from before it would teach the wrong grip.
+    if (!held_x || (!settling_x_ && seen.x != before.x)) {
         frame0_ = at_x(frame0_, frame.l);
         cursor0_.x = cursor_.x;
+        if (held_x) {
+            cursor_.x = cursor0_.x + target.l - frame0_.l;
+            settling_x_ = true;
+            corrected = true;
+        }
     }
-    if (!attraction_.held_y()) {
+    if (!held_y || (!settling_y_ && seen.y != before.y)) {
         frame0_ = at_y(frame0_, frame.t);
         cursor0_.y = cursor_.y;
+        if (held_y) {
+            cursor_.y = cursor0_.y + target.t - frame0_.t;
+            settling_y_ = true;
+            corrected = true;
+        }
     }
+    Observation out;
     const Point after = grip();
-    if (after == before) return std::nullopt;
-    return GripChange{before, after};
+    if (after != before) out.grip = GripChange{before, after};
+    if (corrected) {
+        out.cursor = cursor_;
+        seen_.reset();  // the next two reports must come from the new cursor position
+    }
+    return out;
 }
 
 Point PointerDrag::move(const Point& proposed, std::uint64_t now_ms) {
@@ -66,6 +89,8 @@ Point PointerDrag::move(const Point& proposed, std::uint64_t now_ms) {
     // window jumps.
     if (held_x && !attraction_.held_x()) out.x = cursor_.x + dx;
     if (held_y && !attraction_.held_y()) out.y = cursor_.y + dy;
+    if (!attraction_.held_x()) settling_x_ = false;
+    if (!attraction_.held_y()) settling_y_ = false;
     cursor_ = out;
     return out;
 }

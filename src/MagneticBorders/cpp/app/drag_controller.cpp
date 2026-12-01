@@ -10,6 +10,8 @@ namespace mb {
 namespace {
 constexpr std::uint64_t kThrottleMs = 8;
 constexpr unsigned kSettleMs = 150;
+// SNAP-078: how long a pointer-held move may go without a location report before the window position is read again.
+constexpr unsigned kPointerQuietMs = 50;
 constexpr unsigned kVerifyMs = 60;
 
 const char* edge_name(Edge e) {
@@ -179,10 +181,10 @@ void DragController::on_location_change(WindowId id) {
     if (!frame) return;
     if (state_ == State::Moving) {
         if (pointer_) {
-            // SNAP-077: learn the grip from where Windows put the window. Nothing is moved.
-            const auto change = pointer_->observe(*frame);
-            if (change && opts_.verbose)
-                log_.debug(drag_diag::pointer_grip_line(change->before, change->after));
+            observe_pointer(*frame);
+            // SNAP-078: when the reports stop, read the window position once more, so a window that landed off its
+            // target and then stood still is still seen twice.
+            timer_.arm(TimerKind::Settle, kPointerQuietMs);
             return;
         }
         on_move(*frame);
@@ -263,12 +265,28 @@ void DragController::start_pointer() {
     }
     pointer_.emplace(std::move(*attraction_), *frame, *cursor);
     attraction_.reset();
+    hook_live_ = true;
 }
 
 void DragController::stop_pointer() {
     if (!pointer_) return;
     if (hook_ != nullptr) hook_->stop();
+    hook_live_ = false;
     pointer_.reset();
+}
+
+void DragController::observe_pointer(const Rect& frame) {
+    if (!pointer_ || !hook_live_) return;  // after the button release the cursor is no longer held
+    // SNAP-077: learn the grip from where Windows put the window.
+    const Observation seen = pointer_->observe(frame);
+    if (seen.grip && opts_.verbose)
+        log_.debug(drag_diag::pointer_grip_line(seen.grip->before, seen.grip->after));
+    // SNAP-078: a held axis that landed off its target moves the cursor, and Windows moves the window onto it.
+    if (seen.cursor && hook_ != nullptr) {
+        hook_->set_cursor(*seen.cursor);
+        if (opts_.verbose)
+            log_.debug(drag_diag::pointer_settle_line(*seen.cursor, pointer_->window()));
+    }
 }
 
 Attraction* DragController::active_attraction() {
@@ -290,6 +308,7 @@ void DragController::on_pointer_release(const Point& cursor) {
     if (!pointer_) return;
     if (opts_.verbose) log_.debug(drag_diag::pointer_release_line(cursor, pointer_->cursor()));
     if (hook_ != nullptr) hook_->stop();
+    hook_live_ = false;
 }
 
 void DragController::log_snap_events() {
@@ -427,6 +446,10 @@ void DragController::on_flush() {
 }
 
 void DragController::on_settle() {
+    if (state_ == State::Moving && pointer_) {
+        if (const auto frame = inventory_.frame_of(dragged_)) observe_pointer(*frame);
+        return;
+    }
     if (state_ != State::Resizing || seams_.empty()) return;
     const std::string details = find_mismatches();
     const Rect frame = inventory_.frame_of(dragged_).value_or(last_frame_);

@@ -57,8 +57,8 @@ public:
     [[nodiscard]] virtual std::uint64_t now_ms() = 0;
 };
 
-/// The three controller timers: Flush (trailing throttled apply), Settle (re-check during a drag),
-/// Verify (re-check after the drag ends).
+/// The three controller timers: Flush (trailing throttled apply), Settle (re-check during a drag, including the
+/// window position once a pointer-held move stops reporting), Verify (re-check after the drag ends).
 enum class TimerKind { Flush, Settle, Verify };
 
 /// Port: one-shot timers on the UI thread; re-arming a kind replaces it. Implemented by win32::Win32Timer.
@@ -112,6 +112,8 @@ public:
     virtual void stop() = 0;
     /// The cursor position now, or nullopt if it cannot be read.
     [[nodiscard]] virtual std::optional<Point> cursor() = 0;
+    /// Puts the cursor at `to`, so Windows moves the window with it (SNAP-078).
+    virtual void set_cursor(const Point& to) = 0;
 };
 
 /// Sink for drag lifecycle events. Implemented by DragController; win32::WinEventSource calls it on the UI thread.

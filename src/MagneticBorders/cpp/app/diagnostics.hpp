@@ -39,4 +39,10 @@ namespace mb::drag_diag {
     return "diag: pointer grip before=" + point_text(before) + " after=" + point_text(after);
 }
 
+/// Line for a held axis that landed off its target: the cursor position that puts the window on it and that window
+/// position.
+[[nodiscard]] inline std::string pointer_settle_line(const Point& cursor, const Rect& window) {
+    return "diag: pointer settle cursor=" + point_text(cursor) + " window=" + rect_text(window);
+}
+
 }  // namespace mb::drag_diag
