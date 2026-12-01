@@ -1,7 +1,7 @@
 //! `DragController`: the drag state machine (Idle, Classifying, Resizing, Moving, Ignoring) plus the post-drag
 //! verify step.
 
-use crate::diagnostics::{pointer_hold_line, pointer_release_line};
+use crate::diagnostics::{pointer_grip_line, pointer_hold_line, pointer_release_line, pointer_settle_line};
 use crate::ports::*;
 use mb_core::{
     build_seam, make_target, propagate, screen_side_targets, Attraction, AttractionConfig, AttractionEvent, Config,
@@ -13,6 +13,8 @@ use std::rc::Rc;
 
 const THROTTLE_MS: u64 = 8;
 const SETTLE_MS: u64 = 150;
+/// SNAP-078: how long a pointer-held move may go without a location report before the window position is read again.
+const POINTER_QUIET_MS: u64 = 50;
 const VERIFY_MS: u64 = 60;
 
 /// Drag seen at start, not yet classified as a resize or a move. `glue_on` and `snap_on` are the switches as they
@@ -91,6 +93,8 @@ pub struct DragController<I, M, C, T, L> {
     state: State,
     verify: Option<Verify>,
     hook: Option<Box<dyn PointerHook>>,
+    /// The hook runs: the cursor is still held (it stops at the button release).
+    hook_live: bool,
 }
 
 fn ename(e: Edge) -> String {
@@ -120,6 +124,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             state: State::Idle,
             verify: None,
             hook: None,
+            hook_live: false,
         }
     }
 
@@ -338,6 +343,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             hook.stop();
             return Mode::Frame(attraction);
         };
+        self.hook_live = true;
         Mode::Pointer(PointerDrag::new(attraction, frame, cursor))
     }
 
@@ -347,6 +353,26 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             if let Some(hook) = self.hook.as_mut() {
                 hook.stop();
             }
+        }
+        self.hook_live = false;
+    }
+
+    /// Learns the grip from where Windows put the window (SNAP-077) and, when a held axis landed off its target, moves
+    /// the cursor so Windows moves the window onto it (SNAP-078). Does nothing after the button release.
+    fn observe_pointer(&mut self, m: &mut Moving, frame: Rect) {
+        let Mode::Pointer(p) = &mut m.mode else { return };
+        if !self.hook_live {
+            return;
+        }
+        let seen = p.observe(frame);
+        if let Some((before, after)) = seen.grip {
+            self.log.debug(&pointer_grip_line(before, after));
+        }
+        if let Some(to) = seen.cursor {
+            if let Some(hook) = self.hook.as_mut() {
+                hook.set_cursor(to);
+            }
+            self.log.debug(&pointer_settle_line(to, p.window()));
         }
     }
 
@@ -441,6 +467,15 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     }
 
     fn on_settle(&mut self) {
+        if matches!(&self.state, State::Moving(m) if matches!(m.mode, Mode::Pointer(_))) {
+            if let Some(mut m) = self.take_moving() {
+                if let Some(frame) = self.inventory.frame_of(m.id) {
+                    self.observe_pointer(&mut m, frame);
+                }
+                self.state = State::Moving(Box::new(m));
+            }
+            return;
+        }
         let Some(mut r) = self.take_resizing() else { return };
         let mm = self.mismatches(&r.seams, &r.requested);
         for &(id, want, got) in &mm {
@@ -523,6 +558,12 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         }
         if matches!(&self.state, State::Moving(m) if m.id == id) {
             if let Some(mut m) = self.take_moving() {
+                if matches!(m.mode, Mode::Pointer(_)) {
+                    self.observe_pointer(&mut m, frame);
+                    // SNAP-078: when the reports stop, read the window position once more, so a window that landed
+                    // off its target and then stood still is still seen twice.
+                    self.timer.arm(TimerKind::Settle, POINTER_QUIET_MS);
+                }
                 self.on_move(&mut m, frame);
                 self.state = State::Moving(Box::new(m));
             }
@@ -716,6 +757,7 @@ mod tests {
         starts: u32,
         stops: u32,
         at: Option<Point>,
+        moved: Option<Point>,
     }
     type Hook = Rc<RefCell<HookState>>;
 
@@ -739,6 +781,9 @@ mod tests {
         }
         fn cursor(&mut self) -> Option<Point> {
             self.0.borrow().at
+        }
+        fn set_cursor(&mut self, to: Point) {
+            self.0.borrow_mut().moved = Some(to);
         }
     }
 
@@ -1462,6 +1507,60 @@ mod tests {
         assert!(r.logged("diag: pointer hold proposed=395,260 cursor=400,260 window=300,250,500,450"));
         r.c.on_pointer_release(Point { x: 398, y: 260 });
         assert!(r.logged("diag: pointer release cursor=398,260 expected=400,260"));
+    }
+
+    #[test]
+    fn location_changes_teach_the_grip_without_moving_anything() {
+        // SNAP-077: the grip measured at the hook start is (100, 10); Windows really keeps the window 105 px left of
+        // the cursor.
+        let mut r = move_rig(true);
+        begin(&mut r);
+        assert_eq!(r.pointer(310, 270), None);
+        r.move_to(Rect::new(205, 260, 405, 460));
+        r.move_to(Rect::new(205, 260, 405, 460));
+        assert!(r.batches.borrow().is_empty());
+        assert!(r.logged("diag: pointer grip before=100,10 after=105,10"));
+        // Window 1's right edge would be 5 px short of window 2 (at 500). With the learned grip the cursor goes to
+        // 405, where Windows puts the window's right edge on 500.
+        assert_eq!(r.pointer(400, 260), Some(Point { x: 405, y: 260 }));
+    }
+
+    #[test]
+    fn a_held_window_off_its_target_is_put_on_it_before_the_release() {
+        // SNAP-078: Windows really keeps the window 105 px left of the cursor, so it lands 5 px short of window 2.
+        let mut r = move_rig(true);
+        begin(&mut r);
+        assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
+        r.move_to(Rect::new(295, 250, 495, 450));
+        assert_eq!(r.hook.borrow().moved, None); // one report could be stale
+        r.move_to(Rect::new(295, 250, 495, 450));
+        assert_eq!(r.hook.borrow().moved, Some(Point { x: 405, y: 260 })); // the right edge lands on 500
+        assert!(r.batches.borrow().is_empty());
+        assert!(r.logged("diag: pointer settle cursor=405,260 window=300,250,500,450"));
+    }
+
+    #[test]
+    fn a_held_window_that_stops_reporting_is_read_again() {
+        // SNAP-078
+        let mut r = move_rig(true);
+        begin(&mut r);
+        r.pointer(395, 260);
+        r.move_to(Rect::new(295, 250, 495, 450)); // one report, then the window stands still
+        assert!(r.armed.borrow().iter().any(|a| a.0 == TimerKind::Settle));
+        r.c.on_timer(TimerKind::Settle);
+        assert_eq!(r.hook.borrow().moved, Some(Point { x: 405, y: 260 }));
+    }
+
+    #[test]
+    fn nothing_is_corrected_after_the_release() {
+        // SNAP-078
+        let mut r = move_rig(true);
+        begin(&mut r);
+        r.pointer(395, 260);
+        r.c.on_pointer_release(Point { x: 400, y: 260 });
+        r.move_to(Rect::new(295, 250, 495, 450));
+        r.move_to(Rect::new(295, 250, 495, 450));
+        assert_eq!(r.hook.borrow().moved, None);
     }
 
     #[test]

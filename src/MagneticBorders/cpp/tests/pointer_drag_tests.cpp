@@ -1,4 +1,4 @@
-// GoogleTest cases for PointerDrag (SNAP-070 to SNAP-076 without the OS).
+// GoogleTest cases for PointerDrag (SNAP-070 to SNAP-078 without the OS).
 #include <gtest/gtest.h>
 
 #include <vector>
@@ -95,4 +95,72 @@ TEST(PointerDrag, AFastMovePassesThroughTheLine) {  // SNAP-012
     // 90 px in 10 ms is 9000 px/s: nothing is held.
     EXPECT_EQ(d.move({60, 410}, 10), (Point{60, 410}));
     EXPECT_FALSE(d.attraction().held());
+}
+
+TEST(PointerDrag, TwoMatchingReportsTeachTheGrip) {  // SNAP-077
+    // The grip measured at the start is (50, 10), but Windows really keeps the window 45 px left of the cursor.
+    Rig r;
+    (void)r.nudge(10, 0);  // cursor 160: Windows puts the window at 115
+    EXPECT_FALSE(r.d.observe({115, 400, 215, 500}).grip);  // one report could be stale
+    const Observation seen = r.d.observe({115, 400, 215, 500});
+    ASSERT_TRUE(seen.grip);
+    EXPECT_EQ(seen.grip->before, (Point{50, 10}));
+    EXPECT_EQ(seen.grip->after, (Point{45, 10}));
+    EXPECT_FALSE(seen.cursor);  // a free axis moves nothing
+    // Pulled in to the left screen edge, the cursor goes where Windows puts the window exactly on it.
+    EXPECT_EQ(r.nudge(-105, 0), (Point{45, 410}));
+    EXPECT_TRUE(r.d.attraction().held_x());
+}
+
+TEST(PointerDrag, DifferentReportsTeachNothing) {  // SNAP-077
+    Rig r;
+    (void)r.nudge(10, 0);
+    EXPECT_FALSE(r.d.observe({115, 400, 215, 500}).grip);
+    (void)r.nudge(10, 0);
+    EXPECT_FALSE(r.d.observe({115, 400, 215, 500}).grip);  // the cursor moved on: 170 - 115 differs
+    EXPECT_EQ(r.d.grip(), (Point{50, 10}));
+}
+
+TEST(PointerDrag, AHeldAxisOnItsTargetChangesNothing) {  // SNAP-078
+    Rig r;
+    (void)r.nudge(-90, 0);  // held at x = 0, cursor x 50
+    EXPECT_FALSE(r.d.observe({0, 400, 100, 500}).cursor);
+    const Observation seen = r.d.observe({0, 400, 100, 500});
+    EXPECT_FALSE(seen.grip);
+    EXPECT_FALSE(seen.cursor);
+}
+
+TEST(PointerDrag, AHeldAxisOffItsTargetMovesTheCursorOntoIt) {  // SNAP-078
+    Rig r;
+    (void)r.nudge(-90, 0);  // held at x = 0, cursor x 50
+    // Windows really keeps the window 45 px left of the cursor, so it landed at 5.
+    EXPECT_FALSE(r.d.observe({5, 400, 105, 500}).cursor);  // one report could be stale
+    const Observation seen = r.d.observe({5, 400, 105, 500});
+    ASSERT_TRUE(seen.grip);
+    EXPECT_EQ(seen.grip->after, (Point{45, 10}));
+    ASSERT_TRUE(seen.cursor);
+    EXPECT_EQ(*seen.cursor, (Point{45, 410}));
+    EXPECT_EQ(r.d.cursor(), (Point{45, 410}));
+    EXPECT_EQ(r.d.window(), (Rect{0, 400, 100, 500}));
+    EXPECT_TRUE(r.d.attraction().held_x());
+    // The mouse keeps pushing into the edge: the cursor stays where it now puts the window on it.
+    EXPECT_EQ(r.nudge(-3, 0), (Point{45, 410}));
+}
+
+TEST(PointerDrag, ReportsFromBeforeACorrectionAreIgnored) {  // SNAP-078
+    Rig r;
+    (void)r.nudge(-90, 0);
+    (void)r.d.observe({5, 400, 105, 500});
+    ASSERT_TRUE(r.d.observe({5, 400, 105, 500}).cursor);  // cursor now 45
+    // Two late reports of the old position would teach a grip of 40: they are ignored until the window lands.
+    EXPECT_FALSE(r.d.observe({5, 400, 105, 500}).cursor);
+    EXPECT_FALSE(r.d.observe({5, 400, 105, 500}).cursor);
+    EXPECT_EQ(r.d.grip(), (Point{45, 10}));
+    // The window lands on the edge; a later miss is corrected again.
+    (void)r.d.observe({0, 400, 100, 500});
+    (void)r.d.observe({0, 400, 100, 500});
+    (void)r.d.observe({2, 400, 102, 500});
+    const Observation seen = r.d.observe({2, 400, 102, 500});
+    ASSERT_TRUE(seen.cursor);
+    EXPECT_EQ(*seen.cursor, (Point{43, 410}));
 }

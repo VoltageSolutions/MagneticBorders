@@ -105,6 +105,7 @@ private:
     void begin_move();
     void start_pointer();
     void stop_pointer();
+    void observe_pointer(const Rect& frame);
     [[nodiscard]] Attraction* active_attraction();
     void on_move(const Rect& frame);
     void finish_move(WindowId id);
@@ -156,7 +157,9 @@ private:
     std::optional<Attraction> attraction_;  // set while Moving without the pointer hook
     std::optional<PointerDrag> pointer_;    // set while Moving with the pointer hook (SNAP-070)
     PointerHook* hook_{nullptr};
-    Rect last_free_{};               // last free position fed to attraction_
+    bool hook_live_{
+        false};         // the hook runs: the cursor is still held (it stops at the button release)
+    Rect last_free_{};  // last free position fed to attraction_
     std::optional<Rect> last_held_;  // frame the window reported after our last held move
     std::uint64_t drag_snaps_{0};
     std::unordered_map<WindowId, std::pair<int, int>> learned_min_;  // id -> (min_w, min_h)

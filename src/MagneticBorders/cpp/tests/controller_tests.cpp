@@ -776,6 +776,8 @@ struct FakeHook : PointerHook {
         sink = nullptr;
     }
     std::optional<Point> cursor() override { return at; }
+    std::optional<Point> moved;  // the last position set_cursor put the cursor at
+    void set_cursor(const Point& to) override { moved = to; }
 };
 
 /// MoveFixture with a pointer hook. The cursor at (300, 260) grabs window 1 (200..400) 100 px right of its left.
@@ -805,6 +807,49 @@ TEST_F(PointerFixture,
     EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
     EXPECT_TRUE(mover.batches.empty());
     EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
+}
+
+TEST_F(PointerFixture, LocationChangesTeachTheGripWithoutMovingAnything) {  // SNAP-077
+    begin();  // grip measured at the hook start: (100, 10)
+    EXPECT_EQ(pointer(310, 270), std::nullopt);
+    // Windows really keeps the window 105 px left of the cursor.
+    move_to({205, 260, 405, 460});
+    move_to({205, 260, 405, 460});
+    EXPECT_TRUE(mover.batches.empty());
+    // Window 1's right edge would be 5 px short of window 2 (at 500). With the learned grip the cursor goes to 405,
+    // where Windows puts the window's right edge on 500.
+    EXPECT_EQ(pointer(400, 260), (Point{405, 260}));
+}
+
+TEST_F(PointerFixture, AHeldWindowOffItsTargetIsPutOnItBeforeTheRelease) {  // SNAP-078
+    begin();
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+    // Windows really keeps the window 105 px left of the cursor, so it lands 5 px short of window 2.
+    move_to({295, 250, 495, 450});
+    EXPECT_FALSE(hook.moved);  // one report could be stale
+    move_to({295, 250, 495, 450});
+    ASSERT_TRUE(hook.moved);
+    EXPECT_EQ(*hook.moved, (Point{405, 260}));  // where Windows puts the right edge on 500
+    EXPECT_TRUE(mover.batches.empty());
+}
+
+TEST_F(PointerFixture, AHeldWindowThatStopsReportingIsReadAgain) {  // SNAP-078
+    begin();
+    (void)pointer(395, 260);
+    move_to({295, 250, 495, 450});  // one report, then the window stands still
+    EXPECT_TRUE(timer.is_armed(TimerKind::Settle));
+    ctl.on_timer(TimerKind::Settle);
+    ASSERT_TRUE(hook.moved);
+    EXPECT_EQ(*hook.moved, (Point{405, 260}));
+}
+
+TEST_F(PointerFixture, NothingIsCorrectedAfterTheRelease) {  // SNAP-078
+    begin();
+    (void)pointer(395, 260);
+    ctl.on_pointer_release({400, 260});
+    move_to({295, 250, 495, 450});
+    move_to({295, 250, 495, 450});
+    EXPECT_FALSE(hook.moved);
 }
 
 TEST_F(PointerFixture, AFreeMovementGoesThroughUnchanged) {  // SNAP-072
@@ -855,6 +900,21 @@ TEST_F(PointerFixture,
     EXPECT_TRUE(log.contains("diag: pointer hold proposed=395,260 cursor=400,260 window=300,"));
     v.ctl.on_pointer_release({398, 260});
     EXPECT_TRUE(log.contains("diag: pointer release cursor=398,260 expected=400,260"));
+}
+
+TEST_F(PointerFixture, AVerboseCorrectionIsLogged) {  // ENG-091
+    VerboseController v(*this);
+    v.ctl.on_move_size_start(1);
+    inv.frames[1] = inv.snap.windows[0].frame;
+    clock.t += 100;
+    v.ctl.on_location_change(1);
+    clock.t += 100;
+    (void)v.ctl.on_pointer_move({395, 260});
+    inv.frames[1] = {295, 250, 495, 450};
+    v.ctl.on_location_change(1);
+    v.ctl.on_location_change(1);
+    EXPECT_TRUE(log.contains("diag: pointer grip before=100,10 after=105,10"));
+    EXPECT_TRUE(log.contains("diag: pointer settle cursor=405,260 window=300,250,500,450"));
 }
 
 TEST_F(PointerFixture, WithoutVerboseNoPointerLinesAreWritten) {  // ENG-088, ENG-089

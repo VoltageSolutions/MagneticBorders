@@ -33,4 +33,16 @@ namespace mb::drag_diag {
            " expected=" + point_text(expected);
 }
 
+/// Line for a grip learned from where Windows put the window: the cursor's offset from the window's top-left corner
+/// before and after.
+[[nodiscard]] inline std::string pointer_grip_line(const Point& before, const Point& after) {
+    return "diag: pointer grip before=" + point_text(before) + " after=" + point_text(after);
+}
+
+/// Line for a held axis that landed off its target: the cursor position that puts the window on it and that window
+/// position.
+[[nodiscard]] inline std::string pointer_settle_line(const Point& cursor, const Rect& window) {
+    return "diag: pointer settle cursor=" + point_text(cursor) + " window=" + rect_text(window);
+}
+
 }  // namespace mb::drag_diag

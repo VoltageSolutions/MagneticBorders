@@ -48,7 +48,8 @@ pub trait Clock {
 pub enum TimerKind {
     /// Applies the pending frame once the throttle window has passed.
     Flush,
-    /// Fires when location changes stop; checks members for size mismatches.
+    /// Fires when location changes stop; checks members for size mismatches, or reads a pointer-held window's
+    /// position once more (SNAP-078).
     Settle,
     /// Fires shortly after drag end; confirms final frames and repairs them.
     Verify,
@@ -106,4 +107,6 @@ pub trait PointerHook {
     fn stop(&mut self);
     /// The cursor position now, or `None` if it cannot be read.
     fn cursor(&mut self) -> Option<Point>;
+    /// Puts the cursor at `to`, so Windows moves the window with it (SNAP-078).
+    fn set_cursor(&mut self, to: Point);
 }

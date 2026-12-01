@@ -86,6 +86,12 @@ impl PointerHook for Win32PointerHook {
         unsafe { GetCursorPos(&raw mut p).ok()? };
         Some(Point { x: p.x, y: p.y })
     }
+
+    fn set_cursor(&mut self, to: Point) {
+        unsafe {
+            let _ = SetCursorPos(to.x, to.y);
+        }
+    }
 }
 
 impl Drop for Win32PointerHook {
