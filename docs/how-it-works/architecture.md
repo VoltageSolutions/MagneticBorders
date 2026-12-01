@@ -4,9 +4,9 @@ Magnetic Borders and its settings app are two separate programs. Magnetic Border
 
 ## The settings file
 
-All settings live in `%LOCALAPPDATA%\MagneticBorders\settings.json`. The settings app writes it. It saves to a temporary file in the same folder and then swaps it in, so MB never reads a half-written file. It keeps any keys it does not know. One of its own keys is `ui.flyout_backdrop`, the flyout background (`translucent` or `solid`). Magnetic Borders ignores it.
+All settings live in `%LOCALAPPDATA%\MagneticBorders\settings.json`. The settings app writes it, and so does the notification area menu's **Enabled** checkbox. Each saves to a temporary file in the same folder and then swaps it in, so MB never reads a half-written file. Each keeps any keys it does not know. One key belongs to the settings app: `ui.flyout_backdrop`, the flyout background (`translucent` or `solid`). Magnetic Borders ignores it. One belongs to the engine: `logging.verbose`, which turns detailed logging on while it is `true`. The settings app keeps it as it is.
 
-MB watches the folder on a background thread. The Windows calls are `FindFirstChangeNotification` in C++, `ReadDirectoryChangesW` in Rust, and `FileSystemWatcher` in C#. That thread does not read anything. It only posts a message to the UI thread. The UI thread waits 100 ms, because editors write in several steps, then reads the file and applies it. If the file does not parse, MB keeps its old settings.
+MB watches the folder on a background thread. The Windows calls are `FindFirstChangeNotification` in C++, and `ReadDirectoryChangesW` in Rust. That thread does not read anything. It only posts a message to the UI thread. The UI thread waits 100 ms, because editors write in several steps, then reads the file and applies it. If the file does not parse, MB keeps its old settings.
 
 The notification area menu's **Enabled** checkbox works the same way. It rewrites the `enabled` key in the file, and the watcher picks it up like any other change.
 
@@ -16,7 +16,7 @@ For live things that are not settings, Magnetic Borders runs a **named pipe** se
 
 The settings app uses it for three jobs.
 
-- `status` asks which build runs, its version, and drag counts. The app asks every 2 seconds while a window is open.
+- `status` asks which build runs, its version, and drag counts. The app asks every 2 seconds while it runs.
 - `reload` tells Magnetic Borders to read the file now.
 - `quit` stops MB.
 
@@ -26,7 +26,7 @@ A second copy of MB uses the same pipe. It sends `status` to the first one, then
 
 ## Why this split
 
-Magnetic Borders stays small and fast. One settings app serves all three builds, because they all speak the same file and pipe protocol. The same design is used by PowerToys, where a small runner owns the tray and hooks, and a separate app owns the UI.
+Magnetic Borders stays small and fast. One settings app serves both builds, because they all speak the same file and pipe protocol. The same design is used by PowerToys, where a small runner owns the tray and hooks, and a separate app owns the UI.
 
 The exact keys and commands are in the [contract spec](../spec/contract.md).
 
@@ -38,14 +38,13 @@ Every build is the same design in a different language. Each one is split into f
 
 | Part | Path | What it is |
 |---|---|---|
-| C++ build | `src/engines/cpp/` | CMake and MSVC. `MagneticBorders.Cpp.exe`. The reference build. |
-| Rust build | `src/engines/rust/` | A Cargo workspace using the `windows` crate. `magnetic-borders-rs.exe`. |
-| C# build | `src/engines/dotnet/` | .NET 10 Native AOT with Generic Host and CsWin32. `MagneticBorders.Net.exe`. |
-| Settings app | `src/settings/` | WinUI 3 with MVVM. `MagneticBorders.Settings.exe`, with `--flyout` or the full window. |
+| C++ build | `src/MagneticBorders/cpp/` | CMake and MSVC. `MagneticBorders.Cpp.exe`. The reference build. |
+| Rust build | `src/MagneticBorders/rust/` | A Cargo workspace using the `windows` crate. `magnetic-borders-rs.exe`. |
+| Settings app | `src/MagneticBorders.Settings/` | WinUI 3 with MVVM. `MagneticBorders.Settings.exe`, with `--flyout` or the full window. |
 | Common | `src/common/assets/` | Icon sources and brand art. |
 | Fixtures | `tests/fixtures/` | Shared `.layout` test cases every build must pass. |
 | Docs | `docs/` | This site and the specs. |
-| Tools | `tools/` | `tools/ci/run.ps1`, the one build entry point, the local build watcher, and `tools/setup-dev.ps1`. |
+| Build | `build.ps1`, `eng/` | `build.ps1` at the root is the one build entry point. `eng/` holds its targets, the local build watcher, and the toolchain setup. |
 
 ### The four layers
 
@@ -60,7 +59,7 @@ Inside each build, the folders are the same.
 
 Dependencies run one way: `host` uses `win32`, `win32` uses `app`, and `app` uses `core`. Next to the layers sit `fixture-runner/` and the unit tests.
 
-Because `core` and `app` know nothing about Windows, the tests run them with fake windows. That is how the three builds are checked against the same fixtures.
+Because `core` and `app` know nothing about Windows, the tests run them with fake windows. That is how the two builds are checked against the same fixtures.
 
 ### Ports
 
@@ -82,19 +81,17 @@ There is no view to bind in the main app, so MVVM does not apply there. The near
 
 ### How each language does it
 
-| Concern | C++ | Rust | C# |
-|---|---|---|---|
-| Layers | CMake static libraries that link only inward | Crates in a workspace. The compiler rejects an outward dependency. | Projects in a `.slnx`. References point inward. |
-| Ports | Abstract classes | Traits | Interfaces |
-| Wiring | Manual constructor injection | Generics wired in `main`, no container | `Microsoft.Extensions.Hosting` with explicit registrations |
-| Event loop | `GetMessageW` in the host | `GetMessageW` on the main thread | A dedicated thread started by a hosted service |
-| Hook callback to controller | Static function and a `thread_local` pointer | `thread_local!` and `RefCell` | `[UnmanagedCallersOnly]` method and a static field |
-| Handles | RAII wrappers | `Drop` on owned wrappers | `IDisposable` classes |
-| Win32 bindings | `windows.h` | `windows` crate | CsWin32 |
-| Tests | GoogleTest | `cargo test` | xUnit |
-| Lint | clang-format and clang-tidy | rustfmt and clippy (pedantic) | `dotnet format` and analyzers |
-
-**C# and Native AOT.** The host stays lean with `Host.CreateEmptyApplicationBuilder`. Every service is registered explicitly, with no assembly scanning and no reflection-based configuration binding, because Native AOT does not support them.
+| Concern | C++ | Rust |
+|---|---|---|
+| Layers | CMake static libraries that link only inward | Crates in a workspace. The compiler rejects an outward dependency. |
+| Ports | Abstract classes | Traits |
+| Wiring | Manual constructor injection | Generics wired in `main`, no container |
+| Event loop | `GetMessageW` in the host | `GetMessageW` on the main thread |
+| Hook callback to controller | Static function and a `thread_local` pointer | `thread_local!` and `RefCell` |
+| Handles | RAII wrappers | `Drop` on owned wrappers |
+| Win32 bindings | `windows.h` | `windows` crate |
+| Tests | GoogleTest | `cargo test` |
+| Lint | clang-format and clang-tidy | rustfmt and clippy (pedantic) |
 
 ### Rules every build follows
 
@@ -102,7 +99,7 @@ There is no view to bind in the main app, so MVVM does not apply there. The near
 2. The `app` layer owns the ports.
 3. One composition root builds the object graph.
 4. One thread runs everything Win32. Other threads only post messages to it.
-5. No modifier keys, and no globals beyond the one hook slot.
+5. No modifier keys, and no globals beyond one slot per hook (the WinEvent hook and the mouse hook).
 
 ### Read the code
 

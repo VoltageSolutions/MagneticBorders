@@ -1,17 +1,17 @@
 # C++ build reference
 
-This page explains every type in `src/engines/cpp/` so the code can be read file by file. Behavior is defined in the [specs](../../spec/index.md). This page only describes how the C++ code implements it. Every header also carries `///` comments, so the code and this page tell the same story.
+This page explains every type in `src/MagneticBorders/cpp/` so the code can be read file by file. Behavior is defined in the [specs](../../spec/index.md). This page only describes how the C++ code implements it. Every header also carries `///` comments, so the code and this page tell the same story.
 
 ## Folder map
 
 | Folder | CMake target | Layer | Depends on |
 |---|---|---|---|
-| `src/engines/cpp/core/` | `mb_core` | Domain: rectangles, seams, the glue algorithm. No OS types. | nothing |
-| `src/engines/cpp/app/` | `mb_app` | Ports (pure virtual), `DragController`, settings, pipe protocol. No Win32 types. | `core` |
-| `src/engines/cpp/win32/` | `mb_win32` | Adapters for the ports, hooks, tray, pipe, RAII handles. | `app`, `core` |
-| `src/engines/cpp/host/` | `magnetic_borders` | Composition root (`engine_app.cpp`), `main.cpp`, manifest, resources. | all |
-| `src/engines/cpp/fixture-runner/` | `mb_fixture`, `fixture_runner` | Parses `tests/fixtures/*.layout` and checks the domain. `mb_fixture` is the library, `fixture_runner` the console tool. | `core` |
-| `src/engines/cpp/tests/` | `mb_tests` | GoogleTest: domain, controller with fake ports, settings, pipe, fixtures, and the Win32 adapters. | `app`, `mb_fixture`, `win32` |
+| `src/MagneticBorders/cpp/core/` | `mb_core` | Domain: rectangles, seams, the glue algorithm, the attraction algorithm. No OS types. | nothing |
+| `src/MagneticBorders/cpp/app/` | `mb_app` | Ports (pure virtual), `DragController`, settings, pipe protocol. No Win32 types. | `core` |
+| `src/MagneticBorders/cpp/win32/` | `mb_win32` | Adapters for the ports, hooks, tray, pipe, RAII handles. | `app`, `core` |
+| `src/MagneticBorders/cpp/host/` | `magnetic_borders` | Composition root (`engine_app.cpp`), `main.cpp`, manifest, resources. | all |
+| `src/MagneticBorders/cpp/fixture-runner/` | `mb_fixture`, `fixture_runner` | Parses `tests/fixtures/*.layout` and checks the domain. `mb_fixture` is the library, `fixture_runner` the console tool. | `core` |
+| `src/MagneticBorders/cpp/tests/` | `mb_tests` | GoogleTest: domain, controller with fake ports, settings, pipe, fixtures, and the Win32 adapters. | `app`, `mb_fixture`, `win32` |
 
 The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also builds with g++ or clang. Only two globals exist: the `thread_local` instance slots in `win32_event_source.cpp` and `win32_timer.cpp`, and `g_ui_thread` in `engine_app.cpp` for the Ctrl+C handler.
 
@@ -32,6 +32,14 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `Plan` | struct | `core/seam.hpp` | Member moves and the clamped dragged-edge position. | `propagate` |
 | `moving_edge` | free function | `core/seam.hpp` | The member edge that follows the dragged edge. | `propagate` |
 | `build_seam` | free function | `core/seam.cpp` | Finds glued windows, with the stacking closure. | `DragController::classify`, fixture runner |
+| `Point` | struct | `core/geometry.hpp` | Screen point `x,y`. | `PointerDrag`, `PointerEvents` |
+| `TargetKind`, `ReleaseReason` | enums | `core/attraction.hpp` | Screen edge, edge to edge, or aligned; breakaway or target gone. | `Attraction`, logging |
+| `AttractionConfig` | struct | `core/attraction.hpp` | Pull-in, breakaway, and speed, already scaled to physical pixels. | `Attraction` |
+| `SideTargets`, `screen_side_targets` | struct, free function | `core/attraction.hpp` | Which work-area sides are targets, without the sides shared with another monitor. | `DragController` |
+| `Span`, `TargetWindow`, `make_target` | structs, free function | `core/attraction.hpp` | Another window's frame and the visible spans of its edges. | `DragController` |
+| `AttractionEvent` | struct | `core/attraction.hpp` | One hold or release, for the log. | `DragController::log_snap_events` |
+| `Attraction` | class | `core/attraction.hpp` | Free and held positions, speed, targets, holds, releases, and blocked lines. | `DragController`, `PointerDrag` |
+| `PointerDrag` | class | `core/pointer_drag.hpp` | Turns mouse movements into cursor positions that put the window on its held position. | `DragController` |
 | `propagate` | free function | `core/seam.cpp` | Clamps the new position to every minimum and plans member frames. | `DragController::plan_for`, fixture runner |
 
 ## app
@@ -45,11 +53,14 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `TimerKind`, `Timer` | enum, port | `app/ports.hpp` | One-shot `Flush`, `Settle`, and `Verify` timers. | `Win32Timer` |
 | `TimerEvents` | port | `app/ports.hpp` | Receives timer expiry. | `DragController`, `Win32Timer` |
 | `Log` | port | `app/ports.hpp` | Line logger. | `FileLog`, `ConsoleLog` |
+| `PointerEvents` | port | `app/ports.hpp` | Receives mouse movements and button releases during a move. | `DragController`, `Win32PointerHook` |
+| `PointerHook` | port | `app/ports.hpp` | Starts and stops the mouse hook and reads the cursor. | `Win32PointerHook` |
 | `DragEvents` | port | `app/ports.hpp` | Receives start, location change, and end of a drag. | `DragController`, `WinEventSource` |
-| `ControllerOptions` | struct | `app/drag_controller.hpp` | Tolerance, build name, verbose flag. | `EngineApp` |
-| `DragController` | class | `app/drag_controller.hpp` | The drag state machine (`Idle`, `Classifying`, `Resizing`, `Ignoring`). | all ports, `build_seam`, `propagate` |
+| `SnapOptions`, `ControllerOptions` | structs | `app/drag_controller.hpp` | Attraction settings; tolerance, build name, verbose flag, and snap options. | `EngineApp` |
+| `DragController` | class | `app/drag_controller.hpp` | The drag state machine (`Idle`, `Classifying`, `Resizing`, `Moving`, `Ignoring`). `set_verbose` turns the `diag:` lines on and off. | all ports, `build_seam`, `propagate` |
 | `Settings` | struct | `app/settings.hpp` | Parsed `settings.json` with defaults. `glue_active()` is `enabled && glue_enabled`. | `parse_settings`, `EngineApp` |
 | `parse_settings` | free function | `app/settings.cpp` | Tolerant, clamping parser. Returns nothing for non-objects. | `EngineApp::reload_settings` |
+| `drag_diag::pointer_hold_line`, `drag_diag::pointer_release_line` | free functions | `app/diagnostics.hpp` | Text of the verbose `diag: pointer` lines. | `DragController` |
 | `with_enabled` | free function | `app/settings.cpp` | Returns the settings text with the top-level `enabled` key set and every other key kept. Returns nothing for non-objects. | `EngineApp::toggle_enabled` |
 | `EngineStatus` | struct | `app/pipe_protocol.hpp` | Status snapshot for the `status` command. | `EngineApp::status` |
 | `PipeAction`, `PipeReply` | enum, struct | `app/pipe_protocol.hpp` | `PipeAction` is `None`, `Reload`, or `Quit`. `PipeReply` is the reply line plus the action the host must run. | `EngineApp::handle_pipe` |
@@ -67,10 +78,13 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `WinEventSource` | class | `win32/win32_event_source.hpp` | Move/size and location hooks. Forwards to `DragEvents`. | `DragController` |
 | `Win32Inventory` | class | `win32/win32_inventory.hpp` | Enumerates eligible windows on the dragged window's monitor. | `WindowRegistry` |
 | `Win32Mover` | class | `win32/win32_mover.hpp` | Batch move with `DeferWindowPos`, `SetWindowPos` fallback. | `WindowRegistry` |
+| `Win32PointerHook` | class | `win32/pointer_hook.hpp` | `WH_MOUSE_LL` hook during a move. Replaces a movement by setting the cursor. | `DragController` |
+| `diag::*_line` | free functions | `win32/move_diagnostics.hpp` | Text of the verbose `move:` and `diag:` lines of the mover, the inventory, and the system report. | `Win32Mover`, `Win32Inventory` |
+| `log_system_diagnostics` | free function | `win32/system_diagnostics.hpp` | Writes the `diag: system` and `diag: monitor` lines. | `EngineApp` |
 | `SteadyClock` | class | `win32/system_adapters.hpp` | `Clock` over `steady_clock`. | `DragController` |
 | `Win32Timer` | class | `win32/system_adapters.hpp`, `win32/win32_timer.cpp` | `SetTimer` one-shot timers. | `TimerEvents` |
 | `ConsoleLog` | class | `win32/system_adapters.hpp` | `Log` that prints to stdout. | none in the C++ host |
-| `FileLog` | class | `win32/file_log.hpp` | Thread-safe log file, optional console mirror. `warn` prefixes `WARNING:`. | `EngineApp` |
+| `FileLog` | class | `win32/file_log.hpp` | Thread-safe log file, optional console mirror, rolled over to `.1` past 8 MB. `set_debug` turns debug lines on and off. `warn` prefixes `WARNING:`. | `EngineApp` |
 | `MessageHandler`, `MessageWindow` | interface, class | `win32/message_window.hpp` | Hidden top-level window that routes messages to a handler. | `EngineApp`, `TrayIcon` |
 | `TrayIcon` | class | `win32/tray_icon.hpp` | Notification-area icon (version 4). | `EngineApp` |
 | `SettingsWatcher` | class | `win32/settings_watcher.hpp` | Folder watcher thread that posts a message. | `EngineApp` |
@@ -82,7 +96,7 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `main`, `engine_label` | functions | `host/main.cpp` | Parses `--console` and `--verbose`, attaches a console, enforces one instance with a mutex. `engine_label` names the running engine for the "already running" message. | `run_engine`, `pipe_request` |
+| `main` | function | `host/main.cpp` | Parses `--console` and `--verbose`, attaches a console, and enforces one instance with a mutex. | `run_engine` |
 | `EngineOptions`, `kEngineId` | struct, constant | `host/engine_app.hpp` | Command-line options and the build id `cpp`. | `main` |
 | `run_engine` | free function | `host/engine_app.hpp` | Builds `EngineApp`, runs the loop, shows a message box on a fatal error. | `EngineApp` |
 | `EngineApp` | class | `host/engine_app.cpp` | Composition root and `MessageHandler`. Owns every adapter and the controller. | everything |
@@ -118,7 +132,7 @@ This section traces a right-edge resize of window A with window B glued on its r
 1. **Hook.** `EngineApp::run` created `WinEventSource` with the controller as its `DragEvents` sink. The permanent hook watches `EVENT_SYSTEM_MOVESIZESTART` to `EVENT_SYSTEM_MOVESIZEEND`.
 2. **Start.** `WinEventSource::on_win_event` finds the thread's instance in `t_instance` and calls `WinEventSource::handle`. For the start event, `handle` installs a per-drag `EVENT_OBJECT_LOCATIONCHANGE` hook scoped to the window's process, then calls `DragController::on_move_size_start`.
 3. **Snapshot.** `on_move_size_start` cancels timers, clears old state, calls `Win32Inventory::snapshot` (through `EnumWindows` and `eligible`, which also records `FrameOffsets` in `WindowRegistry`), applies learned minimums, and enters `Classifying`.
-4. **First location change.** `handle` calls `DragController::on_location_change`. It reads `Win32Inventory::frame_of` (`visual_frame`), then `classify` compares sizes. A pure move ends in `Ignoring`. A resize finds the grabbed edges and calls `build_seam` for each. With a seam, the state becomes `Resizing`.
+4. **First location change.** `handle` calls `DragController::on_location_change`. It reads `Win32Inventory::frame_of` (`visual_frame`), then `classify` compares sizes. A pure move becomes `Moving` when Magnetic attraction is on (see [attraction](../attraction.md)), and `Ignoring` otherwise. A resize finds the grabbed edges and calls `build_seam` for each. With a seam, the state becomes `Resizing`.
 5. **Plan and apply.** `on_location_change` arms the `Settle` timer, then either calls `apply_frame` or, if the last apply was under 8 ms ago, stores the frame and arms `Flush`. `apply_frame` calls `plan_for`, which calls `propagate` for each seam and merges moves per window. `apply` calls `Win32Mover::apply`.
 6. **DeferWindowPos.** `Win32Mover::apply` adds the registry offsets to each frame, skips hung or banned windows, and calls `apply_deferred`: `BeginDeferWindowPos`, one `DeferWindowPos` per target, `EndDeferWindowPos`. If that fails, it falls back to `SetWindowPos` per window and bans windows that fail. It reads the applied frames back with `visual_frame`. Back in `apply`, `learn_minimums` raises minimums for windows that came out larger than requested.
 7. **Trailing work.** `Win32Timer::on_timer` calls `DragController::on_timer`. `Flush` runs `on_flush` and applies the last pending frame. `Settle` runs `on_settle`, which calls `find_mismatches` and reapplies if a member did not take its frame.
@@ -200,12 +214,12 @@ Solid arrows from `EngineApp` mean it owns the object and destroys it in reverse
 
 ## Tests and quality
 
-Every step runs through `pwsh tools/ci/run.ps1 -Target cpp -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script, so a result here matches CI. The step definitions are in `tools/ci/targets/cpp.ps1`.
+Every step runs through `pwsh ./build.ps1 -Target cpp -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script, so a result here matches CI. The step definitions are in `eng/targets/cpp.ps1`.
 
 - **Test framework.** GoogleTest 1.15.2, fetched by CMake `FetchContent` and pinned with a `URL_HASH`. `mb_tests` holds all the unit tests. The `fixtures` CTest entry runs `fixture_runner` over `tests/fixtures/`. `ctest --preset release` runs both.
-- **Where tests live.** `src/engines/cpp/tests/`, one file per area (core, controller, fixtures, settings and pipe, Win32 adapters). The Win32 tests use the real OS, with a temporary data folder, so they run on a Windows machine only.
+- **Where tests live.** `src/MagneticBorders/cpp/tests/`, one file per area (core, controller, fixtures, settings and pipe, Win32 adapters). The Win32 tests use the real OS, with a temporary data folder, so they run on a Windows machine only.
 - **Coverage.** OpenCppCoverage runs the debug build of `mb_tests.exe` and `fixture_runner.exe` (the debug build keeps line information accurate), merges both into `artifacts/coverage/cpp.cobertura.xml`, and the step fails below 40 percent line coverage. The script warns when `core` or `app` fall under 80 percent. Tests and `fixture-runner/` are excluded from the numbers.
-- **Lint.** `clang-format --dry-run --Werror` with `src/engines/cpp/.clang-format`, and `clang-tidy` with `src/engines/cpp/.clang-tidy` over every translation unit. Every clang-tidy finding is an error. The tools come from the Visual Studio "C++ Clang tools for Windows" component. `tests/.clang-tidy` turns off the few checks that GoogleTest macros trip.
+- **Lint.** `clang-format --dry-run --Werror` with `src/MagneticBorders/cpp/.clang-format`, and `clang-tidy` with `src/MagneticBorders/cpp/.clang-tidy` over every translation unit. Every clang-tidy finding is an error. The tools come from the Visual Studio "C++ Clang tools for Windows" component. `tests/.clang-tidy` turns off the few checks that GoogleTest macros trip.
 - **Compiler.** `/W4 /permissive- /WX`, so a warning fails the build.
 - **Deterministic builds.** With `-Ci` the script passes `MB_DETERMINISTIC=ON`, which adds `/Brepro` and the deterministic compiler switch.
 - **Architectures.** x64 builds and tests natively. ARM64 uses the `release-arm64` preset and is cross-built without tests (`MB_BUILD_TESTS=OFF`).

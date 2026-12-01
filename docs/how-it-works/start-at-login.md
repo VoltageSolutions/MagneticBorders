@@ -33,14 +33,6 @@ The running Magnetic Borders does this, not the settings app, so the path always
     pub fn set_run_at_login(exe: Option<&Path>) -> Result<(), String> { /* ... */ }
     ```
 
-=== "C#"
-
-    ```csharp
-    using var k = Registry.CurrentUser.CreateSubKey(Key);
-    if (on) k.SetValue(Name, Environment.ProcessPath);
-    else    k.DeleteValue(Name, false);
-    ```
-
 ## Why not a service
 
 A Windows service runs in a separate session and cannot see or hook the user's desktop. A Run entry gives the same always-on behavior and runs in the user's session.

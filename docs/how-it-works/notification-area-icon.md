@@ -30,23 +30,14 @@ MB asks for the version 4 behavior with `NIM_SETVERSION`. In that mode, Windows 
     let _ = Shell_NotifyIconW(NIM_SETVERSION, &n);
     ```
 
-=== "C#"
-
-    ```csharp
-    var n = Nid();   // hWnd, uID, callback message, icon, tooltip
-    PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_ADD, in n);
-    n.Anonymous.uVersion = 4;
-    PInvoke.Shell_NotifyIcon(NOTIFY_ICON_MESSAGE.NIM_SETVERSION, in n);
-    ```
-
-The classes are `TrayIcon` (C++), `Tray` in `app.rs` (Rust), and `TrayHost` (C#).
+The classes are `TrayIcon` (C++) and `Tray` in `app.rs` (Rust).
 
 ## What a click does
 
 | Click | Action |
 |---|---|
 | Left | Starts `MagneticBorders.Settings.exe --flyout`. If the settings app is missing, the notification area menu opens instead. |
-| Right | Opens the context menu: a header, the **Enabled** checkbox, **Settings...**, and **Exit**. |
+| Right | Opens the context menu: a header, the **Enabled** checkbox, **Settings…**, and **Exit**. |
 
 The tooltip names the build and adds "disabled" when the master switch is off.
 

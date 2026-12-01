@@ -1,7 +1,7 @@
 name: Magnetic Borders CodeQL config
 queries:
   - uses: security-and-quality
-# The engines call Win32 on purpose (P/Invoke through CsWin32, the windows crate, native C++), so the
+# The settings app calls Win32 on purpose (P/Invoke for the window frame, focus, and the cursor), so the
 # "use managed code" recommendations do not apply.
 query-filters:
   - exclude:
@@ -22,4 +22,4 @@ paths-ignore:
   - '**/*.g.cs'
   - '**/*.g.i.cs'
   # The benchmark harness is a developer tool that calls Win32 on purpose; it never ships.
-  - tools/bench/**
+  - tests/bench/**

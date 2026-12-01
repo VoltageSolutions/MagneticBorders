@@ -24,17 +24,6 @@ Windows delivers many things as messages to a thread: window messages, timer tic
     }
     ```
 
-=== "C#"
-
-    ```csharp
-    MSG msg;
-    while (PInvoke.GetMessage(&msg, HWND.Null, 0, 0).Value > 0)
-    {
-        PInvoke.TranslateMessage(&msg);
-        PInvoke.DispatchMessage(&msg);
-    }
-    ```
-
 `GetMessage` sleeps until a message arrives, so an idle Magnetic Borders uses no CPU. The loop ends when something posts `WM_QUIT`.
 
 In WPF or WinForms, this is the loop that `Application.Run` hides.

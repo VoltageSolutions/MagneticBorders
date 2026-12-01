@@ -13,8 +13,8 @@ I built Magnetic Borders to stay out of your way. It doesn't use the modifier ke
 
 ## Run it
 
-Download the latest release from [GitHub](https://github.com/VoltageSolutions/MagneticBorders/releases). it is a portable build - run the app where it is, or move it to a folder of your choice.
+Download the latest release from [GitHub](https://github.com/VoltageSolutions/MagneticBorders/releases). It is a portable build: run the app where it is, or move it to a folder of your choice.
 
 ## Configure it
 
-Magentic Borders lives in the Notification area of your taskbar (the system tray). Click on the magnet icon to access a quick configuration toggle, or select to open the full Settings menu.
+Magnetic Borders lives in the notification area of your taskbar (the system tray). Click on the magnet icon to access a quick configuration toggle, or select to open the full Settings menu.

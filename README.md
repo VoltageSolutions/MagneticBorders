@@ -42,7 +42,7 @@ The current app version does not come with an installation wizard. Download the 
 - Running as administrator: resize windows of elevated apps (uiAccess, which needs a signed build installed under Program Files).
 - Packaging: MSIX installer, Microsoft Store listing, and a winget package. Clean uninstall.
 - Updates: automatic updates through MSIX/Store, and an update check against GitHub Releases for the zip build.
-- Support tools: an About page, a "Copy diagnostics" button that bundles logs for bug reports, and issue templates.
+- Support tools: a detailed logging switch in the settings app, a "Copy diagnostics" button that bundles logs for bug reports, and issue templates.
 - Privacy policy (Magnetic Borders does not collect your data)
 - Accessibility checks in CI pipeline
 - Localization
@@ -66,23 +66,23 @@ If this app helps, you, please consider supporting me on [Ko-fi](https://ko-fi.c
 
 ## Quick start
 
-1. Build the repo (below), or download a release, then run one engine from `artifacts\cpp`, `artifacts\rust`, or `artifacts\dotnet`.
+1. Build the repo (below), or download a release, then run one engine from `artifacts\cpp` or `artifacts\rust`.
 2. Dock two or more windows edge to edge, by hand or with FancyZones.
 3. Drag the border between them. With Magnetic coupling on, every window on that border follows.
 4. Left-click the magnet in the tray for the flyout. The **Enabled** switch turns the app on or off, and the settings window has the rest. Run an engine with `--console` to watch its log.
 
 ## Building from source
 
-You need Windows 11, Visual Studio 2026 with the Desktop development with C++ workload, the .NET 10 SDK, and Rust through `rustup` (MSVC toolchain). The build loop is `tools/build-watcher.ps1`; see [CONTRIBUTING.md](CONTRIBUTING.md).
+You need Windows 11, Visual Studio 2026 with the Desktop development with C++ workload, the .NET 10 SDK (for the settings app), and Rust through `rustup` (MSVC toolchain). Run `./build.ps1` to build and test everything; see [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ```text
-src/engines/cpp      C++ engine (CMake + MSVC)
-src/engines/rust     Rust engine (Cargo)
-src/engines/dotnet   C# engine (.NET 10 Native AOT)
-                     each engine: core/ app/ win32/ host/ fixture-runner/ + unit tests
-src/settings         Settings app and tray flyout (WinUI 3): app/ core/ tests/
-src/common           Shared icon and brand assets
-tests/fixtures       Shared test layouts every engine must pass
-docs                 Documentation site: Home, How it works, Spec
-tools                Build watcher
+src/MagneticBorders/cpp        C++ engine (CMake + MSVC)
+src/MagneticBorders/rust       Rust engine (Cargo)
+                               each engine: core/ app/ win32/ host/ fixture-runner/ + unit tests
+src/MagneticBorders.Settings   Settings app and tray flyout (WinUI 3): app/ core/ tests/
+src/common                     Shared icon and brand assets
+tests/fixtures                 Shared test layouts every engine must pass
+docs                           Documentation site: Home, How it works, Spec
+build.ps1, eng                 The build: ./build.ps1 builds and tests everything
+tests/parity, smoke, bench     Cross-engine and app checks, and the benchmark
 ```

@@ -2,13 +2,13 @@
 
 ## Project map
 
-All of it lives in `src/settings/`. The solution is `src/settings/MagneticBorders.Settings.slnx`, and shared build properties are in `src/settings/Directory.Build.props`.
+All of it lives in `src/MagneticBorders.Settings/`. The solution is `src/MagneticBorders.Settings/MagneticBorders.Settings.slnx`, and shared build properties are in `src/MagneticBorders.Settings/Directory.Build.props`.
 
 | Project | Path | What it holds |
 |---|---|---|
-| App | `src/settings/app/` | The WinUI 3 exe: entry point, `App`, the two windows, XAML, and a few Win32 calls. Unpackaged, x64. |
-| Core | `src/settings/core/` | Plain .NET library with no WinUI references: settings model, JSON store, pipe client, view model. |
-| Tests | `src/settings/tests/` | xUnit tests for `AppSettings`, the store, the pipe client and response parser, and the view model. |
+| App | `src/MagneticBorders.Settings/app/` | The WinUI 3 exe: entry point, `App`, the two windows, XAML, and a few Win32 calls. Unpackaged, x64. |
+| Core | `src/MagneticBorders.Settings/core/` | Plain .NET library with no WinUI references: settings model, JSON store, pipe client, view model. |
+| Tests | `src/MagneticBorders.Settings/tests/` | xUnit tests for `AppSettings`, the store, the pipe client and response parser, and the view model. |
 
 Dependencies point one way: `app` references `core`, and `tests` references `core`. The `core` project never references `app`.
 
@@ -16,41 +16,45 @@ Dependencies point one way: `app` references `core`, and `tests` references `cor
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `Program` | static class | `src/settings/app/Program.cs` | Entry point. Enforces a single instance and starts WinUI. | `App`, `AppInstance` |
-| `App` | class | `src/settings/app/App.xaml.cs` | Application root. Owns the shared `ViewModel`, the 2 second poll, and the one window or flyout. | `Program`, `MainWindow`, `FlyoutWindow`, `SettingsViewModel` |
-| `App.xaml` | XAML | `src/settings/app/App.xaml` | Merges the WinUI 3 control styles. | `App` |
-| `MainWindow` | class | `src/settings/app/MainWindow.xaml.cs` | Full settings window code-behind: title bar, size, remove/add/open-spec handlers. | `App.ViewModel`, `NativeMethods` |
-| `MainWindow.xaml` | XAML | `src/settings/app/MainWindow.xaml` | One scrolling page of settings cards in groups: General, Magnetic coupling, Magnetic attraction, Flyout, Excluded apps, and About. | `SettingsViewModel`, `Fmt` |
-| `FlyoutWindow` | class | `src/settings/app/FlyoutWindow.xaml.cs` | Flyout: borderless, topmost, placed near the notification area, closes on focus loss. `ApplyBackdrop` sets the background. | `App`, `NativeMethods`, `SettingsViewModel` |
-| `FlyoutWindow.xaml` | XAML | `src/settings/app/FlyoutWindow.xaml` | Flyout layout: header, an Enabled toggle, Magnetic coupling, and Magnetic attraction toggles, and an Open settings button. `SolidFill` is the opaque background used by the solid setting. | `SettingsViewModel` |
-| `Fmt` | static class | `src/settings/app/Fmt.cs` | Looks up strings in `Resources.resw` (`Get`) and formats them for `x:Bind` function bindings (`Px`, `Drags`, `StatusLine`, `Summary`, `Version`). | `MainWindow.xaml`, `EngineStatus` |
-| `Strings/en-US/Resources.resw` | resources | `src/settings/app/Strings/en-US/Resources.resw` | Every user-facing string. XAML picks them up through `x:Uid`, code through `Fmt.Get`. | `MainWindow.xaml`, `FlyoutWindow.xaml`, `Fmt` |
-| `NativeMethods` | internal static class | `src/settings/app/NativeMethods.cs` | `user32` and `dwmapi` P/Invokes: cursor, DPI, foreground, rounded corners. Also holds the `POINT` struct. | `FlyoutWindow`, `MainWindow` |
+| `Program` | static class | `src/MagneticBorders.Settings/app/Program.cs` | Entry point. Enforces a single instance and starts WinUI. `--smoke` skips the single-instance check for the smoke test. | `App`, `AppInstance` |
+| `App` | class | `src/MagneticBorders.Settings/app/App.xaml.cs` | Application root. Owns the shared `ViewModel`, the 2 second poll, and the one window or flyout. With `--smoke`, `RunSmoke` opens the window and the flyout, then exits. | `Program`, `MainWindow`, `FlyoutWindow`, `SettingsViewModel` |
+| `App.xaml` | XAML | `src/MagneticBorders.Settings/app/App.xaml` | Merges the WinUI 3 control styles. | `App` |
+| `MainWindow` | class | `src/MagneticBorders.Settings/app/MainWindow.xaml.cs` | Full settings window code-behind: title bar, size, and the remove and add handlers for excluded apps. | `App.ViewModel`, `NativeMethods` |
+| `MainWindow.xaml` | XAML | `src/MagneticBorders.Settings/app/MainWindow.xaml` | One scrolling page of settings cards in groups: General, Magnetic coupling, Magnetic attraction, Flyout, Excluded apps, and About. | `SettingsViewModel`, `Fmt` |
+| `FlyoutWindow` | class | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml.cs` | Flyout: borderless, topmost, placed near the notification area, closes on focus loss. `ApplyBackdrop` sets the background, and DWM sets the rounded corners and the grey border. Each opening writes `FlyoutDiagnostics` lines to `settings.log`. | `App`, `NativeMethods`, `SettingsViewModel` |
+| `FlyoutWindow.xaml` | XAML | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml` | Flyout layout: header, an Enabled toggle, Magnetic coupling, and Magnetic attraction toggles, and an Open settings button. `SolidFill` is the opaque background used by the solid setting. | `SettingsViewModel` |
+| `Fmt` | static class | `src/MagneticBorders.Settings/app/Fmt.cs` | Looks up strings in `Resources.resw` (`Get`) and formats them for `x:Bind` function bindings (`Px`, `Drags`, `StatusLine`, `Summary`, `Version`). | `MainWindow.xaml`, `EngineStatus` |
+| `Strings/en-US/Resources.resw` | resources | `src/MagneticBorders.Settings/app/Strings/en-US/Resources.resw` | Every user-facing string. XAML picks them up through `x:Uid`, code through `Fmt.Get`. | `MainWindow.xaml`, `FlyoutWindow.xaml`, `Fmt` |
+| `NativeMethods` | internal static class | `src/MagneticBorders.Settings/app/NativeMethods.cs` | `user32` and `dwmapi` P/Invokes: cursor, DPI, foreground, rounded corners, border color, and frame extension. Also holds the `POINT` and `MARGINS` structs. | `FlyoutWindow`, `MainWindow` |
+| `AotTypes.cs` | assembly attributes | `src/MagneticBorders.Settings/app/AotTypes.cs` | Lists the collection types handed to WinUI, so Native AOT generates their interop code. | `MainWindow.xaml` |
 
 ## Types in `core/`
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `SettingsViewModel` | sealed partial class | `src/settings/core/SettingsViewModel.cs` | Shared view model for both windows. Debounced save, status polling, and the commands `RefreshCommand`, `QuitEngineCommand`, `AddAppCommand`, and `RemoveAppCommand`. | `ISettingsStore`, `IEngineClient`, `EngineStatus` |
-| `AppSettings` | sealed class | `src/settings/core/AppSettings.cs` | Typed view of `settings.json` (schema 1) with clamping and defaults, including `ui.flyout_backdrop`. | `SettingsStore`, `SettingsViewModel` |
-| `FlyoutBackdrop` | enum | `src/settings/core/AppSettings.cs` | `Translucent` or `Solid`; saved as the string `translucent` or `solid`. | `AppSettings`, `FlyoutWindow` |
-| `ISettingsStore` | interface | `src/settings/core/SettingsStore.cs` | Load, save, and last-write time. A seam for tests. | `SettingsViewModel` |
-| `SettingsStore` | sealed class | `src/settings/core/SettingsStore.cs` | Reads `settings.json` and saves it atomically, keeping unknown keys. | `AppSettings` |
-| `IEngineClient` | interface | `src/settings/core/EngineClient.cs` | Sends one command to Magnetic Borders. A seam for tests. | `SettingsViewModel` |
-| `PipeEngineClient` | sealed class | `src/settings/core/EngineClient.cs` | Named-pipe implementation with a 1 second timeout. | `PipeResponse` |
-| `EngineStatus` | sealed record | `src/settings/core/EngineStatus.cs` | Snapshot of a running build (build id for diagnostics, version, pid, counters, uptime that no screen shows). The build id is never shown. | `PipeResponse`, `Fmt` |
-| `PipeResponse` | sealed record | `src/settings/core/EngineStatus.cs` | Parsed reply line. Never throws; bad input becomes a failure. | `PipeEngineClient`, `EngineStatus` |
-| `AppInfo` | sealed record | `src/settings/core/AppInfo.cs` | Build-stamped version without `+` metadata. | `SettingsViewModel` |
+| `SettingsViewModel` | sealed partial class | `src/MagneticBorders.Settings/core/SettingsViewModel.cs` | Shared view model for both windows. Debounced save, status polling, and the commands `RefreshCommand`, `QuitEngineCommand`, `AddAppCommand`, and `RemoveAppCommand`. | `ISettingsStore`, `IEngineClient`, `EngineStatus` |
+| `AppSettings` | sealed class | `src/MagneticBorders.Settings/core/AppSettings.cs` | Typed view of `settings.json` (schema 1) with clamping and defaults, including `ui.flyout_backdrop`. | `SettingsStore`, `SettingsViewModel` |
+| `FlyoutBackdrop` | enum | `src/MagneticBorders.Settings/core/AppSettings.cs` | `Translucent` or `Solid`; saved as the string `translucent` or `solid`. | `AppSettings`, `FlyoutWindow` |
+| `ISettingsStore` | interface | `src/MagneticBorders.Settings/core/SettingsStore.cs` | Load, save, and last-write time. A seam for tests. | `SettingsViewModel` |
+| `SettingsStore` | sealed class | `src/MagneticBorders.Settings/core/SettingsStore.cs` | Reads `settings.json` and saves it atomically, keeping unknown keys. | `AppSettings` |
+| `IEngineClient` | interface | `src/MagneticBorders.Settings/core/EngineClient.cs` | Sends one command to Magnetic Borders. A seam for tests. | `SettingsViewModel` |
+| `PipeEngineClient` | sealed class | `src/MagneticBorders.Settings/core/EngineClient.cs` | Named-pipe implementation with a 1 second timeout. | `PipeResponse` |
+| `EngineStatus` | sealed record | `src/MagneticBorders.Settings/core/EngineStatus.cs` | Snapshot of a running build (build id for diagnostics, version, pid, counters, uptime that no screen shows). The build id is never shown. | `PipeResponse`, `Fmt` |
+| `PipeResponse` | sealed record | `src/MagneticBorders.Settings/core/EngineStatus.cs` | Parsed reply line. Never throws; bad input becomes a failure. | `PipeEngineClient`, `EngineStatus` |
+| `CrashLog` | static class | `src/MagneticBorders.Settings/core/CrashLog.cs` | Appends unhandled exceptions to `settings.log`. Never throws. | `App` |
+| `DiagnosticsLog` | static class | `src/MagneticBorders.Settings/core/DiagnosticsLog.cs` | Appends time-stamped lines to `settings.log` and replaces the file past 1 MB. Never throws. | `FlyoutWindow` |
+| `FlyoutDiagnostics`, `BackdropChoice` | static class, record struct | `src/MagneticBorders.Settings/core/FlyoutDiagnostics.cs` | Text of the flyout's `settings.log` lines, and which backdrop Windows is expected to draw. | `FlyoutWindow` |
+| `AppInfo` | sealed record | `src/MagneticBorders.Settings/core/AppInfo.cs` | Build-stamped version without `+` metadata. | `SettingsViewModel` |
 
 ## Types in `tests/`
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `AppSettingsTests`, `AppInfoTests` | classes | `src/settings/tests/AppSettingsTests.cs` | Parsing, clamping, the backdrop value, `WriteTo`, and the version stamp. | `AppSettings`, `AppInfo` |
-| `PipeResponseParseTests`, `PipeEngineClientTests` | classes | `src/settings/tests/PipeTests.cs` | Reply parsing and the client against a real in-process pipe. | `PipeResponse`, `EngineStatus`, `PipeEngineClient` |
-| `TempDir` | sealed class | `src/settings/tests/SettingsTests.cs` | Temporary folder that deletes itself. | `SettingsStoreTests` |
-| `SettingsStoreTests`, `PipeResponseTests`, `ViewModelTests` | classes | `src/settings/tests/SettingsTests.cs` | Defaults, unknown-key preservation, and atomic save; status and error replies; saving after a flush and the quit command through a fake client. | `SettingsStore`, `PipeResponse`, `SettingsViewModel` |
-| `SettingsStoreExtraTests`, `SettingsViewModelExtraTests` | classes | `src/settings/tests/StoreAndViewModelTests.cs` | Edge cases for the store and view model, using a `ScriptedClient`. | `SettingsStore`, `SettingsViewModel` |
+| `AppSettingsTests`, `AppInfoTests` | classes | `src/MagneticBorders.Settings/tests/AppSettingsTests.cs` | Parsing, clamping, the backdrop value, `WriteTo`, and the version stamp. | `AppSettings`, `AppInfo` |
+| `PipeResponseParseTests`, `PipeEngineClientTests` | classes | `src/MagneticBorders.Settings/tests/PipeTests.cs` | Reply parsing and the client against a real in-process pipe. | `PipeResponse`, `EngineStatus`, `PipeEngineClient` |
+| `TempDir` | sealed class | `src/MagneticBorders.Settings/tests/SettingsTests.cs` | Temporary folder that deletes itself. | `SettingsStoreTests` |
+| `SettingsStoreTests`, `PipeResponseTests`, `ViewModelTests` | classes | `src/MagneticBorders.Settings/tests/SettingsTests.cs` | Defaults, unknown-key preservation, and atomic save; status and error replies; saving after a flush and the quit command through a fake client. | `SettingsStore`, `PipeResponse`, `SettingsViewModel` |
+| `SettingsStoreExtraTests`, `SettingsViewModelExtraTests` | classes | `src/MagneticBorders.Settings/tests/StoreAndViewModelTests.cs` | Edge cases for the store and view model, using a `ScriptedClient`. | `SettingsStore`, `SettingsViewModel` |
 
 ## MVVM in this app
 
@@ -92,7 +96,7 @@ Position (`FlyoutWindow.ShowNearTray`, which first calls `ApplyBackdrop`):
 
 1. `GetCursorPos` gives the cursor, and `DisplayArea.GetFromPoint` finds the monitor under it. Its work area is used, which excludes the taskbar.
 2. The window moves to that monitor first so it picks up that monitor's DPI, then the scale is read with `ScaleFor`.
-3. It is sized to 360 x 300 effective pixels (`WidthEpx`, `HeightEpx`, clamped to the work area height) and placed 12 effective pixels (`MarginEpx`) from the bottom-right corner.
+3. It is sized to 360 x 340 effective pixels (`WidthEpx`, `HeightEpx`, clamped to the work area height) and placed 12 effective pixels (`MarginEpx`) from the bottom-right corner.
 4. It is shown, then `Activate` and `SetForegroundWindow` are called.
 
 Closing (`CloseSafe` guarantees a single `Close`):
@@ -124,7 +128,7 @@ The **Flyout background** card in the Flyout group chooses between **Translucent
 
 ## Strings
 
-Every user-facing string lives in `src/settings/app/Strings/en-US/Resources.resw`. In XAML an element gets `x:Uid="EnabledLabel"` and the resource named `EnabledLabel.Text` (or `.Header`, `.Content`, `.Description`) supplies the value. In code, `Fmt.Get("Key")` reads the same file through a `ResourceLoader`, and `Fmt.Px`, `Fmt.Drags`, and the other formatters use format strings from it (`PixelsFormat`, `DragsFormat`). The two features appear as **Magnetic coupling** and **Magnetic attraction** everywhere. To add a language, add a `Strings/<locale>/Resources.resw` with the same names. New text never goes in XAML or C# literals.
+Every user-facing string lives in `src/MagneticBorders.Settings/app/Strings/en-US/Resources.resw`. In XAML an element gets `x:Uid="EnabledLabel"` and the resource named `EnabledLabel.Text` (or `.Header`, `.Content`, `.Description`) supplies the value. In code, `Fmt.Get("Key")` reads the same file through a `ResourceLoader`, and `Fmt.Px`, `Fmt.Drags`, and the other formatters use format strings from it (`PixelsFormat`, `DragsFormat`). The two features appear as **Magnetic coupling** and **Magnetic attraction** everywhere. To add a language, add a `Strings/<locale>/Resources.resw` with the same names. New text never goes in XAML or C# literals.
 
 ## Designing the UI
 
@@ -141,26 +145,26 @@ WinUI 3 has no XAML designer in Visual Studio, so design happens against the run
 
 | To... | Change... |
 |---|---|
-| Add or edit a setting that is saved | `src/settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and all three builds. |
-| Add a control to the window | `src/settings/app/MainWindow.xaml` |
-| Add a control to the flyout | `src/settings/app/FlyoutWindow.xaml` |
-| Change the flyout background choices | `FlyoutBackdrop` in `src/settings/core/AppSettings.cs`, `FlyoutWindow.ApplyBackdrop`, and the Flyout card in `src/settings/app/MainWindow.xaml` |
-| Add or change a visible string | `src/settings/app/Strings/en-US/Resources.resw`, then `x:Uid` in the XAML or `Fmt.Get` in code |
-| Change flyout size, margin, or close timing | constants and timers in `src/settings/app/FlyoutWindow.xaml.cs` |
-| Change launch arguments or instance behavior | `src/settings/app/Program.cs` and `src/settings/app/App.xaml.cs` |
-| Change status polling interval | `OnLaunched` in `src/settings/app/App.xaml.cs` |
-| Add a pipe command | `src/settings/core/EngineClient.cs` plus a command in `SettingsViewModel`; every build must handle it |
-| Change how a status field is parsed | `PipeResponse.Parse` in `src/settings/core/EngineStatus.cs` |
-| Format a value for display | `src/settings/app/Fmt.cs` |
-| Add a Win32 call | `src/settings/app/NativeMethods.cs` |
-| Add a test | the matching file in `src/settings/tests/` (`AppSettingsTests.cs`, `PipeTests.cs`, `SettingsTests.cs`, or `StoreAndViewModelTests.cs`) |
+| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and all three builds. |
+| Add a control to the window | `src/MagneticBorders.Settings/app/MainWindow.xaml` |
+| Add a control to the flyout | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml` |
+| Change the flyout background choices | `FlyoutBackdrop` in `src/MagneticBorders.Settings/core/AppSettings.cs`, `FlyoutWindow.ApplyBackdrop`, and the Flyout card in `src/MagneticBorders.Settings/app/MainWindow.xaml` |
+| Add or change a visible string | `src/MagneticBorders.Settings/app/Strings/en-US/Resources.resw`, then `x:Uid` in the XAML or `Fmt.Get` in code |
+| Change flyout size, margin, or close timing | constants and timers in `src/MagneticBorders.Settings/app/FlyoutWindow.xaml.cs` |
+| Change launch arguments or instance behavior | `src/MagneticBorders.Settings/app/Program.cs` and `src/MagneticBorders.Settings/app/App.xaml.cs` |
+| Change status polling interval | `OnLaunched` in `src/MagneticBorders.Settings/app/App.xaml.cs` |
+| Add a pipe command | `src/MagneticBorders.Settings/core/EngineClient.cs` plus a command in `SettingsViewModel`; every build must handle it |
+| Change how a status field is parsed | `PipeResponse.Parse` in `src/MagneticBorders.Settings/core/EngineStatus.cs` |
+| Format a value for display | `src/MagneticBorders.Settings/app/Fmt.cs` |
+| Add a Win32 call | `src/MagneticBorders.Settings/app/NativeMethods.cs` |
+| Add a test | the matching file in `src/MagneticBorders.Settings/tests/` (`AppSettingsTests.cs`, `PipeTests.cs`, `SettingsTests.cs`, or `StoreAndViewModelTests.cs`) |
 
 ## Tests and quality
 
-Every step runs through `pwsh tools/ci/run.ps1 -Target settings -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script. The step definitions are in `tools/ci/targets/settings.ps1`.
+Every step runs through `pwsh ./build.ps1 -Target settings -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script. The step definitions are in `eng/targets/settings.ps1`.
 
 - **Test framework.** xUnit with `coverlet.collector`. The tests project references only `core`, so it never loads WinUI. It runs on x64 only.
-- **Where tests live.** `src/settings/tests/`, in the four files listed above. The pipe client tests talk to a real named pipe created inside the test process.
+- **Where tests live.** `src/MagneticBorders.Settings/tests/`, in the four files listed above. The pipe client tests talk to a real named pipe created inside the test process.
 - **Coverage.** `tests/coverage.runsettings` selects Cobertura output. The step merges the raw reports with ReportGenerator (a pinned dotnet tool) into `artifacts/coverage/settings.cobertura.xml` and fails below 40 percent line coverage. The WinUI `app` project has no tests, so the numbers describe `core`.
 - **Lint.** `dotnet format MagneticBorders.Settings.slnx --verify-no-changes --severity error`, then XamlStyler in passive mode over every `.xaml` file with the repo's `Settings.XamlStyler` config. Passive mode reports files that need formatting and never rewrites them. `Directory.Build.props` sets `AnalysisLevel` to `latest-recommended`, `EnforceCodeStyleInBuild`, and `TreatWarningsAsErrors`, so analyzer findings fail the build. Vulnerability advisories (`NU1901` to `NU1904`) are reported but are not errors, so a new advisory cannot break a reproducible build.
 - **Deterministic builds.** `Deterministic` is on, `Directory.Packages.props` pins every package version, and `packages.lock.json` pins the resolved graph. With `-Ci` the script restores with `--locked-mode` and sets `ContinuousIntegrationBuild`.

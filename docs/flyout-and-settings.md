@@ -1,17 +1,17 @@
 # Settings
 
-You change configure Magnetic Borders in the flyout and in the settings window. Changes save as you make them and apply within a moment.
+You configure Magnetic Borders in the flyout and in the settings window. Changes save as you make them and apply within a moment.
 
 ## The flyout
 
-Magnetic Borders persists an icon in the notifications of your taskbar (the system tray) while it's running. Left-click that icon to open the flyout menu. It has switches to turn off Magnetic Borders entirely, or to disable the specific **Magnetic coupling** and **Magnetic attraction** features. A short line under each name says what it does. You can also open the settings window.
+Magnetic Borders keeps an icon in the notification area of your taskbar (the system tray) while it's running. Left-click that icon to open the flyout menu. It has switches to turn off Magnetic Borders entirely, or to disable the specific **Magnetic coupling** and **Magnetic attraction** features. A short line under each name says what it does. You can also open the settings window.
 
 !!! example "GIF: the flyout opening and closing from the tray icon"
     File: `assets/gifs/flyout-open.gif`
 
 ## The settings window
 
-Right-click the tray icon and choose **Settings...** or press **Open settings** in the flyout.
+Right-click the tray icon and choose **Settings…** or press **Open settings** in the flyout.
 
 | Setting name | Function |
 |---|---|

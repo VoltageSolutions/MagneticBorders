@@ -5,7 +5,8 @@ on:
     paths:
       - 'docs/**'
       - 'zensical.toml'
-      - 'tools/ci/**'
+      - 'eng/**'
+      - 'build.ps1'
       - '.github/workflows/docs-ci.yml'
 
 permissions:

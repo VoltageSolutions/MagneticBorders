@@ -23,6 +23,7 @@ nav = [
     "how-it-works/window-position.md",
     "how-it-works/seams.md",
     "how-it-works/moving-windows.md",
+    "how-it-works/attraction.md",
     "how-it-works/message-loop.md",
     "how-it-works/timers.md",
     "how-it-works/unmovable-windows.md",
@@ -31,7 +32,6 @@ nav = [
     { "Code tour" = [
       "how-it-works/code-tour/cpp.md",
       "how-it-works/code-tour/rust.md",
-      "how-it-works/code-tour/dotnet.md",
       "how-it-works/code-tour/settings.md",
     ] },
   ] },
