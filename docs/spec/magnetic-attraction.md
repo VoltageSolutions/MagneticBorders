@@ -78,6 +78,7 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-074 | While an axis is held, the cursor must not move on that axis. Sliding on the other axis follows the mouse. |
 | SNAP-075 | The hook must be removed at the end of the move, at the start of the next drag, and as soon as a mouse button is released, so the cursor is never held after a move. |
 | SNAP-076 | When the hook cannot be installed or the cursor cannot be read, Magnetic attraction must fall back to moving the window back to the held position after Windows moves it (SNAP-023 to SNAP-025, SNAP-050 to SNAP-052). |
+| SNAP-077 | While the hook runs, each location change must be paired with the cursor position returned by the last mouse movement. Windows puts the window at that cursor position minus the grip (the cursor's offset from the window's top-left corner), so the difference is the grip. When two location changes in a row give the same grip, each axis that is not held must take it for the cursor positions that follow. A held axis keeps its grip, so a held edge never shifts. Nothing is moved. |
 
 ## Logging
 

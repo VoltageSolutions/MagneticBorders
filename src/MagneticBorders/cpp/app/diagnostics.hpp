@@ -33,4 +33,10 @@ namespace mb::drag_diag {
            " expected=" + point_text(expected);
 }
 
+/// Line for a grip learned from where Windows put the window: the cursor's offset from the window's top-left corner
+/// before and after.
+[[nodiscard]] inline std::string pointer_grip_line(const Point& before, const Point& after) {
+    return "diag: pointer grip before=" + point_text(before) + " after=" + point_text(after);
+}
+
 }  // namespace mb::drag_diag

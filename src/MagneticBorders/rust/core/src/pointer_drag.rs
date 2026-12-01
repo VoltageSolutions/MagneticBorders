@@ -24,12 +24,43 @@ pub struct PointerDrag {
     cursor0: Point,
     cursor: Point,
     free: Rect,
+    seen: Option<Point>,
 }
 
 impl PointerDrag {
     /// Starts from the window's frame and the cursor position at the same moment.
     pub fn new(attraction: Attraction, frame: Rect, cursor: Point) -> Self {
-        Self { attraction, frame0: frame, cursor0: cursor, cursor, free: frame }
+        Self { attraction, frame0: frame, cursor0: cursor, cursor, free: frame, seen: None }
+    }
+
+    /// Learns the grip from where Windows put the window (SNAP-077). Windows puts the window at the cursor position it
+    /// was given minus the grip, so `frame` minus the cursor returned by the last move is the grip. When two reports in
+    /// a row give the same grip, the free axes take it. Returns the grip before and after, or `None` when it stayed
+    /// the same.
+    pub fn observe(&mut self, frame: Rect) -> Option<(Point, Point)> {
+        let seen = Point { x: self.cursor.x - frame.l, y: self.cursor.y - frame.t };
+        let repeated = self.seen == Some(seen);
+        self.seen = Some(seen);
+        if !repeated {
+            return None; // the cursor may have moved on before Windows reported this frame
+        }
+        let before = self.grip();
+        // A held axis keeps its grip, so a snap never shifts after it lands.
+        if !self.attraction.held_x() {
+            self.frame0 = at_x(&self.frame0, frame.l);
+            self.cursor0.x = self.cursor.x;
+        }
+        if !self.attraction.held_y() {
+            self.frame0 = at_y(&self.frame0, frame.t);
+            self.cursor0.y = self.cursor.y;
+        }
+        let after = self.grip();
+        (after != before).then_some((before, after))
+    }
+
+    /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner.
+    pub fn grip(&self) -> Point {
+        Point { x: self.cursor0.x - self.frame0.l, y: self.cursor0.y - self.frame0.t }
     }
 
     /// Takes the position Windows is about to give the cursor and returns where the cursor must go instead. The
@@ -201,5 +232,39 @@ mod tests {
                                         // 90 px in 10 ms is 9000 px/s: nothing is held.
         assert_eq!(d.move_cursor(pt(60, 410), 10), pt(60, 410));
         assert!(!d.attraction().held());
+    }
+
+    #[test]
+    fn two_matching_reports_teach_the_grip() {
+        // SNAP-077: the grip measured at the start is (50, 10), but Windows really keeps the window 45 px left of
+        // the cursor.
+        let mut r = Rig::new();
+        r.nudge(10, 0); // cursor 160: Windows puts the window at 115
+        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), None); // one report could be stale
+        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), Some((pt(50, 10), pt(45, 10))));
+        // Pulled in to the left screen edge, the cursor goes where Windows puts the window exactly on it.
+        assert_eq!(r.nudge(-105, 0), pt(45, 410));
+        assert!(r.d.attraction().held_x());
+    }
+
+    #[test]
+    fn different_reports_teach_nothing() {
+        // SNAP-077
+        let mut r = Rig::new();
+        r.nudge(10, 0);
+        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), None);
+        r.nudge(10, 0);
+        assert_eq!(r.d.observe(Rect::new(115, 400, 215, 500)), None); // the cursor moved on: 170 - 115 differs
+        assert_eq!(r.d.grip(), pt(50, 10));
+    }
+
+    #[test]
+    fn a_held_axis_keeps_its_grip() {
+        // SNAP-077
+        let mut r = Rig::new();
+        r.nudge(-90, 0); // held at x = 0, cursor x 50
+        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)), None);
+        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)), None); // x is held; y already matches
+        assert_eq!(r.d.grip(), pt(50, 10));
     }
 }

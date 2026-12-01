@@ -178,6 +178,13 @@ void DragController::on_location_change(WindowId id) {
     const auto frame = inventory_.frame_of(id);
     if (!frame) return;
     if (state_ == State::Moving) {
+        if (pointer_) {
+            // SNAP-077: learn the grip from where Windows put the window. Nothing is moved.
+            const auto change = pointer_->observe(*frame);
+            if (change && opts_.verbose)
+                log_.debug(drag_diag::pointer_grip_line(change->before, change->after));
+            return;
+        }
         on_move(*frame);
         return;
     }

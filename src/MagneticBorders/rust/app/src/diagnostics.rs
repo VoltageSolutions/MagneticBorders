@@ -34,6 +34,13 @@ pub fn pointer_release_line(cursor: Point, expected: Point) -> String {
     format!("diag: pointer release cursor={} expected={}", point_text(cursor), point_text(expected))
 }
 
+/// Line for a grip learned from where Windows put the window: the cursor's offset from the window's top-left corner
+/// before and after.
+#[must_use]
+pub fn pointer_grip_line(before: Point, after: Point) -> String {
+    format!("diag: pointer grip before={} after={}", point_text(before), point_text(after))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -53,6 +60,15 @@ mod tests {
         assert_eq!(
             pointer_release_line(Point { x: 398, y: -3 }, Point { x: 400, y: 260 }),
             "diag: pointer release cursor=398,-3 expected=400,260"
+        );
+    }
+
+    #[test]
+    fn pointer_grip_line_text() {
+        // ENG-090
+        assert_eq!(
+            pointer_grip_line(Point { x: 100, y: 10 }, Point { x: 105, y: 10 }),
+            "diag: pointer grip before=100,10 after=105,10"
         );
     }
 }

@@ -28,6 +28,27 @@ Rect PointerDrag::window() const noexcept {
                 frame0_.t + cursor_.y - cursor0_.y);
 }
 
+std::optional<GripChange> PointerDrag::observe(const Rect& frame) {
+    const Point seen{cursor_.x - frame.l, cursor_.y - frame.t};
+    const bool repeated = seen_ && *seen_ == seen;
+    seen_ = seen;
+    if (!repeated)
+        return std::nullopt;  // the cursor may have moved on before Windows reported this frame
+    const Point before = grip();
+    // A held axis keeps its grip, so a snap never shifts after it lands.
+    if (!attraction_.held_x()) {
+        frame0_ = at_x(frame0_, frame.l);
+        cursor0_.x = cursor_.x;
+    }
+    if (!attraction_.held_y()) {
+        frame0_ = at_y(frame0_, frame.t);
+        cursor0_.y = cursor_.y;
+    }
+    const Point after = grip();
+    if (after == before) return std::nullopt;
+    return GripChange{before, after};
+}
+
 Point PointerDrag::move(const Point& proposed, std::uint64_t now_ms) {
     const int dx = proposed.x - cursor_.x;
     const int dy = proposed.y - cursor_.y;

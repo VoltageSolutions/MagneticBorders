@@ -1,7 +1,7 @@
 //! `DragController`: the drag state machine (Idle, Classifying, Resizing, Moving, Ignoring) plus the post-drag
 //! verify step.
 
-use crate::diagnostics::{pointer_hold_line, pointer_release_line};
+use crate::diagnostics::{pointer_grip_line, pointer_hold_line, pointer_release_line};
 use crate::ports::*;
 use mb_core::{
     build_seam, make_target, propagate, screen_side_targets, Attraction, AttractionConfig, AttractionEvent, Config,
@@ -523,6 +523,12 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         }
         if matches!(&self.state, State::Moving(m) if m.id == id) {
             if let Some(mut m) = self.take_moving() {
+                if let Mode::Pointer(p) = &mut m.mode {
+                    // SNAP-077: learn the grip from where Windows put the window. Nothing is moved.
+                    if let Some((before, after)) = p.observe(frame) {
+                        self.log.debug(&pointer_grip_line(before, after));
+                    }
+                }
                 self.on_move(&mut m, frame);
                 self.state = State::Moving(Box::new(m));
             }
@@ -1462,6 +1468,22 @@ mod tests {
         assert!(r.logged("diag: pointer hold proposed=395,260 cursor=400,260 window=300,250,500,450"));
         r.c.on_pointer_release(Point { x: 398, y: 260 });
         assert!(r.logged("diag: pointer release cursor=398,260 expected=400,260"));
+    }
+
+    #[test]
+    fn location_changes_teach_the_grip_without_moving_anything() {
+        // SNAP-077: the grip measured at the hook start is (100, 10); Windows really keeps the window 105 px left of
+        // the cursor.
+        let mut r = move_rig(true);
+        begin(&mut r);
+        assert_eq!(r.pointer(310, 270), None);
+        r.move_to(Rect::new(205, 260, 405, 460));
+        r.move_to(Rect::new(205, 260, 405, 460));
+        assert!(r.batches.borrow().is_empty());
+        assert!(r.logged("diag: pointer grip before=100,10 after=105,10"));
+        // Window 1's right edge would be 5 px short of window 2 (at 500). With the learned grip the cursor goes to
+        // 405, where Windows puts the window's right edge on 500.
+        assert_eq!(r.pointer(400, 260), Some(Point { x: 405, y: 260 }));
     }
 
     #[test]

@@ -807,6 +807,18 @@ TEST_F(PointerFixture,
     EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
 }
 
+TEST_F(PointerFixture, LocationChangesTeachTheGripWithoutMovingAnything) {  // SNAP-077
+    begin();  // grip measured at the hook start: (100, 10)
+    EXPECT_EQ(pointer(310, 270), std::nullopt);
+    // Windows really keeps the window 105 px left of the cursor.
+    move_to({205, 260, 405, 460});
+    move_to({205, 260, 405, 460});
+    EXPECT_TRUE(mover.batches.empty());
+    // Window 1's right edge would be 5 px short of window 2 (at 500). With the learned grip the cursor goes to 405,
+    // where Windows puts the window's right edge on 500.
+    EXPECT_EQ(pointer(400, 260), (Point{405, 260}));
+}
+
 TEST_F(PointerFixture, AFreeMovementGoesThroughUnchanged) {  // SNAP-072
     begin();
     EXPECT_EQ(pointer(310, 270), std::nullopt);

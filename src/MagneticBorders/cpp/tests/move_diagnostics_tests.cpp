@@ -68,6 +68,11 @@ TEST(MoveDiagnostics, MoveResultLine) {
               "diag: move result id=12 frame=unavailable rect=unavailable held=none");
 }
 
+TEST(MoveDiagnostics, PointerGripLine) {  // ENG-090
+    EXPECT_EQ(mb::drag_diag::pointer_grip_line({100, 10}, {105, 10}),
+              "diag: pointer grip before=100,10 after=105,10");
+}
+
 TEST(MoveDiagnostics, PointerLines) {
     EXPECT_EQ(mb::drag_diag::pointer_hold_line({395, 260}, {400, 260}, {300, 250, 500, 450}),
               "diag: pointer hold proposed=395,260 cursor=400,260 window=300,250,500,450");

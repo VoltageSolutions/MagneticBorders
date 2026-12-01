@@ -43,6 +43,8 @@ Windows keeps a fixed offset between the cursor and the window during its move l
 
 While a move runs, MB installs a low-level mouse hook (`WH_MOUSE_LL`). For every mouse movement, it works out the held position and where the cursor must be for Windows to put the window there. When that differs from where Windows was about to put the cursor, the hook replaces the movement and sets the cursor itself. On a held axis the cursor stays still. On the free axis it follows the mouse.
 
+MB measures the grip, the cursor's offset from the window, when the hook starts, but that first reading can be a few pixels off: the cursor and the window are read a moment apart while both are moving. So MB keeps learning the grip from Windows itself. Every time Windows reports where it put the window, MB pairs that position with the cursor position it last passed on. Their difference is exactly the grip Windows is using. When two reports in a row agree, the axes that are not held take that grip. Nothing moves when it changes: the next snap simply lands in the right place. A held axis keeps its grip, so an edge that has snapped never shifts.
+
 The hook runs only during a move. MB removes it at the end of the move, at the start of the next drag, and as soon as a mouse button is released, so the cursor is never held afterward. The hook sees mouse movement and button releases only. It never reads the keyboard, so FancyZones and Grab And Move keep their modifier keys.
 
 When the hook cannot be installed, or the cursor position cannot be read, MB falls back: it lets Windows move the window and then moves it back to the held position. That can flicker, which is why the hook is the normal path.

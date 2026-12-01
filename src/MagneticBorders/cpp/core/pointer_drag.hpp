@@ -1,11 +1,18 @@
 // PointerDrag: Magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-076). No OS types.
 #pragma once
 #include <cstdint>
+#include <optional>
 
 #include "attraction.hpp"
 #include "geometry.hpp"
 
 namespace mb {
+
+/// A change of the grip, the cursor's offset from the window's top-left corner (SNAP-077).
+struct GripChange {
+    Point before;
+    Point after;
+};
 
 /// Runs an Attraction from mouse movement instead of from window positions. Windows keeps the window at a fixed
 /// offset from the cursor during a move, so holding the window means holding the cursor: on a held axis the cursor
@@ -21,6 +28,15 @@ public:
     /// result equals `proposed` when nothing is held.
     [[nodiscard]] Point move(const Point& proposed, std::uint64_t now_ms);
 
+    /// Learns the grip from where Windows put the window (SNAP-077). Windows puts the window at the cursor position it
+    /// was given minus the grip, so `frame` minus the cursor returned by the last move is the grip. When two reports in
+    /// a row give the same grip, the free axes take it. Returns the change, or nothing when the grip stayed the same.
+    std::optional<GripChange> observe(const Rect& frame);
+    /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner.
+    [[nodiscard]] Point grip() const noexcept {
+        return {cursor0_.x - frame0_.l, cursor0_.y - frame0_.t};
+    }
+
     /// The attraction, for its events and counters.
     [[nodiscard]] Attraction& attraction() noexcept { return attraction_; }
     /// The cursor position returned by the last move (the start position before the first).
@@ -34,6 +50,7 @@ private:
     Point cursor0_;
     Point cursor_;
     Rect free_;
+    std::optional<Point> seen_;
 };
 
 }  // namespace mb

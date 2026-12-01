@@ -96,3 +96,35 @@ TEST(PointerDrag, AFastMovePassesThroughTheLine) {  // SNAP-012
     EXPECT_EQ(d.move({60, 410}, 10), (Point{60, 410}));
     EXPECT_FALSE(d.attraction().held());
 }
+
+TEST(PointerDrag, TwoMatchingReportsTeachTheGrip) {  // SNAP-077
+    // The grip measured at the start is (50, 10), but Windows really keeps the window 45 px left of the cursor.
+    Rig r;
+    (void)r.nudge(10, 0);  // cursor 160: Windows puts the window at 115
+    EXPECT_EQ(r.d.observe({115, 400, 215, 500}), std::nullopt);  // one report could be stale
+    const auto change = r.d.observe({115, 400, 215, 500});
+    ASSERT_TRUE(change);
+    EXPECT_EQ(change->before, (Point{50, 10}));
+    EXPECT_EQ(change->after, (Point{45, 10}));
+    // Pulled in to the left screen edge, the cursor goes where Windows puts the window exactly on it.
+    EXPECT_EQ(r.nudge(-105, 0), (Point{45, 410}));
+    EXPECT_TRUE(r.d.attraction().held_x());
+}
+
+TEST(PointerDrag, DifferentReportsTeachNothing) {  // SNAP-077
+    Rig r;
+    (void)r.nudge(10, 0);
+    EXPECT_EQ(r.d.observe({115, 400, 215, 500}), std::nullopt);
+    (void)r.nudge(10, 0);
+    EXPECT_EQ(r.d.observe({115, 400, 215, 500}),
+              std::nullopt);  // the cursor moved on: 170 - 115 differs
+    EXPECT_EQ(r.d.grip(), (Point{50, 10}));
+}
+
+TEST(PointerDrag, AHeldAxisKeepsItsGrip) {  // SNAP-077
+    Rig r;
+    (void)r.nudge(-90, 0);  // held at x = 0, cursor x 50
+    EXPECT_EQ(r.d.observe({5, 400, 105, 500}), std::nullopt);
+    EXPECT_EQ(r.d.observe({5, 400, 105, 500}), std::nullopt);  // x is held; y already matches
+    EXPECT_EQ(r.d.grip(), (Point{50, 10}));
+}
