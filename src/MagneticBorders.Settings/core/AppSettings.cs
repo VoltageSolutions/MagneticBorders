@@ -51,6 +51,18 @@ public sealed class AppSettings
     public bool StartAtLogin { get; set; }
     /// <summary>Flyout background (JSON "ui.flyout_backdrop").</summary>
     public FlyoutBackdrop FlyoutBackdrop { get; set; } = FlyoutBackdrop.Translucent;
+    /// <summary>Detailed logging in Magnetic Borders (JSON "logging.verbose").</summary>
+    public bool LoggingVerbose { get; set; }
+
+    /// <summary>The schema version this build writes.</summary>
+    public const int Schema = 1;
+
+    /// <summary>The "schema" number of a settings object, or null when it is missing or not an integer.</summary>
+    public static int? SchemaOf(JsonObject root)
+    {
+        try { return root["schema"] is JsonValue v && v.TryGetValue<int>(out var n) ? n : null; }
+        catch (InvalidOperationException) { return null; }
+    }
 
     /// <summary>JSON value of "ui.flyout_backdrop" for a backdrop.</summary>
     public static string BackdropToJson(FlyoutBackdrop b) => b == FlyoutBackdrop.Solid ? "solid" : "translucent";
@@ -104,6 +116,7 @@ public sealed class AppSettings
             catch (InvalidOperationException) { b = null; }
             s.FlyoutBackdrop = BackdropFromJson(b);
         }
+        if (root["logging"] is JsonObject lg) s.LoggingVerbose = Bool(lg["verbose"], s.LoggingVerbose);
         if (root["excluded_apps"] is JsonArray arr)
         {
             s.ExcludedApps.Clear();
@@ -123,7 +136,8 @@ public sealed class AppSettings
     /// <summary>Writes known keys into <paramref name="root"/>, leaving every other key untouched.</summary>
     public void WriteTo(JsonObject root)
     {
-        root["schema"] = 1;
+        // A file from a newer version keeps its schema number (UI-064).
+        if (SchemaOf(root) is not > Schema) root["schema"] = Schema;
         root["enabled"] = Enabled;
         root["glue"] = Merge(root["glue"], ("enabled", GlueEnabled), ("tolerance_px", ClampZone(GlueTolerancePx)));
         root["snap"] = Merge(
@@ -139,6 +153,7 @@ public sealed class AppSettings
         root["excluded_apps"] = arr;
         root["start_at_login"] = StartAtLogin;
         root["ui"] = Merge(root["ui"], ("flyout_backdrop", BackdropToJson(FlyoutBackdrop)));
+        root["logging"] = Merge(root["logging"], ("verbose", LoggingVerbose));
     }
 
     /// <summary>Returns a copy of an existing JSON object (or a new one) with the given bool, int, and string keys set, so sibling unknown keys survive.</summary>
