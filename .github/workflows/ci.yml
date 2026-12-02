@@ -2,7 +2,7 @@ name: CI
 
 # Every lint, build, test, coverage, publish, and smoke step calls build.ps1, the same entry point as local builds.
 # Every app is built on every change. Lint, the x64 and ARM64 builds, parity, and vulnerabilities run in parallel; the
-# test report, coverage upload, ARM smoke test, and tester build follow the builds they need.
+# test report, coverage upload, ARM smoke test, installer build and test, and tester build follow the builds they need.
 # The docs build is docs-ci.yml. `CI result` is the one check to require.
 # CI runs on pull requests only: a merge to main was already tested on its pull request. The CodeQL and Coverage
 # workflow (codeql-and-coverage.yml) refreshes the CodeQL and Codecov baselines on main.
@@ -153,8 +153,10 @@ jobs:
       - name: Coverage
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps coverage -Arch x64 -Ci
 
+      # Only the smoke test uses this publish; the publish job below uploads every published build.
       - name: Publish
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps publish -Arch x64 -Ci
+        if: matrix.target == 'settings'
+        run: pwsh ./build.ps1 -Target settings -Steps publish -Arch x64 -Ci
 
       # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
       - name: Smoke test
@@ -179,24 +181,18 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-      - name: Upload published build
-        uses: actions/upload-artifact@v7
-        with:
-          name: publish-${{ matrix.target }}-x64
-          path: artifacts/${{ matrix.target }}/x64
-          retention-days: 14
-          if-no-files-found: error
-
-  # ARM64 is cross-compiled on the x64 runner (build.ps1 enters the MSVC arm64 environment). Tests, lint, and coverage
-  # run on x64 only; the ARM smoke test runs the published ARM64 settings app on an ARM64 runner.
-  arm64:
-    name: arm64 (${{ matrix.target }})
+  # The published builds for both architectures, without tests, so the installers do not wait for the x64 job's tests and
+  # coverage. ARM64 is cross-compiled on the x64 runner (build.ps1 enters the MSVC arm64 environment). Tests, lint, and
+  # coverage run in the x64 job only; the ARM smoke test runs the published ARM64 settings app on an ARM64 runner.
+  publish:
+    name: Publish ${{ matrix.target }} ${{ matrix.arch }}
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
         target: [cpp, rust, settings]
+        arch: [x64, arm64]
     steps:
       - uses: actions/checkout@v7
 
@@ -220,29 +216,29 @@ jobs:
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             src/MagneticBorders/rust/target
-          key: cargo-${{ runner.os }}-arm64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-arm64-
+          key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-${{ matrix.arch }}-
 
       - uses: actions/cache@v6
         if: matrix.target == 'cpp'
         with:
           path: src/MagneticBorders/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-arm64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
+          key: fetchcontent-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
 
       - name: Restore
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch arm64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch ${{ matrix.arch }} -Ci
 
       - name: Build
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch arm64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch ${{ matrix.arch }} -Ci
 
       - name: Publish
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps publish -Arch arm64 -Ci
+        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps publish -Arch ${{ matrix.arch }} -Ci
 
       - name: Upload published build
         uses: actions/upload-artifact@v7
         with:
-          name: publish-${{ matrix.target }}-arm64
-          path: artifacts/${{ matrix.target }}/arm64
+          name: publish-${{ matrix.target }}-${{ matrix.arch }}
+          path: artifacts/${{ matrix.target }}/${{ matrix.arch }}
           retention-days: 14
           if-no-files-found: error
 
@@ -286,7 +282,7 @@ jobs:
   # Runs the published ARM64 settings app on Windows 11 on ARM, the only place an ARM64 build can start.
   arm-smoke:
     name: ARM smoke test
-    needs: arm64
+    needs: publish
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
@@ -393,12 +389,78 @@ jobs:
         if: ${{ !cancelled() }}
         run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind rust
 
+  # The Inno Setup installers (x64 and ARM64) of the published C++ and settings builds, attached to the run like the
+  # tester build. They need only the publish jobs, so this runs while the x64 job tests. Not a release: unsigned, and
+  # the artifacts expire after 30 days. The installer test below installs, upgrades, and removes each one.
+  installer:
+    name: Installer
+    needs: publish
+    runs-on: windows-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: publish-*
+          path: artifacts
+
+      - name: Build installers
+        id: build
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: pwsh .github/scripts/installer.ps1 -Install -InputDir artifacts -OutDir artifacts/installer -PullRequest $env:PR -Sha $env:SHA
+
+      - name: Upload x64 installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.build.outputs.x64 }}
+          path: artifacts/installer/${{ steps.build.outputs.x64 }}.exe
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload ARM64 installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.build.outputs.arm64 }}
+          path: artifacts/installer/${{ steps.build.outputs.arm64 }}.exe
+          retention-days: 30
+          if-no-files-found: error
+
+  # Installs, upgrades over a running app, and uninstalls each installer in silent mode (tests/installer). The ARM64
+  # installer runs on an ARM64 runner, the only place it can install.
+  installer-test:
+    name: Installer test (${{ matrix.arch }})
+    needs: installer
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: windows-latest
+          - arch: arm64
+            os: windows-11-arm
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: MagneticBorders-*-${{ matrix.arch }}-setup
+          path: installer
+          merge-multiple: true
+
+      - name: Install, upgrade, and uninstall
+        run: pwsh tests/installer/installer-smoke.ps1 -InstallerPath (Get-ChildItem installer -Filter '*-setup.exe' | Select-Object -First 1).FullName
+
   # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, attached to the run.
   # Not a release: nothing is signed and it expires after 30 days. The step that links it from a comment on the pull
   # request is commented out below, together with the pull-requests: write permission it needs.
   tester-build:
     name: Tester build
-    needs: [x64, arm64]
+    needs: [x64, publish]
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -471,7 +533,7 @@ jobs:
 
   result:
     name: CI result
-    needs: [version, lint, x64, arm64, arm-smoke, test-results, parity, vulnerabilities]
+    needs: [version, lint, x64, publish, arm-smoke, installer, installer-test, test-results, parity, vulnerabilities]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

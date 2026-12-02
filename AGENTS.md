@@ -15,10 +15,11 @@ The same engine is built twice, in C++ and Rust, so the languages can be compare
 | Settings app | `src/MagneticBorders.Settings/` | WinUI 3 (Windows App SDK), MVVM. `MagneticBorders.Settings.exe` (`--flyout` or full window). |
 | Common | `src/common/` | `assets/`: icon sources (`icon.svg`, `icon-small.svg`), `icon.ico`, brand wordmarks. Shared contract files and engine strings also live here. |
 | Fixtures | `tests/fixtures/` | Shared `.layout` test cases. Every engine must pass all of them. |
-| Tests | `tests/` | `parity/parity.ps1` (the engines print identical fixture results), `smoke/smoke-settings.ps1` (the published settings app starts), `bench/` (engine benchmark, and `compare.ps1` for the watcher's `compare` target). |
+| Tests | `tests/` | `parity/parity.ps1` (the engines print identical fixture results), `smoke/smoke-settings.ps1` (the published settings app starts), `installer/installer-smoke.ps1` (an installer installs, upgrades, and uninstalls), `bench/` (engine benchmark, and `compare.ps1` for the watcher's `compare` target). |
+| Installer | `eng/installer/` | `MagneticBorders.iss` (Inno Setup, per user, x64 and ARM64) and `helper.ps1` (closes the running app, sets `start_at_login`). Built by `.github/scripts/installer.ps1`, tested by `tests/installer/installer-smoke.ps1`. Spec: `docs/spec/installer.md`. |
 | Docs | `docs/` | The specs in `docs/spec/` and the docs site. |
 | Build | `build.ps1`, `eng/` | `build.ps1` at the root is the one build entry point. `eng/` holds its targets (`targets/`), `build-watcher.ps1` (local build loop), `setup-dev.ps1` (behind `build.ps1 -Setup`), and `stage-local.ps1` (behind `build.ps1 -Stage`). |
-| Workflow scripts | `.github/scripts/` | Scripts that only the workflows run: version checks, packaging, the tester build, and the vulnerability check. |
+| Workflow scripts | `.github/scripts/` | Scripts that only the workflows run: version checks, packaging, the installers, the tester build, and the vulnerability check. |
 
 Every engine uses the same folders, so the languages can be read side by side: `core/` (pure geometry), `app/` (drag controller, ports, settings, pipe protocol), `win32/` (adapters), `host/` (composition root), `fixture-runner/`, and unit tests beside the code (`tests/` in C++, inside each crate in Rust). Dependencies point inward only: core <- app <- win32 <- host. Keep Win32 types out of core and app. The settings app uses `app/` (WinUI 3 exe), `core/` (view models, settings model, pipe client) and `tests/`.
 
@@ -59,8 +60,8 @@ The version lives in three files: `src/MagneticBorders/cpp/CMakeLists.txt`, `src
 
 In `.github/workflows/`, named after GameControllerForZwift's workflows without the platform prefix:
 
-- `ci.yml` (**CI**): every app on every pull request (into `main` or a `release/**` branch). Not on push to `main`: the pull request already ran it. Jobs: Version, Lint (per part), x64 (build, test, coverage, publish, and the settings smoke test), ARM64 (cross-built), ARM smoke test (on an ARM64 runner), Unit Test Results (one check with the totals), Coverage (Codecov, one flag per part), Vulnerabilities (NuGet and RustSec), Parity, and Tester build (a downloadable build attached to the run).
-- `cd.yml` (**CD**): when a new version lands on `main`, builds, packages, and publishes the GitHub release `vX.Y.Z`, then opens `release/vX.(Y+1).0` with its version set.
+- `ci.yml` (**CI**): every app on every pull request (into `main` or a `release/**` branch). Not on push to `main`: the pull request already ran it. Jobs: Version, Lint (per part), x64 (build, test, coverage, and the settings smoke test), Publish (every part, x64 and ARM64, without tests), ARM smoke test (on an ARM64 runner), Installer (builds the Inno Setup installers from the published builds, in parallel with the x64 tests) and Installer test (installs, upgrades, and uninstalls each one), Unit Test Results (one check with the totals), Coverage (Codecov, one flag per part), Vulnerabilities (NuGet and RustSec), Parity, and Tester build (a downloadable build attached to the run).
+- `cd.yml` (**CD**): when a new version lands on `main`, builds, packages, and publishes the GitHub release `vX.Y.Z`, then opens `release/vX.(Y+1).0` with its version set. A release carries the zips and the installers.
 - `bench.yml` (**Benchmark**): by hand. Builds the two engines and runs `tests/bench/bench.ps1` on x64 and ARM64 runners. Hosted runners are noisy, so read it for trends and leaks. It is not a required check.
 - `docs-ci.yml` (**Docs CI**): strict docs build on pull requests that touch the docs.
 - `docs-cd.yml` (**Docs CD**): builds the docs and deploys them to GitHub Pages from `main`.

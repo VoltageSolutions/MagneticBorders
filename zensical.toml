@@ -42,6 +42,7 @@ nav = [
     "spec/engine.md",
     "spec/contract.md",
     "spec/settings-app.md",
+    "spec/installer.md",
     "spec/icon.md",
     "spec/localization.md",
     "spec/parity.md",
