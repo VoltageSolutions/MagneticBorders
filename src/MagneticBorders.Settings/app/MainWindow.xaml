@@ -1,4 +1,4 @@
-﻿<!--  Full settings window (Mica backdrop, custom title bar, one scrolling page and a fixed Ko-fi footer). Groups: General (enabled, start at login, Magnetic Borders status expander with Refresh and Quit), Magnetic coupling (toggle, detection zone), Magnetic attraction (toggle, screen edges and other windows toggles, pull-in distance, breakaway distance, and snapping speed sliders), Flyout (background), Excluded apps (list with Remove, add box), and About (VOLTAGE wordmark, version, copyright, links). Everything except General's start at login, Flyout, and Excluded apps greys out when Enabled is off. Cards come from CommunityToolkit.WinUI.Controls.SettingsControls; everything is bound to the shared SettingsViewModel via x:Bind; strings come from Resources.resw through x:Uid.  -->
+﻿<!--  Full settings window (Mica backdrop, custom title bar, one scrolling page and a fixed Ko-fi footer). Banners at the top report a settings file that cannot be read (with Open file and Reset to defaults), a failed save, and a file from a newer version. Groups: General (enabled, start at login, Magnetic Borders status expander with Refresh and Quit), Magnetic coupling (toggle, detection zone), Magnetic attraction (toggle, screen edges and other windows toggles, pull-in distance, breakaway distance, and snapping speed sliders), Flyout (background), Excluded apps (list with Remove, add box), Troubleshooting (detailed logging, open log folder), and About (VOLTAGE wordmark, version, copyright, links). Everything except General's start at login, Flyout, Excluded apps, and Troubleshooting greys out when Enabled is off, and every setting greys out while the file cannot be read. Cards come from CommunityToolkit.WinUI.Controls.SettingsControls; everything is bound to the shared SettingsViewModel via x:Bind; strings come from Resources.resw through x:Uid.  -->
 <Window
     x:Class="MagneticBorders.Settings.MainWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -57,15 +57,42 @@
                     Margin="0,0,0,12"
                     Style="{StaticResource TitleTextBlockStyle}" />
 
+                <!--  Settings file banners (UI-061, UI-064, UI-065)  -->
+                <InfoBar
+                    x:Uid="FileUnreadableBar"
+                    IsClosable="False"
+                    IsOpen="{x:Bind ViewModel.FileUnreadable, Mode=OneWay}"
+                    Message="{x:Bind local:Fmt.FileUnreadable(ViewModel.FileError), Mode=OneWay}"
+                    Severity="Error">
+                    <StackPanel
+                        Margin="0,0,0,12"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Button x:Uid="OpenFileButton" Click="OnOpenSettingsFile" />
+                        <Button x:Uid="ResetSettingsButton" Command="{x:Bind ViewModel.ResetSettingsCommand}" />
+                    </StackPanel>
+                </InfoBar>
+                <InfoBar
+                    x:Uid="SaveFailedBar"
+                    IsClosable="False"
+                    IsOpen="{x:Bind ViewModel.SaveFailed, Mode=OneWay}"
+                    Message="{x:Bind local:Fmt.SaveFailed(ViewModel.SaveError), Mode=OneWay}"
+                    Severity="Warning" />
+                <InfoBar
+                    x:Uid="FileNewerBar"
+                    IsClosable="False"
+                    IsOpen="{x:Bind ViewModel.FileNewer, Mode=OneWay}"
+                    Severity="Informational" />
+
                 <!--  General  -->
                 <TextBlock
                     x:Uid="GeneralHeader"
                     Margin="1,16,0,4"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <controls:SettingsCard x:Uid="EnabledCard">
+                <controls:SettingsCard x:Uid="EnabledCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
                     <ToggleSwitch IsOn="{x:Bind ViewModel.Enabled, Mode=TwoWay}" />
                 </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="StartAtLoginCard">
+                <controls:SettingsCard x:Uid="StartAtLoginCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
                     <ToggleSwitch IsOn="{x:Bind ViewModel.StartAtLogin, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsExpander
@@ -190,7 +217,7 @@
                     x:Uid="FlyoutHeader"
                     Margin="1,16,0,4"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
-                <controls:SettingsCard x:Uid="FlyoutBackdropCard">
+                <controls:SettingsCard x:Uid="FlyoutBackdropCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
                     <ComboBox MinWidth="160" SelectedIndex="{x:Bind ViewModel.FlyoutBackdropIndex, Mode=TwoWay}">
                         <ComboBoxItem x:Uid="FlyoutBackdropTranslucent" />
                         <ComboBoxItem x:Uid="FlyoutBackdropSolid" />
@@ -204,6 +231,7 @@
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <controls:SettingsExpander
                     x:Uid="ExcludedExpander"
+                    IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}"
                     IsExpanded="True"
                     ItemsSource="{x:Bind ViewModel.ExcludedApps}">
                     <controls:SettingsExpander.HeaderIcon>
@@ -237,6 +265,18 @@
                         </Grid>
                     </controls:SettingsExpander.ItemsFooter>
                 </controls:SettingsExpander>
+
+                <!--  Troubleshooting (UI-031)  -->
+                <TextBlock
+                    x:Uid="TroubleshootingHeader"
+                    Margin="1,16,0,4"
+                    Style="{StaticResource BodyStrongTextBlockStyle}" />
+                <controls:SettingsCard x:Uid="LoggingCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.LoggingVerbose, Mode=TwoWay}" />
+                </controls:SettingsCard>
+                <controls:SettingsCard x:Uid="LogFolderCard">
+                    <Button x:Uid="OpenLogFolderButton" Click="OnOpenLogFolder" />
+                </controls:SettingsCard>
 
                 <!--  About  -->
                 <TextBlock

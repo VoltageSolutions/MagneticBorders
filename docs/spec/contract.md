@@ -36,7 +36,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 
 | ID | Rule |
 |---|---|
-| CFG-001 | The file must be a UTF-8 JSON object with `"schema": 1`. |
+| CFG-001 | The file must be a UTF-8 JSON object with `"schema": 1`. A file with a higher `schema` comes from a newer version: readers use the keys they know, and the settings app keeps the higher value when it saves (UI-064). |
 | CFG-002 | `enabled` must be a boolean, default `true`. It is the saved master switch. |
 | CFG-003 | `glue.enabled` must be a boolean, default `true`. |
 | CFG-004 | `glue.tolerance_px` must be an integer from 0 to 64, default 12. 0 means edges must touch exactly. |
@@ -54,7 +54,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-016 | `snap.max_speed` must be an integer from 100 to 5000, default 600, in effective pixels per second. |
 | CFG-017 | `snap.screen_edges` must be a boolean, default `true`. |
 | CFG-018 | `snap.windows` must be a boolean, default `true`. |
-| CFG-019 | `logging.verbose` must be a boolean, default `false`. It turns verbose logging on in the engine (see [engine](engine.md), ENG-008). The settings app must ignore it and preserve it. |
+| CFG-019 | `logging.verbose` must be a boolean, default `false`. It turns verbose logging on in the engine (see [engine](engine.md), ENG-008). The settings app's **Detailed logging** toggle writes it (UI-031). |
 
 ### Reading and writing
 
