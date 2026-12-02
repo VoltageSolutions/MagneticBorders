@@ -44,10 +44,10 @@ VersionInfoCompany={#Publisher}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
 
-; Per user: no administrator prompt. {autopf} is %LOCALAPPDATA%\Programs in this mode. The data folder
-; (%LOCALAPPDATA%\MagneticBorders) is a different folder, so removing the program never touches settings or logs.
+; Per user: no administrator prompt. The program shares %LOCALAPPDATA%\MagneticBorders with the settings and logs.
+; The uninstaller removes only the files it installed, so settings and logs stay.
 PrivilegesRequired=lowest
-DefaultDirName={autopf}\{#AppName}
+DefaultDirName={localappdata}\MagneticBorders
 DisableProgramGroupPage=yes
 DisableWelcomePage=yes
 DisableReadyPage=yes
@@ -64,9 +64,12 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
 
-LicenseFile={#StageDir}\LICENSE
+; The license shows on an information page: no accept buttons, only Next (see [Messages]).
+InfoBeforeFile={#StageDir}\LICENSE
 SetupIconFile=..\..\src\common\assets\icon.ico
 UninstallDisplayIcon={app}\{#AppExe}
+; Apps & features shows the version on its own line, so the name stays plain.
+UninstallDisplayName={#AppName}
 WizardStyle=modern
 ; The installer closes the apps itself (installer-helper.ps1), so Restart Manager has nothing left to do.
 CloseApplications=no
@@ -79,6 +82,11 @@ SolidCompression=yes
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
+
+[Messages]
+WizardInfoBefore=License
+InfoBeforeLabel=Please read the license agreement.
+InfoBeforeClickLabel=By installing {#AppName}, you accept the terms of this agreement. Click Next to continue.
 
 [CustomMessages]
 english.TaskStartup=Start {#AppName} when I sign in to Windows

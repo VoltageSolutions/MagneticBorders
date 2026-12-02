@@ -11,6 +11,8 @@
        start_at_login. The installed app is then started, and must write its Run key (ENG-060).
     3. An uninstall that keeps the settings folder and removes the Run value.
     4. An install and an uninstall with /PURGEDATA, which removes the settings folder.
+    5. An install into the default folder, which is the settings folder: the uninstall removes the program and keeps
+       settings and logs.
   It writes to the real %LOCALAPPDATA%\MagneticBorders and HKCU, so it runs on a CI runner (CI is set) or on a test
   machine with -Force, and only when that settings folder does not exist yet.
   If the engine does not start (a runner with no usable desktop), the app-running checks are skipped with a warning.
@@ -57,19 +59,20 @@ function Show-Log {
     if (Test-Path -LiteralPath $logFile) { Get-Content -LiteralPath $logFile | Select-Object -Last 60 | ForEach-Object { Write-Host "  setup.log: $_" } }
 }
 
-function Invoke-Setup([string[]]$Extra = @()) {
-    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/DIR=`"$installDir`"", "/LOG=`"$logFile`"") + $Extra
+function Invoke-Setup([string[]]$Extra = @(), [switch]$DefaultFolder) {
+    $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$logFile`"") + $Extra
+    if (-not $DefaultFolder) { $arguments += "/DIR=`"$installDir`"" }
     $p = Start-Process -FilePath $installer -ArgumentList $arguments -Wait -PassThru
     if ($p.ExitCode -ne 0) { Show-Log; throw "The installer exited with code $($p.ExitCode)." }
 }
 
-function Invoke-Uninstall([string[]]$Extra = @()) {
+function Invoke-Uninstall([string[]]$Extra = @(), [string]$Folder = $installDir) {
     $arguments = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=`"$logFile`"") + $Extra
-    $p = Start-Process -FilePath (Join-Path $installDir 'unins000.exe') -ArgumentList $arguments -Wait -PassThru
+    $p = Start-Process -FilePath (Join-Path $Folder 'unins000.exe') -ArgumentList $arguments -Wait -PassThru
     if ($p.ExitCode -ne 0) { Show-Log; throw "The uninstaller exited with code $($p.ExitCode)." }
     # The first uninstaller process hands over to a copy in the temporary folder; wait for the folder to go.
     $deadline = (Get-Date).AddSeconds(30)
-    while ((Test-Path -LiteralPath $appExe) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
+    while ((Test-Path -LiteralPath (Join-Path $Folder 'MagneticBorders.exe')) -and (Get-Date) -lt $deadline) { Start-Sleep -Milliseconds 300 }
 }
 
 function Test-EnginePipe {
@@ -104,6 +107,7 @@ try {
     Assert-That (Test-Path -LiteralPath (Join-Path $installDir 'LICENSE')) 'LICENSE is installed'
     Assert-That (Test-Path -LiteralPath (Join-Path $installDir 'unins000.exe')) 'the uninstaller is installed'
     $entry = Get-ItemProperty -LiteralPath $uninstallKey
+    Assert-That ($entry.DisplayName -eq 'Magnetic Borders') 'the uninstall entry is named Magnetic Borders, without the version'
     Assert-That ($entry.DisplayVersion -eq $version) "the uninstall entry shows version $version"
     Assert-That ($entry.Publisher -eq 'Voltage Solutions') 'the uninstall entry shows the publisher'
     Assert-That (-not (Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue)) 'no startup entry without the startup task'
@@ -146,6 +150,15 @@ try {
     Invoke-Uninstall @('/PURGEDATA')
     Assert-That (-not (Test-Path -LiteralPath $dataDir)) '/PURGEDATA removes the settings folder'
 
+    # 5. The default folder is the settings folder.
+    New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'logs') | Out-Null
+    [IO.File]::WriteAllText($settingsFile, '{"schema":1}', [Text.UTF8Encoding]::new($false))
+    Invoke-Setup -DefaultFolder
+    Assert-That (Test-Path -LiteralPath (Join-Path $dataDir 'MagneticBorders.exe')) 'the default folder is %LOCALAPPDATA%\MagneticBorders'
+    Invoke-Uninstall -Folder $dataDir
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $dataDir 'MagneticBorders.exe'))) 'the program is removed from the default folder'
+    Assert-That ((Test-Path -LiteralPath $settingsFile) -and (Test-Path -LiteralPath (Join-Path $dataDir 'logs'))) 'settings and logs stay in the default folder'
+
     Write-Host 'Installer test passed.' -ForegroundColor Green
 }
 catch {
@@ -157,9 +170,10 @@ finally {
         if ($p.Path -and $p.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $p.Kill() }
     }
     if (Test-Path -LiteralPath $uninstallKey) {
-        $unins = Join-Path $installDir 'unins000.exe'
+        $unins = Join-Path (Get-ItemProperty -LiteralPath $uninstallKey).InstallLocation 'unins000.exe'
         if (Test-Path -LiteralPath $unins) { Start-Process -FilePath $unins -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/PURGEDATA' -Wait }
     }
     Remove-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
