@@ -10,7 +10,7 @@ Three one-shot timers keep a drag correct. They are ordinary Win32 timers (`SetT
 
 ## Flush
 
-The controller applies at most one batch every 8 ms. If a location change arrives sooner, it keeps that frame as pending and arms Flush for the time that is left. When Flush fires, the pending frame goes out. Without it, a fast drag that ends in a pause would leave the neighbors a few pixels behind.
+The controller applies at most one batch every 8 ms, counted from the start of the previous batch. A slow app can take several milliseconds to accept a batch, and counting from the start keeps that time from delaying the next one. If a location change arrives sooner, it keeps that frame as pending and arms Flush for the time that is left. When Flush fires, the pending frame goes out. Without it, a fast drag that ends in a pause would leave the neighbors a few pixels behind.
 
 ## Settle
 

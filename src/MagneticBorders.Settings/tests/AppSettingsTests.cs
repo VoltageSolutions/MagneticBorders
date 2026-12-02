@@ -105,6 +105,8 @@ public class AppSettingsTests
 
     [Theory]
     [InlineData("{\"glue\":{\"tolerance_px\":12.6}}", 13)]
+    [InlineData("{\"glue\":{\"tolerance_px\":12.5}}", 13)]   // CFG-024: halves away from zero
+    [InlineData("{\"glue\":{\"tolerance_px\":10.5}}", 11)]
     [InlineData("{\"glue\":{\"tolerance_px\":-4}}", 0)]
     [InlineData("{\"glue\":{\"tolerance_px\":64}}", 64)]
     [InlineData("{\"glue\":{\"tolerance_px\":65}}", 64)]

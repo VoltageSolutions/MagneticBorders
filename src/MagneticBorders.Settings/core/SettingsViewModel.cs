@@ -223,11 +223,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             s.Enabled = Enabled;
             s.StartAtLogin = StartAtLogin;
             s.GlueEnabled = GlueEnabled;
-            s.GlueTolerancePx = AppSettings.ClampZone((int)Math.Round(GlueTolerance));
+            s.GlueTolerancePx = AppSettings.ClampZone((int)Math.Round(GlueTolerance, MidpointRounding.AwayFromZero));
             s.SnapEnabled = SnapEnabled;
-            s.SnapDistancePx = AppSettings.ClampZone((int)Math.Round(SnapDistance));
-            s.SnapBreakawayPx = AppSettings.ClampBreakaway((int)Math.Round(SnapBreakaway));
-            s.SnapMaxSpeed = AppSettings.ClampSpeed((int)Math.Round(SnapMaxSpeed));
+            s.SnapDistancePx = AppSettings.ClampZone((int)Math.Round(SnapDistance, MidpointRounding.AwayFromZero));
+            s.SnapBreakawayPx = AppSettings.ClampBreakaway((int)Math.Round(SnapBreakaway, MidpointRounding.AwayFromZero));
+            s.SnapMaxSpeed = AppSettings.ClampSpeed((int)Math.Round(SnapMaxSpeed, MidpointRounding.AwayFromZero));
             s.SnapScreenEdges = SnapScreenEdges;
             s.SnapWindows = SnapWindows;
             s.FlyoutBackdrop = FlyoutBackdrop;

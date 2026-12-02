@@ -393,7 +393,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind rust
 
-  # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, attached to the run.
+  # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, attached to the run, plus
+  # the Rust comparison build with the same settings app.
   # Not a release: nothing is signed and it expires after 30 days. The step that links it from a comment on the pull
   # request is commented out below, together with the pull-requests: write permission it needs.
   tester-build:
@@ -435,6 +436,22 @@ jobs:
         with:
           name: ${{ steps.assemble.outputs.arm64 }}
           path: tester/${{ steps.assemble.outputs.arm64 }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Rust x64
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.assemble.outputs.rust_x64 }}
+          path: tester/${{ steps.assemble.outputs.rust_x64 }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload Rust ARM64
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.assemble.outputs.rust_arm64 }}
+          path: tester/${{ steps.assemble.outputs.rust_arm64 }}
           retention-days: 30
           if-no-files-found: error
 

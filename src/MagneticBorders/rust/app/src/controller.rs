@@ -63,7 +63,6 @@ struct Resize {
 struct Verify {
     id: u64,
     seams: Vec<Seam>,
-    clamps: Vec<i32>,
     requested: HashMap<u64, Rect>,
     snapped: Rect,
     t0: u64,
@@ -145,12 +144,12 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
 
     fn info_at(&self, t0: u64, msg: &str) {
         let ms = self.clock.now_ms().saturating_sub(t0);
-        self.log.info(&format!("[{} +{}] {}", self.name, ms, msg));
+        self.log.info(&format!("[{} +{}ms] {}", self.name, ms, msg));
     }
 
     fn debug_at(&self, t0: u64, msg: &str) {
         let ms = self.clock.now_ms().saturating_sub(t0);
-        self.log.debug(&format!("[{} +{}] {}", self.name, ms, msg));
+        self.log.debug(&format!("[{} +{}ms] {}", self.name, ms, msg));
     }
 
     /// Plans for all seams at the dragged frame: merged moves + clamped positions.
@@ -172,27 +171,44 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         (moves, clamps)
     }
 
+    /// Learns a member's minimum when Windows made it wider or taller than requested (RESIZE-037). Both axes are
+    /// learned, and every seam the member belongs to uses the new minimum.
     fn learn(&mut self, seams: &mut [Seam], id: u64, want: Rect, got: Rect) {
-        for s in seams.iter_mut() {
-            let vertical = s.edge.is_vertical();
-            if let Some(m) = s.members.iter_mut().find(|m| m.id == id) {
-                let entry = self.learned.entry(id).or_insert((m.min_w, m.min_h));
-                if vertical && got.width() > want.width() {
-                    m.min_w = got.width();
-                    entry.0 = got.width();
-                } else if !vertical && got.height() > want.height() {
-                    m.min_h = got.height();
-                    entry.1 = got.height();
-                }
-            }
+        let wider = got.width() > want.width();
+        let taller = got.height() > want.height();
+        if !wider && !taller {
+            return;
+        }
+        let entry = self.learned.entry(id).or_insert((1, 1));
+        if wider {
+            entry.0 = entry.0.max(got.width());
+        }
+        if taller {
+            entry.1 = entry.1.max(got.height());
+        }
+        let (min_w, min_h) = *entry;
+        for m in seams.iter_mut().flat_map(|s| s.members.iter_mut()).filter(|m| m.id == id) {
+            m.min_w = m.min_w.max(min_w);
+            m.min_h = m.min_h.max(min_h);
         }
     }
 
-    /// Plan, record requests, apply in one batch, learn minimums. Returns clamps.
-    fn apply_plan(&mut self, seams: &mut [Seam], requested: &mut HashMap<u64, Rect>, frame: Rect) -> Vec<i32> {
-        let (moves, clamps) = Self::plan_all(seams, frame);
+    /// Plans for `frame`, records the requests, and applies the plan in one batch, with the dragged window's frame
+    /// added when `dragged` is set. Learns minimums from the result. Returns the clamps.
+    fn apply_plan(
+        &mut self,
+        seams: &mut [Seam],
+        requested: &mut HashMap<u64, Rect>,
+        frame: Rect,
+        dragged: Option<(u64, Rect)>,
+    ) -> Vec<i32> {
+        let (mut moves, clamps) = Self::plan_all(seams, frame);
         for (id, r) in &moves {
             requested.insert(*id, *r);
+        }
+        moves.extend(dragged);
+        if moves.is_empty() {
+            return clamps;
         }
         let applied = self.mover.apply(&moves);
         for (id, got) in applied {
@@ -203,27 +219,42 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         clamps
     }
 
-    /// Members whose current size differs from what was last requested.
-    fn mismatches(&mut self, seams: &[Seam], requested: &HashMap<u64, Rect>) -> Vec<(u64, Rect, Rect)> {
+    /// Members whose current size differs from what was last requested, sorted by id.
+    fn mismatches(&mut self, requested: &HashMap<u64, Rect>) -> Vec<(u64, Rect, Rect)> {
+        let mut ids: Vec<u64> = requested.keys().copied().collect();
+        ids.sort_unstable();
         let mut out: Vec<(u64, Rect, Rect)> = Vec::new();
-        for s in seams {
-            for m in &s.members {
-                if out.iter().any(|o| o.0 == m.id) {
-                    continue;
-                }
-                let (Some(&want), Some(got)) = (requested.get(&m.id), self.inventory.frame_of(m.id)) else { continue };
-                if got.width() != want.width() || got.height() != want.height() {
-                    out.push((m.id, want, got));
-                }
+        for id in ids {
+            let want = requested[&id];
+            let Some(got) = self.inventory.frame_of(id) else { continue };
+            if got.width() != want.width() || got.height() != want.height() {
+                out.push((id, want, got));
             }
         }
         out
     }
 
+    /// The ` id<id> req=WxH got=WxH` details of the mismatches (ENG-094, ENG-096).
+    fn mismatch_details(mm: &[(u64, Rect, Rect)]) -> String {
+        let mut out = String::new();
+        for (id, want, got) in mm {
+            let _ =
+                write!(out, " id{} req={}x{} got={}x{}", id, want.width(), want.height(), got.width(), got.height());
+        }
+        out
+    }
+
+    /// The frame with every seam's edge moved to its clamp.
+    fn clamped_frame(seams: &[Seam], clamps: &[i32], frame: Rect) -> Rect {
+        seams.iter().zip(clamps).fold(frame, |f, (s, &c)| f.with(s.edge, c))
+    }
+
+    /// Applies a throttled batch. `now` is read before the batch, so the throttle window starts when the batch starts
+    /// (RESIZE-040).
     fn do_apply(&mut self, r: &mut Resize, frame: Rect, now: u64) {
-        let clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame);
         r.last_apply = Some(now);
         r.pending = None;
+        let clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame, None);
         let msg = r
             .seams
             .iter()
@@ -261,18 +292,23 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
                 w.min_h = w.min_h.max(mh);
             }
         }
-        let seams: Vec<Seam> = Edge::ALL
-            .iter()
-            .filter(|&&e| frame.get(e) != d.start.get(e))
-            .filter_map(|&e| build_seam(&windows, d.id, e, d.snap.work_area, cfg))
+        // RESIZE-017: at most one grabbed edge per axis. RESIZE-027: an edge without a seam is left to Windows.
+        let changed = |pair: [Edge; 2]| pair.into_iter().find(|&e| frame.get(e) != d.start.get(e));
+        let seams: Vec<Seam> = [changed([Edge::Left, Edge::Right]), changed([Edge::Top, Edge::Bottom])]
+            .into_iter()
+            .flatten()
+            .filter_map(|e| build_seam(&windows, d.id, e, d.snap.work_area, cfg))
             .collect();
         if seams.is_empty() {
             return State::Ignoring;
         }
         self.live.glued_drags.set(self.live.glued_drags.get() + 1);
+        let mut line = format!("resize start id={}", d.id);
         for s in &seams {
-            self.info_at(d.t0, &format!("seam {} x={} members={:?}", ename(s.edge), s.x, s.ids()));
+            let ids: Vec<String> = s.ids().iter().map(u64::to_string).collect();
+            let _ = write!(line, " {}=[{}]", ename(s.edge), ids.join(","));
         }
+        self.info_at(d.t0, &line);
         State::Resizing(Resize {
             id: d.id,
             seams,
@@ -477,16 +513,16 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             return;
         }
         let Some(mut r) = self.take_resizing() else { return };
-        let mm = self.mismatches(&r.seams, &r.requested);
+        let mm = self.mismatches(&r.requested);
         for &(id, want, got) in &mm {
             self.learn(&mut r.seams, id, want, got);
         }
         let frame = self.inventory.frame_of(r.id).unwrap_or(r.latest);
-        let (_, clamps) = if mm.is_empty() {
-            Self::plan_all(&r.seams, frame)
+        r.latest = frame;
+        let clamps = if mm.is_empty() {
+            Self::plan_all(&r.seams, frame).1
         } else {
-            let c = self.apply_plan(&mut r.seams, &mut r.requested, frame);
-            (Vec::new(), c)
+            self.apply_plan(&mut r.seams, &mut r.requested, frame, None)
         };
         let ms = self.clock.now_ms().saturating_sub(r.t0);
         let mut msg = format!("settled +{ms}");
@@ -494,36 +530,36 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             let pos = frame.get(s.edge);
             let _ = write!(msg, " {}={} clamp={} gap={}", ename(s.edge), pos, c, pos - c);
         }
-        for (id, want, got) in &mm {
-            let _ =
-                write!(msg, " id{} req={}x{} got={}x{}", id, want.width(), want.height(), got.width(), got.height());
-        }
+        msg.push_str(&Self::mismatch_details(&mm));
         self.info_at(r.t0, &msg);
         self.state = State::Resizing(r);
     }
 
     fn on_verify(&mut self) {
         let Some(mut v) = self.verify.take() else { return };
-        let frame = self.inventory.frame_of(v.id);
-        let dragged_bad = frame.is_some_and(|f| v.seams.iter().zip(&v.clamps).any(|(s, &c)| f.get(s.edge) != c));
-        let mm = self.mismatches(&v.seams, &v.requested);
-        let ms = self.clock.now_ms().saturating_sub(v.t0);
-        if !dragged_bad && mm.is_empty() {
-            self.info_at(v.t0, &format!("end +{ms} ok"));
-            return;
-        }
+        let mm = self.mismatches(&v.requested);
         for &(id, want, got) in &mm {
             self.learn(&mut v.seams, id, want, got);
         }
-        let mut target = frame.unwrap_or(v.snapped);
-        let (_, clamps) = Self::plan_all(&v.seams, target);
-        for (s, &c) in v.seams.iter().zip(&clamps) {
-            target = target.with(s.edge, c);
+        let mut details = Self::mismatch_details(&mm);
+        if let Some(f) = self.inventory.frame_of(v.id) {
+            for s in &v.seams {
+                if f.get(s.edge) != v.snapped.get(s.edge) {
+                    let _ =
+                        write!(details, " dragged {}={} want={}", ename(s.edge), f.get(s.edge), v.snapped.get(s.edge));
+                }
+            }
         }
-        self.apply_plan(&mut v.seams, &mut v.requested, target);
-        self.mover.apply(&[(v.id, target)]);
-        let ids: Vec<u64> = mm.iter().map(|m| m.0).collect();
-        self.info_at(v.t0, &format!("end +{ms} fixed dragged_overwritten={dragged_bad} members={ids:?}"));
+        let ms = self.clock.now_ms().saturating_sub(v.t0);
+        if details.is_empty() {
+            self.info_at(v.t0, &format!("end +{ms} ok"));
+            return;
+        }
+        // RESIZE-047: one batch puts the members and the dragged edge back.
+        let clamps = Self::plan_all(&v.seams, v.snapped).1;
+        let target = Self::clamped_frame(&v.seams, &clamps, v.snapped);
+        self.apply_plan(&mut v.seams, &mut v.requested, target, Some((v.id, target)));
+        self.info_at(v.t0, &format!("end +{ms} fixed{details}"));
     }
 }
 
@@ -616,23 +652,22 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
             return;
         }
         let frame = self.inventory.frame_of(id).unwrap_or(r.latest);
-        let mut clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame);
-        // learned minimums may have tightened the clamp
-        let (_, c2) = Self::plan_all(&r.seams, frame);
-        if c2 != clamps {
-            clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame);
+        // RESIZE-045: one batch moves the members and puts the dragged edge on the clamp.
+        let mut clamps = Self::plan_all(&r.seams, frame).1;
+        let mut snapped = Self::clamped_frame(&r.seams, &clamps, frame);
+        let dragged = (snapped != frame).then_some((id, snapped));
+        self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged);
+        // Minimums learned from that batch may tighten the clamp (RESIZE-037).
+        let tightened = Self::plan_all(&r.seams, frame).1;
+        if tightened != clamps {
+            clamps = tightened;
+            snapped = Self::clamped_frame(&r.seams, &clamps, frame);
+            let dragged = (snapped != frame).then_some((id, snapped));
+            self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged);
         }
-        let mut snapped = frame;
-        for (s, &c) in r.seams.iter().zip(&clamps) {
-            if c != frame.get(s.edge) {
-                snapped = snapped.with(s.edge, c);
-            }
-        }
-        if snapped != frame {
-            self.mover.apply(&[(id, snapped)]);
-        }
-        self.info_at(r.t0, &format!("end id={} seams={} snap_back={}", id, r.seams.len(), snapped != frame));
-        self.verify = Some(Verify { id, seams: r.seams, clamps, requested: r.requested, snapped, t0: r.t0 });
+        let result = if snapped == frame { "ok" } else { "snapped-back" };
+        self.info_at(r.t0, &format!("resize end id={id} {result}"));
+        self.verify = Some(Verify { id, seams: r.seams, requested: r.requested, snapped, t0: r.t0 });
         self.timer.arm(TimerKind::Verify, VERIFY_MS);
     }
 }
@@ -710,10 +745,14 @@ mod tests {
         floor_w: Option<(u64, i32)>,
         /// Frames the system reports back instead of the requested one.
         force: Frames,
+        /// The test clock, advanced by `cost` milliseconds per batch.
+        clock: Rc<Cell<u64>>,
+        cost: Rc<Cell<u64>>,
     }
     impl WindowMover for Mov {
         fn apply(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
             self.batches.borrow_mut().push(moves.to_vec());
+            self.clock.set(self.clock.get() + self.cost.get());
             moves
                 .iter()
                 .map(|&(id, r)| match self.floor_w {
@@ -798,6 +837,7 @@ mod tests {
         lines: Lines,
         hook: Hook,
         results: Results,
+        cost: Rc<Cell<u64>>,
     }
 
     impl Rig {
@@ -832,9 +872,16 @@ mod tests {
         let hook: Hook =
             Rc::new(RefCell::new(HookState { at: Some(Point { x: 300, y: 260 }), ..HookState::default() }));
         let results: Results = Rc::default();
+        let cost: Rc<Cell<u64>> = Rc::default();
         let mut c = DragController::new(
             Inv { snap: snap.clone(), frames: frames.clone(), results: results.clone() },
-            Mov { batches: batches.clone(), floor_w: floor, force: force.clone() },
+            Mov {
+                batches: batches.clone(),
+                floor_w: floor,
+                force: force.clone(),
+                clock: time.clone(),
+                cost: cost.clone(),
+            },
             Clk(time.clone()),
             Tmr(armed.clone()),
             Rec(lines.clone()),
@@ -844,7 +891,7 @@ mod tests {
         if with_hook {
             c = c.with_pointer_hook(Box::new(Fake(hook.clone())));
         }
-        Rig { c, snap, frames, batches, time, armed, force, lines, hook, results }
+        Rig { c, snap, frames, batches, time, armed, force, lines, hook, results, cost }
     }
 
     fn win(id: u64, x: i32, w: i32, min_w: i32) -> WinInfo {
@@ -895,6 +942,89 @@ mod tests {
     }
 
     #[test]
+    fn the_throttle_window_starts_when_the_batch_starts() {
+        // RESIZE-040: a slow batch does not delay the next one
+        let mut r = rig(two(), None);
+        r.cost.set(6);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 1800, 1440));
+        r.c.on_location_change(1);
+        assert_eq!(r.time.get(), 1006);
+        r.time.set(1009);
+        r.set(1, Rect::from_xywh(0, 0, 1810, 1440));
+        r.c.on_location_change(1);
+        assert_eq!(r.batches.borrow().len(), 2, "9 ms after the first batch started");
+    }
+
+    #[test]
+    fn a_corner_drag_keeps_the_edge_that_has_a_seam() {
+        // RESIZE-027, RESIZE-028: the bottom edge has no neighbour, the right edge does
+        let mut r =
+            rig(vec![win(1, 0, 1720, 1), WinInfo { frame: Rect::new(1720, 0, 3440, 1000), ..win(2, 0, 0, 1) }], None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::new(0, 0, 1820, 1340));
+        r.c.on_location_change(1);
+        assert!(r.logged("resize start id=1 right=[2]"), "{:?}", r.lines.borrow());
+        assert_eq!(r.batches.borrow()[0], vec![(2, Rect::new(1820, 0, 3440, 1000))]);
+    }
+
+    #[test]
+    fn a_corner_drag_builds_one_seam_per_edge() {
+        // RESIZE-028: quadrants; dragging the top-left window's bottom-right corner
+        let q = |id, l, t| WinInfo { id, frame: Rect::from_xywh(l, t, 1720, 720), min_w: 1, min_h: 1 };
+        let mut r = rig(vec![q(1, 0, 0), q(2, 1720, 0), q(3, 0, 720), q(4, 1720, 720)], None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::new(0, 0, 1820, 770));
+        r.c.on_location_change(1);
+        assert!(r.logged("resize start id=1 right=[2,3,4] bottom=[2,3,4]"), "{:?}", r.lines.borrow());
+        let b = r.batches.borrow();
+        let got = |id| b[0].iter().find(|m| m.0 == id).map(|m| m.1);
+        assert_eq!(got(2), Some(Rect::new(1820, 0, 3440, 770)));
+        assert_eq!(got(3), Some(Rect::new(0, 770, 1820, 1440)));
+        assert_eq!(got(4), Some(Rect::new(1820, 770, 3440, 1440)));
+    }
+
+    #[test]
+    fn only_one_edge_per_axis_is_grabbed() {
+        // RESIZE-017: left wins over right; the left edge is on the screen border, so the drag is ignored
+        let mut r = rig(two(), None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::new(10, 0, 1800, 1440));
+        r.c.on_location_change(1);
+        assert!(r.batches.borrow().is_empty());
+        assert_eq!(r.c.live.glued_drags.get(), 0);
+    }
+
+    #[test]
+    fn a_member_learns_both_axes() {
+        // RESIZE-037
+        let mut r = rig(two(), None);
+        r.force.borrow_mut().insert(2, Rect::new(1820, 0, 3520, 1500));
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 1820, 1440));
+        r.c.on_location_change(1);
+        assert_eq!(r.c.learned.get(&2), Some(&(1700, 1500)));
+    }
+
+    #[test]
+    fn the_resize_lines_name_the_result() {
+        // ENG-092 to ENG-096
+        let mut wins = two();
+        wins[1].min_w = 1600;
+        let mut r = rig(wins, None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
+        r.c.on_location_change(1);
+        r.c.on_move_size_end(1);
+        assert!(r.logged("[test +0ms] resize start id=1 right=[2]"));
+        assert!(r.logged("resize end id=1 snapped-back"));
+        r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
+        r.set(2, Rect::from_xywh(1840, 0, 1600, 1440));
+        r.c.on_timer(TimerKind::Verify);
+        assert!(r.logged("end +0 fixed dragged right=2020 want=1840"), "{:?}", r.lines.borrow());
+    }
+
+    #[test]
     fn settle_learns_async_minimum() {
         let mut r = rig(two(), None);
         r.c.on_move_size_start(1);
@@ -920,7 +1050,7 @@ mod tests {
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
         let snap = Rect::from_xywh(0, 0, 1840, 1440);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, snap)]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, snap)));
         assert!(r.armed.borrow().contains(&(TimerKind::Verify, 60)));
         // the system's end-of-drag handling overwrote the snap-back
         r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
@@ -928,7 +1058,7 @@ mod tests {
         let n = r.batches.borrow().len();
         r.c.on_timer(TimerKind::Verify);
         assert!(r.batches.borrow().len() > n);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, snap)]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, snap)));
         // once only
         let n = r.batches.borrow().len();
         r.c.on_timer(TimerKind::Verify);
@@ -944,7 +1074,7 @@ mod tests {
         r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, Rect::from_xywh(0, 0, 1840, 1440))]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, Rect::from_xywh(0, 0, 1840, 1440))));
     }
 
     #[test]
@@ -954,7 +1084,7 @@ mod tests {
         r.set(1, Rect::from_xywh(0, 0, 2000, 1440));
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, Rect::from_xywh(0, 0, 1940, 1440))]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, Rect::from_xywh(0, 0, 1940, 1440))));
     }
 
     #[test]
@@ -1078,7 +1208,7 @@ mod tests {
         r.set(1, Rect::from_xywh(0, 0, 2100, 1440));
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, Rect::from_xywh(0, 0, 1940, 1440))]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, Rect::from_xywh(0, 0, 1940, 1440))));
     }
 
     // ---- magnetic attraction (moves) ----
