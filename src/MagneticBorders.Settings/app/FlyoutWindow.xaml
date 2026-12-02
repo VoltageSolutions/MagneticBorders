@@ -1,4 +1,4 @@
-﻿<!--  Tray flyout (about 360 x 340 epx). The system draws the border, rounded corners, and shadow, like the Windows 11 quick settings flyouts; there is no XAML border. The background (acrylic or a solid theme fill) is chosen in code each time the flyout opens. Top to bottom: header with icon and status line, Enabled toggle, Magnetic coupling toggle and Magnetic attraction toggle (each with a one-line description), and an Open settings button. Everything but Enabled greys out when Enabled is off. Bound to the shared SettingsViewModel via x:Bind; strings come from Resources.resw through x:Uid.  -->
+﻿<!--  Tray flyout (about 360 x 340 epx). The system draws the border, rounded corners, and shadow, like the Windows 11 quick settings flyouts; there is no XAML border. The background (acrylic or a solid theme fill) is chosen in code each time the flyout opens. Top to bottom: header with icon and status line, Enabled toggle, Magnetic coupling toggle and Magnetic attraction toggle (each with a one-line description), a warning line while settings cannot be saved, and an Open settings button. Everything but Enabled greys out when Enabled is off, and every toggle greys out while the settings file cannot be read. Bound to the shared SettingsViewModel via x:Bind; strings come from Resources.resw through x:Uid.  -->
 <Window
     x:Class="MagneticBorders.Settings.FlyoutWindow"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
@@ -47,6 +47,7 @@
                 <ToggleSwitch
                     MinWidth="0"
                     HorizontalAlignment="Right"
+                    IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}"
                     IsOn="{x:Bind ViewModel.Enabled, Mode=TwoWay}"
                     OffContent=""
                     OnContent="" />
@@ -87,6 +88,17 @@
                     OffContent=""
                     OnContent="" />
             </Grid>
+
+            <!--  Shown while settings cannot be saved (UI-066)  -->
+            <TextBlock
+                x:Uid="FlyoutSaveProblem"
+                Grid.Row="4"
+                Margin="0,8,0,8"
+                VerticalAlignment="Bottom"
+                Foreground="{ThemeResource SystemFillColorCautionBrush}"
+                Style="{StaticResource CaptionTextBlockStyle}"
+                TextWrapping="Wrap"
+                Visibility="{x:Bind local:Fmt.Show(ViewModel.SaveProblem), Mode=OneWay}" />
 
             <!--  Footer  -->
             <Button

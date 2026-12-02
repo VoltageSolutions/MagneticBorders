@@ -16,20 +16,20 @@ To watch the log live, start the engine from a terminal with `--console`.
 
 Detailed (verbose) logging records every window Magnetic Borders considers, every move it makes, and every snap. Turn it on while you reproduce a problem, then turn it off again.
 
-1. Open `%LOCALAPPDATA%\MagneticBorders\settings.json` in a text editor such as Notepad.
-1. Add `"logging": { "verbose": true }` inside the outer braces, with a comma after the line before it. For example:
-
-    ```json
-    {
-      "schema": 1,
-      "enabled": true,
-      "logging": { "verbose": true }
-    }
-    ```
-
-1. Save the file. Magnetic Borders picks up the change within a moment, with no restart, and writes `verbose logging on` to its log.
+1. Open the settings window from the notification area icon.
+1. Under **Troubleshooting**, turn on **Detailed logging**. Magnetic Borders picks up the change within a moment, with no restart, and writes `verbose logging on` to its log.
 1. Reproduce the problem.
-1. Set `"verbose"` back to `false` and save.
+1. Turn **Detailed logging** off again.
+1. Select **Open folder** on the **Log files** card and attach the log files to your report.
+
+The toggle saves `"logging": { "verbose": true }` in `%LOCALAPPDATA%\MagneticBorders\settings.json`, so editing that file by hand works too.
+
+## The settings window says settings can't be read
+
+The settings window shows this banner when `settings.json` is not valid JSON, for example after a hand edit with a missing comma. Until the file is fixed, the settings window does not save anything, so it never overwrites the file.
+
+- Select **Open file**, fix the mistake that the banner names, and save. The banner goes away within a few seconds.
+- Or select **Reset to defaults**. The settings window keeps the broken file as `settings.json.bak` in the same folder and starts over with the default settings.
 
 You can also start the engine from a terminal with `--verbose`, for example `MagneticBorders.Cpp.exe --verbose`. That turns detailed logging on for that run only and leaves `settings.json` alone.
 

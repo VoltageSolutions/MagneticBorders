@@ -29,6 +29,8 @@ public static class Program
         {
             SmokeDir = smoke + 1 < args.Length ? args[smoke + 1] : Path.Join(Path.GetTempPath(), "MagneticBorders-smoke");
             Directory.CreateDirectory(SmokeDir);
+            // Start from one excluded app, so the settings window draws the list with an item (UI-043).
+            File.WriteAllText(Path.Join(SmokeDir, "settings.json"), "{\"schema\":1,\"excluded_apps\":[\"smoke-seeded.exe\"]}");
             StartApp();
             return ExitCode;
         }

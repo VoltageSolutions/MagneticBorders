@@ -9,7 +9,9 @@ namespace MagneticBorders.Settings.Core;
 /// produce the properties and commands). Changing a setting marks it dirty and schedules a save after the
 /// debounce delay on a System.Threading.Timer thread; FlushSave writes under a lock. Status polling and
 /// engine commands are awaited with ConfigureAwait(true), so their continuations (and the property changes
-/// that follow) run back on the UI thread. No WinUI types, so it is unit-testable.
+/// that follow) run back on the UI thread. FlushSave posts the properties it changes to the synchronization
+/// context the view model was created on. It never writes over a settings file it cannot read, and a failed
+/// save stays pending and is tried again on each poll. No WinUI types, so it is unit-testable.
 /// </summary>
 public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 {
@@ -31,6 +33,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private bool _loading;
     /// <summary>True when there are unsaved changes.</summary>
     private bool _dirty;
+    /// <summary>The UI thread's context, captured at construction; null in tests, where changes are raised directly.</summary>
+    private readonly SynchronizationContext? _ui;
 
     /// <summary>Creates the view model and loads settings.json. appVersion defaults to the entry assembly version.</summary>
     public SettingsViewModel(ISettingsStore store, IEngineClient engine, int debounceMs = 300, string? appVersion = null)
@@ -39,12 +43,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         _store = store;
         _engine = engine;
         _debounceMs = debounceMs;
+        _ui = SynchronizationContext.Current;
         _saveTimer = new Timer(_ => FlushSave(), null, Timeout.Infinite, Timeout.Infinite);
         ReloadFromDisk();
     }
 
     /// <summary>Application version without build metadata.</summary>
     public string AppVersion { get; }
+
+    /// <summary>Full path of settings.json, for the Open file button (UI-061).</summary>
+    public string SettingsPath => _store.Path;
 
     /// <summary>Excluded executable names, bound to the list in the main window; changes made through AddApp and RemoveApp schedule a save.</summary>
     public ObservableCollection<string> ExcludedApps { get; } = new();
@@ -69,6 +77,17 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _snapScreenEdges;
     /// <summary>Snap to other windows. Generates SnapWindows.</summary>
     [ObservableProperty] private bool _snapWindows;
+    /// <summary>Detailed logging in Magnetic Borders (logging.verbose). Generates LoggingVerbose.</summary>
+    [ObservableProperty] private bool _loggingVerbose;
+    /// <summary>What the last read of settings.json found. Generates FileState.</summary>
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(Editable), nameof(FileUnreadable), nameof(FileNewer), nameof(SaveProblem),
+        nameof(FeaturesEnabled), nameof(CouplingZoneEnabled), nameof(AttractionZoneEnabled))]
+    private SettingsFileState _fileState;
+    /// <summary>Why settings.json cannot be read, or null. Generates FileError.</summary>
+    [ObservableProperty] private string? _fileError;
+    /// <summary>Why the last save failed, or null when it succeeded. Generates SaveError.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(SaveFailed), nameof(SaveProblem))] private string? _saveError;
     /// <summary>Text in the "add excluded app" box. Generates NewApp; not persisted.</summary>
     [ObservableProperty] private string _newApp = "";
 
@@ -79,15 +98,26 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>True when the last poll got an answer from an engine.</summary>
     public bool EngineRunning => Status is not null;
+    /// <summary>True when settings can be changed: the file is not unreadable (UI-060). Every setting control binds IsEnabled to this or to a property that includes it.</summary>
+    public bool Editable => FileState != SettingsFileState.Unreadable;
+    /// <summary>True while settings.json cannot be read; opens the error banner (UI-061).</summary>
+    public bool FileUnreadable => FileState == SettingsFileState.Unreadable;
+    /// <summary>True when settings.json comes from a newer version; opens the informational banner (UI-064).</summary>
+    public bool FileNewer => FileState == SettingsFileState.Newer;
+    /// <summary>True when the last save failed; opens the warning banner (UI-065).</summary>
+    public bool SaveFailed => SaveError is not null;
+    /// <summary>True when settings cannot be saved for either reason; shows the flyout's warning line (UI-066).</summary>
+    public bool SaveProblem => FileUnreadable || SaveFailed;
     /// <summary>
-    /// True when the master switch is on. The coupling and attraction controls bind their IsEnabled to this, so
-    /// everything but start at login, excluded apps, and the flyout background greys out when Enabled is off.
+    /// True when the master switch is on and settings can be changed. The coupling and attraction controls bind their
+    /// IsEnabled to this, so everything but start at login, excluded apps, the flyout background, and
+    /// troubleshooting greys out when Enabled is off.
     /// </summary>
-    public bool FeaturesEnabled => Enabled;
-    /// <summary>True when the coupling detection zone slider is usable: Enabled and GlueEnabled.</summary>
-    public bool CouplingZoneEnabled => Enabled && GlueEnabled;
-    /// <summary>True when the attraction sub-controls (edge and window toggles, distance and speed sliders) are usable: Enabled and SnapEnabled.</summary>
-    public bool AttractionZoneEnabled => Enabled && SnapEnabled;
+    public bool FeaturesEnabled => Editable && Enabled;
+    /// <summary>True when the coupling detection zone slider is usable: FeaturesEnabled and GlueEnabled.</summary>
+    public bool CouplingZoneEnabled => FeaturesEnabled && GlueEnabled;
+    /// <summary>True when the attraction sub-controls (edge and window toggles, distance and speed sliders) are usable: FeaturesEnabled and SnapEnabled.</summary>
+    public bool AttractionZoneEnabled => FeaturesEnabled && SnapEnabled;
 
     /// <summary>ComboBox selection of FlyoutBackdrop: 0 translucent, 1 solid. Out-of-range values are ignored.</summary>
     public int FlyoutBackdropIndex
@@ -125,6 +155,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnSnapMaxSpeedChanged(double value) => Touch();
     partial void OnSnapScreenEdgesChanged(bool value) => Touch();
     partial void OnSnapWindowsChanged(bool value) => Touch();
+    partial void OnLoggingVerboseChanged(bool value) => Touch();
 
     /// <summary>Re-reads settings.json into the view model without scheduling a save.</summary>
     public void ReloadFromDisk()
@@ -134,8 +165,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             _loading = true;
             try
             {
-                _current = _store.Load();
+                var read = _store.Read();
+                _current = read.Settings;
                 _loadedWriteUtc = _store.LastWriteUtc;
+                FileState = read.State;
+                FileError = read.Error;
                 Enabled = _current.Enabled;
                 StartAtLogin = _current.StartAtLogin;
                 GlueEnabled = _current.GlueEnabled;
@@ -147,6 +181,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 SnapScreenEdges = _current.SnapScreenEdges;
                 SnapWindows = _current.SnapWindows;
                 FlyoutBackdrop = _current.FlyoutBackdrop;
+                LoggingVerbose = _current.LoggingVerbose;
                 ExcludedApps.Clear();
                 foreach (var a in _current.ExcludedApps) ExcludedApps.Add(a);
             }
@@ -154,22 +189,37 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
-    /// <summary>Marks settings dirty and restarts the debounce timer; ignored while loading.</summary>
+    /// <summary>Marks settings dirty and restarts the debounce timer; ignored while loading and while the file is unreadable (UI-060).</summary>
     private void Touch()
     {
-        if (_loading) return;
+        if (_loading || !Editable) return;
         _dirty = true;
         _saveTimer.Change(_debounceMs, Timeout.Infinite);
     }
 
-    /// <summary>Writes pending changes now (also used by tests and on shutdown).</summary>
+    /// <summary>
+    /// Writes pending changes now (also used by tests, by each poll after a failure, and on shutdown). A file that has
+    /// become unreadable drops the change (UI-060); any other failure keeps it pending and sets SaveError (UI-065).
+    /// Never throws.
+    /// </summary>
     public void FlushSave()
     {
         lock (_saveGate)
         {
             if (!_dirty) return;
-            _dirty = false;
-            var s = _store.Load();
+            var read = _store.Read();
+            if (read.State == SettingsFileState.Unreadable)
+            {
+                _dirty = false;
+                OnUi(() =>
+                {
+                    FileState = read.State;
+                    FileError = read.Error;
+                    SaveError = null;
+                });
+                return;
+            }
+            var s = read.Settings;
             s.Enabled = Enabled;
             s.StartAtLogin = StartAtLogin;
             s.GlueEnabled = GlueEnabled;
@@ -181,22 +231,72 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             s.SnapScreenEdges = SnapScreenEdges;
             s.SnapWindows = SnapWindows;
             s.FlyoutBackdrop = FlyoutBackdrop;
+            s.LoggingVerbose = LoggingVerbose;
             s.ExcludedApps = ExcludedApps.ToList();
-            _store.Save(s);
+            try
+            {
+                _store.Save(s);
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                // The change stays pending; RefreshAsync tries again on the next poll.
+                OnUi(() => SaveError = e.Message);
+                return;
+            }
+            _dirty = false;
             _current = s;
             _loadedWriteUtc = _store.LastWriteUtc;
+            OnUi(() =>
+            {
+                SaveError = null;
+                FileState = read.State;
+                FileError = null;
+            });
         }
     }
 
+    /// <summary>Runs an action on the UI thread: directly when already there or when there is no UI context, otherwise posted.</summary>
+    private void OnUi(Action action)
+    {
+        if (_ui is null || SynchronizationContext.Current == _ui) action();
+        else _ui.Post(_ => action(), null);
+    }
+
     /// <summary>
-    /// Polls the engine with "status" and stores the result in Status (null on failure); also reloads
-    /// settings.json when someone else changed it and nothing is pending. Generates RefreshCommand. Called by
-    /// the 2 second poll in App and by the Refresh button.
+    /// Keeps a copy of the unreadable file as settings.json.bak and starts over with the defaults (UI-062). A failure
+    /// sets SaveError. Generates ResetSettingsCommand.
+    /// </summary>
+    [RelayCommand]
+    public void ResetSettings()
+    {
+        lock (_saveGate)
+        {
+            try
+            {
+                _store.ResetToDefaults();
+            }
+            catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+            {
+                SaveError = e.Message;
+                return;
+            }
+            _dirty = false;
+            SaveError = null;
+        }
+        ReloadFromDisk();
+    }
+
+    /// <summary>
+    /// Polls the engine with "status" and stores the result in Status (null on failure). Before that it tries a
+    /// failed save again (UI-065), or reloads settings.json when nothing is pending and the file is unreadable
+    /// (UI-063) or someone else changed it. Generates RefreshCommand. Called by the 2 second poll in App and by
+    /// the Refresh button.
     /// </summary>
     [RelayCommand]
     public async Task RefreshAsync()
     {
-        if (!_dirty && _store.LastWriteUtc != _loadedWriteUtc) ReloadFromDisk();
+        if (SaveFailed) FlushSave();
+        if (!_dirty && (FileUnreadable || _store.LastWriteUtc != _loadedWriteUtc)) ReloadFromDisk();
         var r = await _engine.SendAsync("status").ConfigureAwait(true);
         Status = r.Ok ? r.Status : null;
     }
@@ -215,7 +315,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public void AddApp()
     {
         var name = NewApp.Trim();
-        if (name.Length == 0) return;
+        if (name.Length == 0 || !Editable) return;
         if (!name.Contains('.')) name += ".exe";
         if (!ExcludedApps.Any(a => string.Equals(a, name, StringComparison.OrdinalIgnoreCase)))
         {
@@ -229,7 +329,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [RelayCommand]
     public void RemoveApp(string? name)
     {
-        if (name is not null && ExcludedApps.Remove(name)) Touch();
+        if (name is not null && Editable && ExcludedApps.Remove(name)) Touch();
     }
 
     /// <summary>Stops the timer and writes any pending change.</summary>

@@ -316,4 +316,76 @@
     <value>Version {0}</value>
     <comment>App version line. {0} is a version number such as 0.2.0.</comment>
   </data>
+  <data name="TroubleshootingHeader.Text" xml:space="preserve">
+    <value>Troubleshooting</value>
+    <comment>Group heading in the settings window.</comment>
+  </data>
+  <data name="LoggingCard.Header" xml:space="preserve">
+    <value>Detailed logging</value>
+    <comment>Settings card title. Turns on extra detail in the log file of Magnetic Borders.</comment>
+  </data>
+  <data name="LoggingCard.Description" xml:space="preserve">
+    <value>Writes extra detail to the log to help diagnose a problem. Turn it off when you're done.</value>
+    <comment>Settings card description.</comment>
+  </data>
+  <data name="LogFolderCard.Header" xml:space="preserve">
+    <value>Log files</value>
+    <comment>Settings card title.</comment>
+  </data>
+  <data name="LogFolderCard.Description" xml:space="preserve">
+    <value>Attach these files when you report a problem.</value>
+    <comment>Settings card description.</comment>
+  </data>
+  <data name="OpenLogFolderButton.Content" xml:space="preserve">
+    <value>Open folder</value>
+    <comment>Button that opens the log folder in File Explorer.</comment>
+  </data>
+  <data name="OpenLogFolderButton.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Open the log folder in File Explorer</value>
+    <comment>Tooltip of the Open folder button.</comment>
+  </data>
+  <data name="FileUnreadableBar.Title" xml:space="preserve">
+    <value>Settings can't be read</value>
+    <comment>Title of the error banner shown when settings.json is not valid.</comment>
+  </data>
+  <data name="FileUnreadableFormat" xml:space="preserve">
+    <value>settings.json isn't valid, so changes aren't saved until you fix it or reset to defaults. {0}</value>
+    <comment>Message of the error banner. {0} is the reason the file can't be read, in English, for example a JSON parser message.</comment>
+  </data>
+  <data name="OpenFileButton.Content" xml:space="preserve">
+    <value>Open file</value>
+    <comment>Button in the error banner that opens settings.json in a text editor.</comment>
+  </data>
+  <data name="OpenFileButton.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Open settings.json to fix it</value>
+    <comment>Tooltip of the Open file button.</comment>
+  </data>
+  <data name="ResetSettingsButton.Content" xml:space="preserve">
+    <value>Reset to defaults</value>
+    <comment>Button in the error banner that replaces settings.json with the default settings.</comment>
+  </data>
+  <data name="ResetSettingsButton.ToolTipService.ToolTip" xml:space="preserve">
+    <value>Keeps a copy of the current file as settings.json.bak</value>
+    <comment>Tooltip of the Reset to defaults button. Keep settings.json.bak as is.</comment>
+  </data>
+  <data name="FileNewerBar.Title" xml:space="preserve">
+    <value>Saved by a newer version</value>
+    <comment>Title of the informational banner shown when settings.json comes from a newer version of the app.</comment>
+  </data>
+  <data name="FileNewerBar.Message" xml:space="preserve">
+    <value>This settings file comes from a newer version of Magnetic Borders. Settings this version doesn't know about are kept.</value>
+    <comment>Message of the informational banner.</comment>
+  </data>
+  <data name="SaveFailedBar.Title" xml:space="preserve">
+    <value>Settings couldn't be saved</value>
+    <comment>Title of the warning banner shown when saving settings.json fails.</comment>
+  </data>
+  <data name="SaveFailedFormat" xml:space="preserve">
+    <value>{0} Magnetic Borders tries again every few seconds.</value>
+    <comment>Message of the warning banner. {0} is the reason the save failed, in English, for example a file system message.</comment>
+  </data>
+  <data name="FlyoutSaveProblem.Text" xml:space="preserve">
+    <value>Settings can't be saved. Open settings for details.</value>
+    <comment>Warning line in the tray flyout when settings.json can't be read or saved.</comment>
+  </data>
 </root>
