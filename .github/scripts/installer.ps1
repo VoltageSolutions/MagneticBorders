@@ -36,6 +36,9 @@ $ErrorActionPreference = 'Stop'
 
 if (-not $InputDir) { $InputDir = Join-Path $RepoRoot 'artifacts' }
 if (-not $OutDir) { $OutDir = Join-Path $RepoRoot 'artifacts' 'release' }
+# ISCC resolves a relative path from the script's folder, not from here, so every path it gets must be absolute.
+$InputDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($InputDir)
+$OutDir = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutDir)
 if (-not $Version) {
     $global:LASTEXITCODE = 0
     $Version = (& (Join-Path $PSScriptRoot 'check-version.ps1') -RepoRoot $RepoRoot -SkipBranchCheck | Select-Object -Last 1)
