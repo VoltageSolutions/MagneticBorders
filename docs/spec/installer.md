@@ -28,6 +28,15 @@ The installer is a setup wizard for the current user, built with [Inno Setup](ht
 | INST-018 | The startup task must set `start_at_login` to `true` in `settings.json`, keep every other key, create the file with `"schema": 1` when it is missing, and leave an unreadable file alone. It must never write the Run key, which the running engine owns (CFG-034), and an unchecked task must never set `start_at_login` to `false`. |
 | INST-019 | The installer must register an uninstall entry in **Apps & features** named `Magnetic Borders`, with the version, publisher, and links in their own fields, not in the name. An installer with the same `AppId` must upgrade that install in place, whether it is a preview or a release build. |
 
+## Earlier installs
+
+| ID | Rule |
+|---|---|
+| INST-020 | When an earlier install exists, the installer must compare versions on major, minor, and patch only. Build labels such as `-pr42-f3ec319` must not count. |
+| INST-021 | The first wizard page must say which of three things Setup is about to do: upgrade to a newer version, overwrite the same release, or replace a newer version with an older one. The text must name both full versions. |
+| INST-022 | Before replacing a newer version with an older one, the installer must ask for confirmation, with **No** as the default. A silent install must stop unless it gets `/ALLOWDOWNGRADE`. |
+| INST-023 | A version the installer cannot read must not stop the install or show a message. |
+
 ## Uninstall
 
 | ID | Rule |
@@ -48,6 +57,7 @@ The installer takes the standard Inno Setup switches. The ones that matter:
 | `/TASKS="startup,desktopicon"` | Selects tasks. |
 | `/LOG="<file>"` | Writes a log of the install. |
 | `/PURGEDATA` | To the uninstaller: also removes settings and logs. |
+| `/ALLOWDOWNGRADE` | Lets a silent install replace a newer version with an older one. |
 
 ## Text
 

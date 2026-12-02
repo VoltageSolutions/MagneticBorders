@@ -96,6 +96,10 @@ english.GroupShortcuts=Shortcuts:
 english.IconSettings={#AppName} Settings
 english.LaunchApp=Launch {#AppName}
 english.X64OnArm=This installer is the x64 build. This PC has an Arm processor, where the x64 build runs through emulation.%n%nFor the best performance, cancel and download the Arm64 installer (MagneticBorders-<version>-arm64-setup.exe) from the releases page instead.%n%nInstall the x64 build anyway?
+english.NoteUpgrade=Version %1 of {#AppName} is installed. Setup will upgrade it to version %2.
+english.NoteSame=Version %1 of {#AppName} is installed. Setup will overwrite it with version %2, which has the same release number.
+english.NoteDowngrade=Version %1 of {#AppName} is installed. Setup will replace it with the older version %2.
+english.ConfirmDowngrade=A newer version of {#AppName} is already installed (version %1). This installer is an older version (%2).%n%nInstalling it replaces the newer version with the older one. Install anyway?
 english.RemoveData=Also remove your Magnetic Borders settings and logs?%n%nThey are in the MagneticBorders folder inside your local application data folder. Choose No to keep them for a later install.
 
 [Tasks]
@@ -126,6 +130,8 @@ Filename: "{app}\{#AppExe}"; Description: "{cm:LaunchApp}"; Flags: nowait postin
 const
   RunKey = 'Software\Microsoft\Windows\CurrentVersion\Run';
   RunValue = 'MagneticBorders';
+  { The uninstall entry of an earlier install: AppId plus _is1. Keep the GUID the same as AppId. }
+  UninstallKey = 'Software\Microsoft\Windows\CurrentVersion\Uninstall\{CCBF5D12-4F34-4F27-84AD-BED380248A79}_is1';
 
 function PowerShellExe: String;
 begin
@@ -155,13 +161,79 @@ begin
       Result := True;
 end;
 
+{ Takes the leading number of S, and the dot after it, off S. Returns -1 when S does not start with a number. }
+function NextNumber(var S: String): Integer;
+var
+  I: Integer;
+begin
+  I := 1;
+  while (I <= Length(S)) and (S[I] >= '0') and (S[I] <= '9') do
+    I := I + 1;
+  Result := StrToIntDef(Copy(S, 1, I - 1), -1);
+  Delete(S, 1, I - 1);
+  if (Length(S) > 0) and (S[1] = '.') then
+    Delete(S, 1, 1);
+end;
+
+{ Reads the leading major.minor.patch of a version such as 0.6.0 or 0.6.0-pr42-f3ec319. }
+function ParseVersion(S: String; var Major, Minor, Patch: Integer): Boolean;
+begin
+  Major := NextNumber(S);
+  Minor := NextNumber(S);
+  Patch := NextNumber(S);
+  Result := (Major >= 0) and (Minor >= 0) and (Patch >= 0);
+end;
+
+function CompareInts(A, B: Integer): Integer;
+begin
+  if A < B then
+    Result := -1
+  else if A > B then
+    Result := 1
+  else
+    Result := 0;
+end;
+
+{ Compares the incoming version with the installed one on major.minor.patch only, so two builds of one release are
+  the same. Returns 1 for an upgrade, 0 for the same release, -1 for a downgrade, and 2 when either is unreadable. }
+function CompareToInstalled(const Installed, Incoming: String): Integer;
+var
+  A1, A2, A3, B1, B2, B3: Integer;
+begin
+  Result := 2;
+  if not (ParseVersion(Installed, A1, A2, A3) and ParseVersion(Incoming, B1, B2, B3)) then
+    Exit;
+  Result := CompareInts(B1, A1);
+  if Result = 0 then
+    Result := CompareInts(B2, A2);
+  if Result = 0 then
+    Result := CompareInts(B3, A3);
+end;
+
+var
+  InstalledVersion: String;
+  VersionOrder: Integer;
+
 function InitializeSetup: Boolean;
 begin
   Result := True;
 #if Arch == "x64"
   if IsArm64 then
     Result := SuppressibleMsgBox(CustomMessage('X64OnArm'), mbConfirmation, MB_YESNO, IDYES) = IDYES;
+  if not Result then
+    Exit;
 #endif
+
+  VersionOrder := 2;
+  if RegQueryStringValue(HKEY_CURRENT_USER, UninstallKey, 'DisplayVersion', InstalledVersion) then
+  begin
+    VersionOrder := CompareToInstalled(InstalledVersion, '{#AppVersion}');
+    Log('Version check: installed ' + InstalledVersion + ', installing {#AppVersion}, order ' + IntToStr(VersionOrder));
+    { A downgrade needs a yes. A silent install continues only with /ALLOWDOWNGRADE. }
+    if (VersionOrder = -1) and not HasSwitch('/ALLOWDOWNGRADE') then
+      Result := SuppressibleMsgBox(FmtMessage(CustomMessage('ConfirmDowngrade'), [InstalledVersion, '{#AppVersion}']),
+        mbConfirmation, MB_YESNO or MB_DEFBUTTON2, IDNO) = IDYES;
+  end;
 end;
 
 var
@@ -169,6 +241,17 @@ var
 
 procedure CurPageChanged(CurPageID: Integer);
 begin
+  { The first page says what Setup is about to do to an earlier install. }
+  if CurPageID = wpInfoBefore then
+  begin
+    if VersionOrder = 1 then
+      WizardForm.PageDescriptionLabel.Caption := FmtMessage(CustomMessage('NoteUpgrade'), [InstalledVersion, '{#AppVersion}'])
+    else if VersionOrder = 0 then
+      WizardForm.PageDescriptionLabel.Caption := FmtMessage(CustomMessage('NoteSame'), [InstalledVersion, '{#AppVersion}'])
+    else if VersionOrder = -1 then
+      WizardForm.PageDescriptionLabel.Caption := FmtMessage(CustomMessage('NoteDowngrade'), [InstalledVersion, '{#AppVersion}']);
+  end;
+
   { An upgrade keeps the startup choice the user made earlier. }
   if (CurPageID = wpSelectTasks) and not StartupPreselected then
   begin

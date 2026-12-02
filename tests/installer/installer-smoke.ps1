@@ -120,6 +120,7 @@ try {
     $engine = Start-Engine
     Invoke-Setup @('/TASKS="startup"')
     if ($engine) { Assert-That $engine.HasExited 'the installer closed the running app' }
+    Assert-That ([bool](Select-String -LiteralPath $logFile -Pattern 'Version check: installed .+, installing .+, order 0' -Quiet)) 'the installer sees the earlier install as the same release'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $installDir 'settings\stale.dll'))) 'a file the new version does not have is removed'
     $bytes = [IO.File]::ReadAllBytes($settingsFile)
     Assert-That (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) 'settings.json has no byte order mark'
