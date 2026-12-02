@@ -97,12 +97,15 @@ bool DragController::classify(const Rect& frame) {
     const Config cfg{static_cast<int>(std::lround(opts_.glue_tolerance_px * snapshot_.dpi_scale))};
     std::string line = "resize start id=" + std::to_string(dragged_);
     for (const Edge e : grabbed) {
-        auto seam = build_seam(snapshot_.windows, dragged_, e, snapshot_.work_area, cfg);
-        if (!seam) return false;
-        line += std::string(" ") + edge_name(e) + "->[";
-        for (const auto& m : seam->members) line += std::to_string(m.id) + " ";
+        // RESIZE-027: an edge without a seam is left to Windows.
+        std::optional<Seam> seam =
+            build_seam(snapshot_.windows, dragged_, e, snapshot_.work_area, cfg);
+        if (!seam.has_value()) continue;
+        Seam& built = seams_.emplace_back(std::move(*seam));
+        line += std::string(" ") + edge_name(e) + "=[";
+        for (std::size_t i = 0; i < built.members.size(); ++i)
+            line += (i > 0 ? "," : "") + std::to_string(built.members[i].id);
         line += "]";
-        seams_.push_back(std::move(*seam));
     }
     if (seams_.empty()) return false;
     ++glued_drags_;
@@ -156,7 +159,6 @@ void DragController::learn_minimums(const std::vector<Move>& requested,
 void DragController::apply(const std::vector<Move>& moves) {
     if (moves.empty()) return;
     const auto applied = mover_.apply(moves);
-    last_apply_ms_ = clock_.now_ms();
     pending_ = false;
     for (const auto& m : moves)
         if (m.id != dragged_) requested_[m.id] = m.frame;
@@ -164,11 +166,18 @@ void DragController::apply(const std::vector<Move>& moves) {
 }
 
 void DragController::apply_frame(const Rect& frame) {
+    // RESIZE-040: the throttle window starts when the batch starts, so a slow batch does not delay the next one.
+    last_apply_ms_ = clock_.now_ms();
     const Planned planned = plan_for(frame);
     if (opts_.verbose && !seams_.empty()) {
-        say("apply pos=" + std::to_string(edge_coord(frame, seams_[0].edge)) +
-            " clamp=" + std::to_string(planned.clamped[0]) +
-            " members=" + std::to_string(planned.moves.size()));
+        std::string line = "apply";
+        for (std::size_t i = 0; i < seams_.size(); ++i) {
+            line += std::string(" ") + edge_name(seams_[i].edge) + "=" +
+                    std::to_string(edge_coord(frame, seams_[i].edge)) +
+                    " clamp=" + std::to_string(planned.clamped[i]) +
+                    " members=" + std::to_string(seams_[i].members.size());
+        }
+        say(line);
     }
     apply(planned.moves);
 }
@@ -411,6 +420,10 @@ void DragController::on_move_size_end(WindowId id) {
     const Rect frame = inventory_.frame_of(id).value_or(last_frame_);
     bool snapped = false;
     apply(final_moves(frame, snapped));
+    // Minimums learned from that batch may tighten the clamp (RESIZE-037).
+    const Rect first = final_frame_;
+    auto tightened = final_moves(frame, snapped);
+    if (final_frame_ != first) apply(tightened);
     say(std::string("resize end id=") + std::to_string(id) + (snapped ? " snapped-back" : " ok"));
     verify_pending_ = true;  // seams are kept for Verify
     timer_.arm(TimerKind::Verify, kVerifyMs);
@@ -419,7 +432,9 @@ void DragController::on_move_size_end(WindowId id) {
 std::string DragController::find_mismatches() {
     std::string details;
     std::vector<Move> req, got;
-    for (const auto& [id, want] : requested_) {
+    std::vector<std::pair<WindowId, Rect>> sorted(requested_.begin(), requested_.end());
+    std::ranges::sort(sorted, {}, &std::pair<WindowId, Rect>::first);
+    for (const auto& [id, want] : sorted) {
         const auto actual = inventory_.frame_of(id);
         if (!actual) continue;
         if (actual->width() == want.width() && actual->height() == want.height()) continue;
@@ -456,10 +471,14 @@ void DragController::on_settle() {
     last_frame_ = frame;
     const Planned planned = plan_for(frame);
     if (!details.empty()) apply(planned.moves);
-    const int pos = edge_coord(frame, seams_[0].edge);
-    say("settled +" + std::to_string(since_start()) + " " + edge_name(seams_[0].edge) + "=" +
-        std::to_string(pos) + " clamp=" + std::to_string(planned.clamped[0]) +
-        " gap=" + std::to_string(pos - planned.clamped[0]) + details);
+    std::string line = "settled +" + std::to_string(since_start());
+    for (std::size_t i = 0; i < seams_.size(); ++i) {
+        const int pos = edge_coord(frame, seams_[i].edge);
+        line += std::string(" ") + edge_name(seams_[i].edge) + "=" + std::to_string(pos) +
+                " clamp=" + std::to_string(planned.clamped[i]) +
+                " gap=" + std::to_string(pos - planned.clamped[i]);
+    }
+    say(line + details);
 }
 
 void DragController::on_verify() {

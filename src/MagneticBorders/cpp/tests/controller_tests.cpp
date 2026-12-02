@@ -26,23 +26,26 @@ struct FakeInventory : WindowInventory {
     }
 };
 
+/// Manually advanced clock.
+struct FakeClock : Clock {
+    std::uint64_t t{1000};
+    std::uint64_t now_ms() override { return t; }
+};
+
 /// Mover that records batches and echoes requested frames.
 struct FakeMover : WindowMover {
     std::vector<std::vector<Move>> batches;
     std::map<WindowId, Rect> force;  // optional override of the applied frame
+    FakeClock* clock{nullptr};       // advanced by `cost` milliseconds per batch when set
+    std::uint64_t cost{0};
     std::vector<Move> apply(std::span<const Move> moves) override {
         batches.emplace_back(moves.begin(), moves.end());
+        if (clock != nullptr) clock->t += cost;
         std::vector<Move> out(moves.begin(), moves.end());
         for (auto& m : out)
             if (const auto it = force.find(m.id); it != force.end()) m.frame = it->second;
         return out;
     }
-};
-
-/// Manually advanced clock.
-struct FakeClock : Clock {
-    std::uint64_t t{1000};
-    std::uint64_t now_ms() override { return t; }
 };
 
 /// Timer that records armed kinds without firing.
@@ -123,6 +126,38 @@ TEST_F(Fixture, ThrottleSkipsAndEndAppliesLatest) {
     ctl.on_move_size_end(1);
     ASSERT_EQ(mover.batches.size(), 2u);
     EXPECT_EQ(mover.batches[1][0].frame.l, 1850);
+}
+
+TEST_F(Fixture, ThrottleWindowStartsWhenTheBatchStarts) {  // RESIZE-040
+    mover.clock = &clock;
+    mover.cost = 6;
+    ctl.on_move_size_start(1);
+    drag_a_to(1800);
+    EXPECT_EQ(clock.t, 1006u);
+    clock.t = 1009;
+    drag_a_to(1810);
+    EXPECT_EQ(mover.batches.size(), 2u);  // 9 ms after the first batch started
+}
+
+TEST_F(Fixture, CornerDragKeepsTheEdgeThatHasASeam) {  // RESIZE-027, RESIZE-028
+    inv.snap.windows[1].frame = {1720, 0, 3440, 1000};
+    ctl.on_move_size_start(1);
+    inv.frames[1] = {0, 0, 1820, 1340};
+    ctl.on_location_change(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, (Rect{1820, 0, 3440, 1000}));
+}
+
+TEST_F(Fixture, EndReplansWhenTheBatchTeachesAMinimum) {  // RESIZE-037, RESIZE-045
+    ctl.on_move_size_start(1);
+    drag_a_to(1820);
+    mover.force[2] = {1760, 0, 3440, 1440};  // the app keeps 1680 px
+    ctl.on_move_size_end(1);
+    const auto& last = mover.batches.back();
+    const auto dragged = std::ranges::find(last, WindowId{1}, &Move::id);
+    ASSERT_NE(dragged, last.end());
+    EXPECT_EQ(dragged->frame, (Rect{0, 0, 1760, 1440}));
 }
 
 TEST_F(Fixture, SnapBackWhenNeighbourHitsMinimum) {
@@ -299,8 +334,8 @@ TEST_F(QuadFixture, VerboseLogsStartAndApply) {
     inv.frames[4] = {820, 720, 1440, 1440};
     ctl.on_location_change(4);
     EXPECT_TRUE(log.contains("[Test +"));
-    EXPECT_TRUE(log.contains("resize start id=4 left->["));
-    EXPECT_TRUE(log.contains("apply pos=820 clamp=820 members=3"));
+    EXPECT_TRUE(log.contains("resize start id=4 left=[1,2,3]"));
+    EXPECT_TRUE(log.contains("apply left=820 clamp=820 members=3"));
 }
 
 TEST_F(QuadFixture, SettleLogsClampAndGap) {
@@ -961,4 +996,12 @@ TEST_F(PointerFixture, AResizeNeverStartsTheHook) {  // SNAP-002
     move_to({200, 250, 420, 450});
     EXPECT_EQ(hook.starts, 0);
     EXPECT_EQ(ctl.on_pointer_move({1, 1}), std::nullopt);
+}
+
+TEST_F(QuadFixture, CornerDragLogsOneSeamPerEdge) {  // RESIZE-028, ENG-092
+    ctl.on_move_size_start(4);
+    inv.frames[4] = {820, 820, 1440, 1440};
+    ctl.on_location_change(4);
+    EXPECT_TRUE(log.contains("resize start id=4 left=[1,2,3] top=[1,2,3]"));
+    EXPECT_TRUE(log.contains("apply left=820 clamp=820 members=3 top=820 clamp=820 members=3"));
 }

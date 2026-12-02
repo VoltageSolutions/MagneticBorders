@@ -141,7 +141,7 @@ A move (the first location change leaves the size unchanged) runs magnetic attra
 
 **File changes.** `watch_thread` (`win32/src/app.rs`) waits on `ReadDirectoryChangesW` and posts `WM_SETTINGS` to the hidden window. `wndproc` debounces it with a 100 ms timer, then calls `AppHandler::on_settings_changed`, which is `App::reload`.
 
-**Pipe.** `pipe_thread` serves `\\.\pipe\MagneticBorders`, one client at a time. `serve_one` reads one line, boxes a `PipeReq`, and posts `WM_PIPE` to the hidden window. `wndproc` calls `AppHandler::on_pipe`, which calls `mb_app::handle_request` and then performs the returned `Action`. The reply goes back to the pipe thread through an `mpsc` channel with a 500 ms timeout. `quit` posts `WM_QUIT` after a short delay so the reply reaches the client.
+**Pipe.** `pipe_thread` serves `\\.\pipe\MagneticBorders`, one client at a time. `serve_client` reads one line at a time until the client closes the pipe. For each line it boxes a `PipeReq` and posts `WM_PIPE` to the hidden window. `wndproc` calls `AppHandler::on_pipe`, which calls `mb_app::handle_request` and then performs the returned `Action`. The reply goes back to the pipe thread through an `mpsc` channel with a 500 ms timeout. `quit` posts `WM_QUIT` after a short delay so the reply reaches the client.
 
 Other threads never touch application state. They only post messages.
 

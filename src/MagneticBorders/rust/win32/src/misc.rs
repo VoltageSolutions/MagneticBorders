@@ -127,15 +127,19 @@ pub fn alloc_console() {
 
 /// Shows a modal information box.
 pub fn message_box(title: &str, text: &str) {
+    show_box(title, text, MB_OK | MB_ICONINFORMATION);
+}
+
+/// Shows a modal error box.
+pub fn error_box(title: &str, text: &str) {
+    show_box(title, text, MB_OK | MB_ICONERROR);
+}
+
+fn show_box(title: &str, text: &str, style: MESSAGEBOX_STYLE) {
     let t: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
     let m: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
     unsafe {
-        MessageBoxW(
-            None,
-            windows::core::PCWSTR(m.as_ptr()),
-            windows::core::PCWSTR(t.as_ptr()),
-            MB_OK | MB_ICONINFORMATION,
-        );
+        MessageBoxW(None, windows::core::PCWSTR(m.as_ptr()), windows::core::PCWSTR(t.as_ptr()), style);
     }
 }
 

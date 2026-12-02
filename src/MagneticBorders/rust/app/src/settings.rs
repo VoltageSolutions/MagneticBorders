@@ -88,9 +88,32 @@ impl Settings {
         }
     }
 
-    /// Parses settings text; missing keys take defaults. Err on invalid JSON / non-object.
+    /// The `settings:` log line (ENG-097).
+    #[must_use]
+    pub fn log_line(&self) -> String {
+        let on = |b: bool| if b { "on" } else { "off" };
+        format!(
+            "settings: enabled={} magnetic_coupling={} tolerance_px={} magnetic_attraction={} snap_distance_px={} \
+             snap_breakaway_px={} snap_max_speed={} snap_screen_edges={} snap_windows={} excluded_apps={} \
+             verbose_logging={}",
+            self.enabled,
+            on(self.glue_enabled),
+            self.glue_tolerance_px,
+            on(self.snap_enabled),
+            self.snap_distance_px,
+            self.snap_breakaway_px,
+            self.snap_max_speed,
+            on(self.snap_screen_edges),
+            on(self.snap_windows),
+            self.excluded_apps.len(),
+            on(self.logging_verbose),
+        )
+    }
+
+    /// Parses settings text; missing keys take defaults. A leading byte order mark is skipped. Err on invalid JSON
+    /// or a root that is not an object.
     pub fn parse(text: &str) -> Result<Settings, String> {
-        let v: Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
         let Some(root) = v.as_object() else { return Err("settings root is not an object".into()) };
         let d = Settings::default();
         let glue = root.get("glue").and_then(Value::as_object);
@@ -101,7 +124,7 @@ impl Settings {
         let excluded = root
             .get("excluded_apps")
             .and_then(Value::as_array)
-            .map(|a| a.iter().filter_map(|x| x.as_str().map(str::to_string)).collect())
+            .map(|a| a.iter().filter_map(Value::as_str).filter(|x| !x.is_empty()).map(str::to_string).collect()) // CFG-012
             .unwrap_or(d.excluded_apps.clone());
         Ok(Settings {
             enabled: bool_of(root.get("enabled"), d.enabled),
@@ -231,7 +254,7 @@ mod tests {
 
     #[test]
     fn wrong_types_fall_back() {
-        let s = Settings::parse(r#"{"enabled":"yes","glue":5,"excluded_apps":[1,"a.exe"]}"#).unwrap();
+        let s = Settings::parse(r#"{"enabled":"yes","glue":5,"excluded_apps":[1,"a.exe",""]}"#).unwrap();
         assert!(s.enabled);
         assert_eq!(s.glue_tolerance_px, 12);
         assert_eq!(s.excluded_apps, vec!["a.exe".to_string()]);
@@ -307,6 +330,9 @@ mod tests {
     fn fractional_pixels_round_to_the_nearest_integer() {
         let s = Settings::parse(r#"{"glue":{"tolerance_px":12.6},"snap":{"distance_px":3.2}}"#).unwrap();
         assert_eq!((s.glue_tolerance_px, s.snap_distance_px), (13, 3));
+        // CFG-024: halves round away from zero.
+        let s = Settings::parse(r#"{"glue":{"tolerance_px":12.5},"snap":{"max_speed":99.5}}"#).unwrap();
+        assert_eq!((s.glue_tolerance_px, s.snap_max_speed), (13, 100));
     }
 
     #[test]
@@ -328,5 +354,22 @@ mod tests {
         let (s, w) = apply_reload(&prev, Err("locked".into()));
         assert_eq!(s, prev);
         assert!(w.unwrap().contains("read error"));
+    }
+
+    #[test]
+    fn parse_skips_a_byte_order_mark() {
+        let s = Settings::parse("\u{feff}{\"enabled\":false}").unwrap();
+        assert!(!s.enabled);
+    }
+
+    #[test]
+    fn the_log_line_lists_every_setting() {
+        let s = Settings { excluded_apps: vec!["a.exe".into()], ..Settings::default() };
+        assert_eq!(
+            s.log_line(),
+            "settings: enabled=true magnetic_coupling=on tolerance_px=12 magnetic_attraction=on snap_distance_px=16 \
+             snap_breakaway_px=24 snap_max_speed=600 snap_screen_edges=on snap_windows=on excluded_apps=1 \
+             verbose_logging=off"
+        );
     }
 }

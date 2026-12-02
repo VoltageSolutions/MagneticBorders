@@ -127,7 +127,7 @@ fn load_icon() -> HICON {
 fn add_icon(hwnd: HWND) {
     unsafe {
         let mut n = nid(hwnd);
-        n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP;
+        n.uFlags = NIF_MESSAGE | NIF_ICON | NIF_TIP | NIF_SHOWTIP;
         n.uCallbackMessage = WM_TRAY;
         n.hIcon = load_icon();
         set_tip(&mut n);
@@ -304,32 +304,50 @@ fn watch_thread(dir: &Path, hwnd: usize) {
     }
 }
 
-fn serve_one(f: &File, hwnd: usize) {
-    let mut req = Vec::new();
-    let mut b = [0u8; 1024];
-    let mut r = f;
-    while req.len() < 65536 && !req.contains(&b'\n') {
+/// Reads one line (without the line break) from `pending` and the pipe. `None` when the client closed the pipe
+/// or sent more than 1 MiB without a line break.
+fn read_line(r: &mut &File, pending: &mut Vec<u8>) -> Option<String> {
+    let mut b = [0u8; 4096];
+    loop {
+        if let Some(nl) = pending.iter().position(|&c| c == b'\n') {
+            let mut line: Vec<u8> = pending.drain(..=nl).collect();
+            line.pop();
+            if line.last() == Some(&b'\r') {
+                line.pop();
+            }
+            return Some(String::from_utf8_lossy(&line).into_owned());
+        }
         match r.read(&mut b) {
-            Ok(0) | Err(_) => break,
-            Ok(n) => req.extend_from_slice(&b[..n]),
+            Ok(0) | Err(_) => return None,
+            Ok(n) => pending.extend_from_slice(&b[..n]),
+        }
+        if pending.len() > 1 << 20 {
+            return None;
         }
     }
-    if req.is_empty() {
-        return;
+}
+
+/// Answers request lines until the client closes the pipe (PIPE-001).
+fn serve_client(f: &File, hwnd: usize) {
+    let mut r = f;
+    let mut pending = Vec::new();
+    while let Some(line) = read_line(&mut r, &mut pending) {
+        let (tx, rx) = mpsc::channel();
+        let boxed = Box::into_raw(Box::new(PipeReq { line, reply: tx }));
+        let posted = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_PIPE, WPARAM(0), LPARAM(boxed as isize)) };
+        let resp = if posted.is_err() {
+            unsafe { drop(Box::from_raw(boxed)) };
+            r#"{"ok":false,"error":"engine busy"}"#.to_string()
+        } else {
+            rx.recv_timeout(Duration::from_millis(500))
+                .unwrap_or_else(|_| r#"{"ok":false,"error":"timeout"}"#.to_string())
+        };
+        let mut w = f;
+        if w.write_all(format!("{resp}\n").as_bytes()).is_err() {
+            break;
+        }
+        let _ = w.sync_all_pipe();
     }
-    let line = String::from_utf8_lossy(&req).lines().next().unwrap_or("").to_string();
-    let (tx, rx) = mpsc::channel();
-    let boxed = Box::into_raw(Box::new(PipeReq { line, reply: tx }));
-    let posted = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_PIPE, WPARAM(0), LPARAM(boxed as isize)) };
-    let resp = if posted.is_err() {
-        unsafe { drop(Box::from_raw(boxed)) };
-        r#"{"ok":false,"error":"engine busy"}"#.to_string()
-    } else {
-        rx.recv_timeout(Duration::from_millis(500)).unwrap_or_else(|_| r#"{"ok":false,"error":"timeout"}"#.to_string())
-    };
-    let mut w = f;
-    let _ = w.write_all(format!("{resp}\n").as_bytes());
-    let _ = w.sync_all_pipe();
 }
 
 trait SyncPipe {
@@ -361,7 +379,7 @@ fn pipe_thread(hwnd: usize) {
         loop {
             // ERROR_PIPE_CONNECTED (client raced us) also counts as connected
             let _ = ConnectNamedPipe(HANDLE(h.0), None);
-            serve_one(&file, hwnd);
+            serve_client(&file, hwnd);
             let _ = DisconnectNamedPipe(HANDLE(h.0));
         }
     }
