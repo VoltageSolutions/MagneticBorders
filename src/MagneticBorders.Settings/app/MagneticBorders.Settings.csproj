@@ -24,10 +24,12 @@
     <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
-    <!-- The SettingsControls toolkit depends on the Microsoft.WindowsAppSDK metapackage; pin it to 1.8 and take none of its assets or those of its unused components (AI, ML, Widgets, DWrite, Runtime: AI/ML carried ONNX Runtime and DirectML). -->
+    <!-- The SettingsControls toolkit depends on the Microsoft.WindowsAppSDK metapackage; pin it to 2.7 and take none of its assets or those of its unused components (AI, ML and its Windows ML dependency, Search, Widgets, DWrite, Runtime: AI/ML carry the machine-learning runtimes). Excluding a package's assets does not exclude its dependencies, so each one is listed. -->
     <PackageReference Include="Microsoft.WindowsAppSDK" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.AI" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.ML" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.Windows.AI.MachineLearning" ExcludeAssets="all" />
+    <PackageReference Include="Microsoft.WindowsAppSDK.Search" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Widgets" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.DWrite" ExcludeAssets="all" />
     <PackageReference Include="Microsoft.WindowsAppSDK.Runtime" ExcludeAssets="all" />
