@@ -54,8 +54,7 @@ TEST(FixtureParse, RejectsBadLines) {
 TEST(FixtureRun, ClampsAndSnapsDraggedWindowBack) {
     const auto f = fixture::parse(std::string(kTwoWindows) + "drag A right +300\n");
     const auto out = fixture::run(f);
-    ASSERT_TRUE(out.clamp);
-    EXPECT_EQ(*out.clamp, 1840);
+    EXPECT_EQ(out.clamp, 1840);
     EXPECT_EQ(fixture::format(out), "A 0,0 1840x1440\nB 1840,0 1600x1440\n");
 }
 
@@ -67,7 +66,7 @@ TEST(FixtureRun, UnknownDragWindowThrows) {
 TEST(FixtureRun, NoSeamMovesOnlyTheDraggedWindow) {
     const auto f = fixture::parse("win A 0,0 100x100\nwin B 500,0 100x100\ndrag A right +10\n");
     const auto out = fixture::run(f);
-    EXPECT_FALSE(out.clamp);
+    EXPECT_EQ(out.clamp, 110);
     EXPECT_EQ(fixture::format(out), "A 0,0 110x100\nB 500,0 100x100\n");
 }
 
@@ -93,7 +92,8 @@ TEST(FixtureCheck, ReportsEveryKindOfMismatch) {
 
     f = fixture::parse(
         "win A 0,0 100x100\ndrag A right +1\nexpect A 0,0 101x100\nexpect clamp 5\n");
-    EXPECT_NE(fixture::check(f, fixture::run(f)).find("got none"), std::string::npos);
+    EXPECT_NE(fixture::check(f, fixture::run(f)).find("clamp: expected 5 got 101"),
+              std::string::npos);
 }
 
 TEST(Fixtures, EverySharedLayoutPasses) {

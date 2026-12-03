@@ -64,6 +64,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-021 | The settings app must preserve unknown keys when it saves, including unknown keys inside `glue`, `snap`, `ui`, and `logging`. |
 | CFG-022 | Every writer must write atomically: a temp file in the same directory, then a replace. |
 | CFG-023 | Parsing must be a pure function with no file or OS access, so it can be unit-tested. |
+| CFG-024 | A fractional number for an integer key must be rounded to the nearest integer, halves away from zero (12.5 becomes 13), before CFG-011 clamps it. Every reader and the settings app round the same way. |
 
 ### Watching and applying
 
@@ -81,7 +82,7 @@ The engine is the server and the settings app is the client. The pipe name is `\
 
 | ID | Rule |
 |---|---|
-| PIPE-001 | The protocol must be UTF-8, one JSON object per line, one response line per request line. |
+| PIPE-001 | The protocol must be UTF-8, one JSON object per line, one response line per request line. The server must answer every line on a connection until the client closes it. |
 | PIPE-002 | The pipe must be reachable by the current user only (default DACL). |
 | PIPE-003 | The server must run on a background thread. Anything that touches engine state must be posted to the UI thread, and the reply must wait up to 500 ms for it. |
 | PIPE-004 | Request handling must be a pure function from a request line and state to a response line and an action, so tests need no Win32. |

@@ -97,8 +97,8 @@ Outcome run(const Fixture& f) {
         Plan plan = propagate(*seam, target);
         final_pos = plan.clamped_pos;
         moves = std::move(plan.moves);
-        out.clamp = final_pos;
     }
+    out.clamp = final_pos;  // rule 3: the final dragged edge, with or without a seam
     moves.push_back({dragged->info.id, with_edge(dragged->info.frame, f.drag_edge, final_pos)});
 
     for (const auto& w : f.windows) {
@@ -127,9 +127,9 @@ std::string check(const Fixture& f, const Outcome& o) {
             return w.name + ": expected unchanged " + rect_str(w.info.frame) + " got " +
                    rect_str(it->second);
     }
-    if (f.expect_clamp && o.clamp != f.expect_clamp)
+    if (f.expect_clamp && o.clamp != *f.expect_clamp)
         return "clamp: expected " + std::to_string(*f.expect_clamp) + " got " +
-               (o.clamp ? std::to_string(*o.clamp) : std::string("none"));
+               std::to_string(o.clamp);
     return {};
 }
 

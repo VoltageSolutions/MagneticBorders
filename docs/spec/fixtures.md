@@ -72,6 +72,8 @@ B is not named in an `expect` line, so the runner checks that it did not move.
 | `07-horizontal-seam` | A top-to-bottom seam. |
 | `08-quadrants` | Four windows on one center line. |
 | `09-tolerance-override` | A wider tolerance keeps a 20 px gap. |
+| `10-conflicting-minimums` | Two neighbors on one seam: the larger minimum stops the seam for both. |
+| `11-min-height-clamp` | A neighbor's minimum height stops a horizontal seam. |
 
 ## Running them
 

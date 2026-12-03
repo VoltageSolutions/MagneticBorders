@@ -1,0 +1,8 @@
+# A horizontal seam stops at the lower window's minimum height
+workarea 0,0 3440x1440
+win A 0,0 1720x700
+win B 0,700 1720x740 min 200x600
+drag A bottom +200
+expect A 0,0 1720x840
+expect B 0,840 1720x600
+expect clamp 840

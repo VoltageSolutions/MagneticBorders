@@ -91,7 +91,7 @@ mod app {
             }
             if new != self.settings {
                 use mb_app::Log;
-                self.log.info(&format!("settings reloaded: {new:?}"));
+                self.log.info(&new.log_line());
                 self.settings = new;
                 self.apply();
             }
@@ -152,7 +152,8 @@ mod app {
 
     /// Starts the engine: single-instance check, settings, controller, hooks, tray, then blocks in the
     /// message loop until quit.
-    pub fn run() -> anyhow::Result<()> {
+    /// Runs the engine. Returns the exit code: 0, or 1 when another instance is running.
+    pub fn run() -> anyhow::Result<u8> {
         use mb_app::Log;
         let args: Vec<String> = std::env::args().collect();
         let console = args.iter().any(|a| a == "--console");
@@ -163,7 +164,7 @@ mod app {
         set_dpi_awareness();
         let Some(_instance) = SingleInstance::acquire() else {
             message_box("Magnetic Borders", "Magnetic Borders is already running.");
-            return Ok(());
+            return Ok(1);
         };
         let data = std::env::var_os("LOCALAPPDATA").map_or_default(PathBuf::from).join("MagneticBorders");
         let _ = std::fs::create_dir_all(&data);
@@ -182,7 +183,7 @@ mod app {
         if let Some(w) = warn {
             log.warn(&w);
         }
-        log.info(&format!("settings: {s:?}"));
+        log.info(&s.log_line());
         if !drag_full_windows_enabled() {
             log.warn("'Show window contents while dragging' is off; live magnetic coupling will not work.");
         }
@@ -217,7 +218,7 @@ mod app {
         log.info("running");
         run_message_loop();
         log.info("exiting");
-        Ok(())
+        Ok(0)
     }
 
     #[cfg(test)]
@@ -245,9 +246,16 @@ mod app {
     }
 }
 
+/// A start-up failure shows an error box and exits with code 2, like the C++ engine (ENG-098).
 #[cfg(windows)]
-fn main() -> anyhow::Result<()> {
-    app::run()
+fn main() -> std::process::ExitCode {
+    match app::run() {
+        Ok(code) => std::process::ExitCode::from(code),
+        Err(e) => {
+            mb_win32::error_box("Magnetic Borders - fatal error", &format!("{e:#}"));
+            std::process::ExitCode::from(2)
+        }
+    }
 }
 
 #[cfg(not(windows))]

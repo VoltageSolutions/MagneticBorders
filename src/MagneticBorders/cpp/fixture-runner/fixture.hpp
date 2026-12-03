@@ -42,8 +42,8 @@ struct Fixture {
 struct Outcome {
     /// Final frame of every window, sorted by name.
     std::vector<std::pair<std::string, Rect>> finals;  // sorted by name
-    /// Clamped position of the dragged edge; unset when no seam was built.
-    std::optional<int> clamp;
+    /// Final position of the dragged edge: the clamped position, or the unclamped one when no seam was built.
+    int clamp{0};
 };
 
 /// Parses fixture text; throws std::runtime_error on a bad line.

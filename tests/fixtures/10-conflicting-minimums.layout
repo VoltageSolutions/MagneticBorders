@@ -1,0 +1,10 @@
+# Two neighbours on one seam with different minimums: the larger one stops the seam for both
+workarea 0,0 3440x1440
+win A 0,0 1000x1440
+win B 1000,0 1000x720 min 900x200
+win C 1000,720 1000x720 min 700x200
+drag A right +300
+expect A 0,0 1100x1440
+expect B 1100,0 900x720
+expect C 1100,720 900x720
+expect clamp 1100

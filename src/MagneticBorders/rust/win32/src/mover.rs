@@ -48,9 +48,10 @@ impl Win32Mover {
         self.diagnostics.as_ref().filter(|l| l.debug_enabled())
     }
 
-    fn window_rect(&self, id: u64, f: Rect) -> Rect {
-        let o = self.shared.offsets.borrow().get(&id).copied().unwrap_or(Rect::new(0, 0, 0, 0));
-        Rect::new(f.l + o.l, f.t + o.t, f.r + o.r, f.b + o.b)
+    /// The window rectangle for a visual frame (RESIZE-012), or `None` when the window was never inventoried.
+    fn window_rect(&self, id: u64, f: Rect) -> Option<Rect> {
+        let o = self.shared.offsets.borrow().get(&id).copied()?;
+        Some(Rect::new(f.l + o.l, f.t + o.t, f.r + o.r, f.b + o.b))
     }
 
     fn batch(items: &[(u64, Rect)], flags: SET_WINDOW_POS_FLAGS) -> Result<(), BatchFailure> {
@@ -102,15 +103,23 @@ impl WindowMover for Win32Mover {
         let mut items: Vec<(u64, Rect)> = Vec::with_capacity(moves.len());
         let mut frames: Vec<Rect> = Vec::new();
         for &(id, f) in moves {
+            let rect = self.window_rect(id, f);
             let banned = self.shared.banned.borrow().contains(&id);
-            let hung = !banned && unsafe { IsHungAppWindow(hwnd_of(id)).as_bool() };
-            if banned || hung {
+            let hung = rect.is_some() && !banned && unsafe { IsHungAppWindow(hwnd_of(id)).as_bool() };
+            let Some(rect) = rect.filter(|_| !banned && !hung) else {
                 if let Some(log) = self.diag() {
-                    log.debug(&skip_line(id, if banned { "banned" } else { "hung" }));
+                    let reason = if rect.is_none() {
+                        "no-offsets"
+                    } else if banned {
+                        "banned"
+                    } else {
+                        "hung"
+                    };
+                    log.debug(&skip_line(id, reason));
                 }
                 continue;
-            }
-            items.push((id, self.window_rect(id, f)));
+            };
+            items.push((id, rect));
             if self.diag().is_some() {
                 frames.push(f);
             }
@@ -140,7 +149,14 @@ impl WindowMover for Win32Mover {
         if let Some(log) = self.diag() {
             Self::log_batch(log, &items, &frames, &actual, (deferred, flags.0, elapsed_us));
         }
-        items.iter().zip(actual).filter_map(|(&(id, _), f)| f.map(|f| (id, f))).collect()
+        // A window that failed in this batch is banned (RESIZE-008) and is not reported as applied.
+        let banned = self.shared.banned.borrow();
+        items
+            .iter()
+            .zip(actual)
+            .filter(|((id, _), _)| !banned.contains(id))
+            .filter_map(|(&(id, _), f)| f.map(|f| (id, f)))
+            .collect()
     }
 }
 
@@ -153,7 +169,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mb-win32-mover-{}", std::process::id()));
         let path = dir.join("mover.log");
         let log = AppLog::open(&path, false, true);
-        let mut mover = Win32Mover::with_diagnostics(Shared::default(), log);
+        let shared = Shared::default();
+        shared.offsets.borrow_mut().insert(0x3039, Rect::new(0, 0, 0, 0));
+        let mut mover = Win32Mover::with_diagnostics(shared, log);
         let applied = mover.apply(&[(0x3039, Rect::new(0, 0, 100, 100))]);
         assert_eq!(applied, vec![]);
         let text = std::fs::read_to_string(&path).unwrap();
@@ -161,6 +179,19 @@ mod tests {
         assert!(text.contains("move: SetWindowPos failed hwnd=0x3039"));
         assert!(text.contains("move: batch windows=1 mode=individual"));
         assert!(text.contains("move: hwnd=0x3039 requested=0,0,100,100 actual=unavailable"));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn a_window_without_offsets_is_skipped() {
+        let dir = std::env::temp_dir().join(format!("mb-win32-mover-offsets-{}", std::process::id()));
+        let path = dir.join("mover.log");
+        let log = AppLog::open(&path, false, true);
+        let mut mover = Win32Mover::with_diagnostics(Shared::default(), log);
+        assert_eq!(mover.apply(&[(0x3039, Rect::new(0, 0, 100, 100))]), vec![]);
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("move: skipped hwnd=0x3039 reason=no-offsets"), "{text}");
+        assert!(!text.contains("move: batch"));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
