@@ -18,8 +18,8 @@ TEST(Settings, EmptyObjectGivesDefaults) {
 }
 
 TEST(Settings, FullFile) {
-    const auto s =
-        parse_settings(R"({"schema":1,"enabled":false,"coupling":{"enabled":false,"tolerance_px":0},
+    const auto s = parse_settings(
+        R"({"schema":1,"enabled":false,"coupling":{"enabled":false,"tolerance_px":0},
         "attraction":{"enabled":false,"distance_px":40},"excluded_apps":["b.exe","a.exe"],"extra":1})");
     ASSERT_TRUE(s);
     EXPECT_FALSE(s->enabled);
