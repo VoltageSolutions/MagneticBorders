@@ -65,7 +65,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-022 | Every writer must write atomically: a temp file in the same directory, then a replace. |
 | CFG-023 | Parsing must be a pure function with no file or OS access, so it can be unit-tested. |
 | CFG-024 | A fractional number for an integer key must be rounded to the nearest integer, halves away from zero (12.5 becomes 13), before CFG-011 clamps it. Every reader and the settings app round the same way. |
-| CFG-025 | `snap.custom` is an object with `distance_px` and `breakaway_px`, the custom distances the settings app remembers (UI-068). Only the settings app reads it; the engines must ignore it. An object without both numbers counts as missing. |
+| CFG-025 | `snap.custom` is an object with `distance_px`, `breakaway_px`, and `max_speed`, the custom Fine-tune values the settings app remembers (UI-068). Only the settings app reads it; the engines must ignore it. An object without all three numbers counts as missing. |
 
 ### Watching and applying
 

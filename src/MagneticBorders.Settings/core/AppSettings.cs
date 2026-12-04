@@ -45,10 +45,8 @@ public sealed class AppSettings
     public bool SnapScreenEdges { get; set; } = true;
     /// <summary>Snap to other windows (JSON "snap.windows").</summary>
     public bool SnapWindows { get; set; } = true;
-    /// <summary>The last custom pull-in distance (JSON "snap.custom.distance_px"), or null when none was set (UI-068).</summary>
-    public int? SnapCustomDistancePx { get; set; }
-    /// <summary>The last custom breakaway distance (JSON "snap.custom.breakaway_px"), or null when none was set (UI-068).</summary>
-    public int? SnapCustomBreakawayPx { get; set; }
+    /// <summary>The last custom Fine-tune values (JSON "snap.custom"), or null when none were set (UI-068, CFG-025).</summary>
+    public AttractionTuning? SnapCustom { get; set; }
     /// <summary>Executable names whose windows never couple (JSON "excluded_apps").</summary>
     public List<string> ExcludedApps { get; set; } = new();
     /// <summary>Whether the engine registers itself to start at sign-in (JSON "start_at_login").</summary>
@@ -116,11 +114,8 @@ public sealed class AppSettings
             {
                 var d = Int(c["distance_px"], -1);
                 var b = Int(c["breakaway_px"], -1);
-                if (d >= 0 && b >= 0)
-                {
-                    s.SnapCustomDistancePx = ClampZone(d);
-                    s.SnapCustomBreakawayPx = ClampBreakaway(b);
-                }
+                var v = Int(c["max_speed"], -1);
+                if (d >= 0 && b >= 0 && v >= 0) s.SnapCustom = new(ClampZone(d), ClampBreakaway(b), ClampSpeed(v));
             }
         }
         if (root["ui"] is JsonObject ui)
@@ -162,8 +157,14 @@ public sealed class AppSettings
             ("max_speed", ClampSpeed(SnapMaxSpeed)),
             ("screen_edges", SnapScreenEdges),
             ("windows", SnapWindows));
-        if (SnapCustomDistancePx is int cd && SnapCustomBreakawayPx is int cb && root["snap"] is JsonObject snap)
-            snap["custom"] = Merge(snap["custom"], ("distance_px", ClampZone(cd)), ("breakaway_px", ClampBreakaway(cb)));
+        if (SnapCustom is AttractionTuning c && root["snap"] is JsonObject snap)
+        {
+            snap["custom"] = Merge(
+                snap["custom"],
+                ("distance_px", ClampZone(c.DistancePx)),
+                ("breakaway_px", ClampBreakaway(c.BreakawayPx)),
+                ("max_speed", ClampSpeed(c.MaxSpeed)));
+        }
         var arr = new JsonArray();
         foreach (var a in ExcludedApps) arr.Add((JsonNode?)JsonValue.Create(a));
         root["excluded_apps"] = arr;

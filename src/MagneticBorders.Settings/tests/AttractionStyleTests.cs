@@ -23,11 +23,12 @@ public class AttractionStyleTests
     [Fact]
     public void Presets_MatchTheirValues_AndSnapIsTheDefault()
     {
-        Assert.Equal(AttractionStyle.Snap, AttractionPresets.Match(16, 24));
-        Assert.Equal(AttractionStyle.Stop, AttractionPresets.Match(0, 40));
-        Assert.Equal(AttractionStyle.Custom, AttractionPresets.Match(0, 24));
+        Assert.Equal(AttractionStyle.Snap, AttractionPresets.Match(new(16, 24, 600)));
+        Assert.Equal(AttractionStyle.Stop, AttractionPresets.Match(new(0, 40, 600)));
+        Assert.Equal(AttractionStyle.Custom, AttractionPresets.Match(new(0, 24, 600)));
+        Assert.Equal(AttractionStyle.Custom, AttractionPresets.Match(new(16, 24, 900)));
         var d = new AppSettings();
-        Assert.Equal((d.SnapDistancePx, d.SnapBreakawayPx), AttractionPresets.Values(AttractionStyle.Snap));
+        Assert.Equal(new AttractionTuning(d.SnapDistancePx, d.SnapBreakawayPx, d.SnapMaxSpeed), AttractionPresets.Values(AttractionStyle.Snap));
         Assert.Throws<ArgumentOutOfRangeException>(() => AttractionPresets.Values(AttractionStyle.Custom));
     }
 
@@ -77,6 +78,21 @@ public class AttractionStyleTests
     }
 
     [Fact]
+    public void ChangingTheSpeed_SwitchesToCustom_AndTheSpeedComesBackWithCustom()
+    {
+        using var t = new TempDir();
+        using var vm = Make(t);
+        vm.SnapMaxSpeed = 1200;
+        Assert.Equal(Custom, vm.AttractionStyleIndex);
+
+        vm.AttractionStyleIndex = Stop;
+        Assert.Equal(600, vm.SnapMaxSpeed);  // a preset sets the speed too
+
+        vm.AttractionStyleIndex = Custom;
+        Assert.Equal((16.0, 24.0, 1200.0), (vm.SnapDistance, vm.SnapBreakaway, vm.SnapMaxSpeed));
+    }
+
+    [Fact]
     public void CustomDistances_AreSaved_AndRememberedAfterARestart()
     {
         using var t = new TempDir();
@@ -88,6 +104,7 @@ public class AttractionStyleTests
         }
         Assert.Equal(16, (int)Snapped(t)["custom"]!["distance_px"]!);
         Assert.Equal(36, (int)Snapped(t)["custom"]!["breakaway_px"]!);
+        Assert.Equal(600, (int)Snapped(t)["custom"]!["max_speed"]!);
 
         using var again = Make(t);
         Assert.Equal(Snap, again.AttractionStyleIndex);
@@ -123,7 +140,7 @@ public class AttractionStyleTests
     }
 
     [Fact]
-    public void RestoreDefaults_ResetsTheSection_ButKeepsTheSwitchAndTheCustomDistances()
+    public void RestoreDefaults_ResetsTheSection_ButKeepsTheSwitchAndTheCustomValues()
     {
         using var t = new TempDir();
         using var vm = Make(t);
@@ -139,7 +156,7 @@ public class AttractionStyleTests
         Assert.True(vm.SnapWindows);
         Assert.True(vm.SnapEnabled);
         vm.AttractionStyleIndex = Custom;
-        Assert.Equal((5.0, 24.0), (vm.SnapDistance, vm.SnapBreakaway));
+        Assert.Equal((5.0, 24.0, 2000.0), (vm.SnapDistance, vm.SnapBreakaway, vm.SnapMaxSpeed));
     }
 
     [Fact]
@@ -155,16 +172,14 @@ public class AttractionStyleTests
     [Fact]
     public void Custom_RoundTripsThroughJson_AndAPartialOneIsIgnored()
     {
-        var s = new AppSettings { SnapCustomDistancePx = 99, SnapCustomBreakawayPx = 200 };
+        var s = new AppSettings { SnapCustom = new(99, 200, 9000) };
         var root = new JsonObject { ["snap"] = new JsonObject { ["other"] = 1 } };
         s.WriteTo(root);
         Assert.Equal(1, (int)root["snap"]!["other"]!);
         var back = AppSettings.FromJson(root);
-        Assert.Equal(AppSettings.MaxZone, back.SnapCustomDistancePx);
-        Assert.Equal(AppSettings.MaxBreakaway, back.SnapCustomBreakawayPx);
+        Assert.Equal(new AttractionTuning(AppSettings.MaxZone, AppSettings.MaxBreakaway, AppSettings.MaxSpeed), back.SnapCustom);
 
-        var partial = AppSettings.FromJson((JsonObject)JsonNode.Parse("{\"snap\":{\"custom\":{\"distance_px\":3}}}")!);
-        Assert.Null(partial.SnapCustomDistancePx);
-        Assert.Null(partial.SnapCustomBreakawayPx);
+        var partial = AppSettings.FromJson((JsonObject)JsonNode.Parse("{\"snap\":{\"custom\":{\"distance_px\":3,\"breakaway_px\":30}}}")!);
+        Assert.Null(partial.SnapCustom);
     }
 }

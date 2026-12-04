@@ -35,13 +35,11 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private bool _dirty;
     /// <summary>The UI thread's context, captured at construction; null in tests, where changes are raised directly.</summary>
     private readonly SynchronizationContext? _ui;
-    /// <summary>The last custom pull-in distance, restored by choosing Custom (UI-068), or null.</summary>
-    private int? _customDistance;
-    /// <summary>The last custom breakaway distance, restored with _customDistance.</summary>
-    private int? _customBreakaway;
-    /// <summary>True while a preset sets the distances, so the values on the way are not remembered as custom.</summary>
+    /// <summary>The last custom Fine-tune values, restored by choosing Custom (UI-068), or null.</summary>
+    private AttractionTuning? _custom;
+    /// <summary>True while a style sets the Fine-tune values, so the values on the way are not remembered as custom.</summary>
     private bool _applyingStyle;
-    /// <summary>True after Custom was chosen while the distances still match a preset, so the list shows Custom.</summary>
+    /// <summary>True after Custom was chosen while the values still match a preset, so the list shows Custom.</summary>
     private bool _customChosen;
 
     /// <summary>Creates the view model and loads settings.json. appVersion defaults to the entry assembly version.</summary>
@@ -130,20 +128,31 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     public bool AttractionZoneEnabled => FeaturesEnabled && SnapEnabled;
 
     /// <summary>
-    /// The attraction style the distances match (UI-067), as a ComboBox index: 0 Snap, 1 Stop at edges, 2 Custom. Setting
-    /// a preset applies its distances. Setting Custom restores the last custom distances (UI-068), or keeps the current
+    /// The attraction style the Fine-tune values match (UI-067), as a ComboBox index: 0 Snap, 1 Stop at edges, 2 Custom.
+    /// Setting a preset applies its values. Setting Custom restores the last custom values (UI-068), or keeps the current
     /// ones when there are none, and opens Fine-tune. Out-of-range values are ignored.
     /// </summary>
     public int AttractionStyleIndex
     {
-        get => _customChosen ? (int)AttractionStyle.Custom : (int)AttractionPresets.Match(Px(SnapDistance), Px(SnapBreakaway));
+        get => _customChosen ? (int)AttractionStyle.Custom : (int)AttractionPresets.Match(Tuning);
         set
         {
             if (value is >= 0 and <= 2 && value != AttractionStyleIndex) SelectStyle((AttractionStyle)value);
         }
     }
 
-    /// <summary>Applies a style: a preset's distances, or the remembered custom ones.</summary>
+    /// <summary>The Fine-tune values as whole numbers, rounded as when saved.</summary>
+    private AttractionTuning Tuning => new(Px(SnapDistance), Px(SnapBreakaway), Px(SnapMaxSpeed));
+
+    /// <summary>Sets the three Fine-tune values.</summary>
+    private void SetTuning(AttractionTuning t)
+    {
+        SnapDistance = t.DistancePx;
+        SnapBreakaway = t.BreakawayPx;
+        SnapMaxSpeed = t.MaxSpeed;
+    }
+
+    /// <summary>Applies a style: a preset's values, or the remembered custom ones.</summary>
     private void SelectStyle(AttractionStyle style)
     {
         if (!Editable) return;
@@ -152,17 +161,13 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         {
             if (style == AttractionStyle.Custom)
             {
-                if (_customDistance is int d && _customBreakaway is int b)
-                {
-                    SnapDistance = d;
-                    SnapBreakaway = b;
-                }
-                _customChosen = AttractionPresets.Match(Px(SnapDistance), Px(SnapBreakaway)) != AttractionStyle.Custom;
+                if (_custom is AttractionTuning c) SetTuning(c);
+                _customChosen = AttractionPresets.Match(Tuning) != AttractionStyle.Custom;
                 FineTuneExpanded = true;
             }
             else
             {
-                (SnapDistance, SnapBreakaway) = AttractionPresets.Values(style);
+                SetTuning(AttractionPresets.Values(style));
                 _customChosen = false;
             }
         }
@@ -171,8 +176,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Puts Magnetic attraction's settings back to their defaults: the Snap style, the default snapping speed, and both
-    /// target toggles on. The on/off switch and the remembered custom distances stay. Generates RestoreAttractionDefaultsCommand.
+    /// Puts Magnetic attraction's settings back to their defaults: the Snap style and both target toggles on. The on/off
+    /// switch and the remembered custom values stay (UI-069). Generates RestoreAttractionDefaultsCommand.
     /// </summary>
     [RelayCommand]
     public void RestoreAttractionDefaults()
@@ -181,26 +186,20 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         var d = new AppSettings();
         SnapScreenEdges = d.SnapScreenEdges;
         SnapWindows = d.SnapWindows;
-        SnapMaxSpeed = d.SnapMaxSpeed;
         SelectStyle(AttractionStyle.Snap);
     }
 
     /// <summary>A slider value as whole pixels, rounded as when saved.</summary>
     private static int Px(double v) => (int)Math.Round(v, MidpointRounding.AwayFromZero);
 
-    /// <summary>After a distance changed: remembers custom distances (UI-068) and updates the style shown.</summary>
-    private void DistancesChanged()
+    /// <summary>After a Fine-tune value changed: remembers custom values (UI-068) and updates the style shown.</summary>
+    private void TuningChanged()
     {
         if (!_applyingStyle)
         {
             _customChosen = false;
-            var d = Px(SnapDistance);
-            var b = Px(SnapBreakaway);
-            if (!_loading && AttractionPresets.Match(d, b) == AttractionStyle.Custom)
-            {
-                _customDistance = d;
-                _customBreakaway = b;
-            }
+            var t = Tuning;
+            if (!_loading && AttractionPresets.Match(t) == AttractionStyle.Custom) _custom = t;
         }
         OnPropertyChanged(nameof(AttractionStyleIndex));
         Touch();
@@ -237,9 +236,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         Touch();
     }
     partial void OnFlyoutBackdropChanged(FlyoutBackdrop value) => Touch();
-    partial void OnSnapDistanceChanged(double value) => DistancesChanged();
-    partial void OnSnapBreakawayChanged(double value) => DistancesChanged();
-    partial void OnSnapMaxSpeedChanged(double value) => Touch();
+    partial void OnSnapDistanceChanged(double value) => TuningChanged();
+    partial void OnSnapBreakawayChanged(double value) => TuningChanged();
+    partial void OnSnapMaxSpeedChanged(double value) => TuningChanged();
     partial void OnSnapScreenEdgesChanged(bool value) => Touch();
     partial void OnSnapWindowsChanged(bool value) => Touch();
     partial void OnLoggingVerboseChanged(bool value) => Touch();
@@ -255,8 +254,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 var read = _store.Read();
                 _current = read.Settings;
                 _loadedWriteUtc = _store.LastWriteUtc;
-                _customDistance = _current.SnapCustomDistancePx;
-                _customBreakaway = _current.SnapCustomBreakawayPx;
+                _custom = _current.SnapCustom;
                 _customChosen = false;
                 FileState = read.State;
                 FileError = read.Error;
@@ -267,13 +265,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 SnapEnabled = _current.SnapEnabled;
                 SnapDistance = _current.SnapDistancePx;
                 SnapBreakaway = _current.SnapBreakawayPx;
-                // Distances saved as custom by hand count as the remembered custom ones when nothing else was saved.
-                if (_customDistance is null && AttractionPresets.Match(_current.SnapDistancePx, _current.SnapBreakawayPx) == AttractionStyle.Custom)
-                {
-                    _customDistance = _current.SnapDistancePx;
-                    _customBreakaway = _current.SnapBreakawayPx;
-                }
                 SnapMaxSpeed = _current.SnapMaxSpeed;
+                // Values set to no preset by hand count as the remembered custom ones when nothing else was saved.
+                var saved = new AttractionTuning(_current.SnapDistancePx, _current.SnapBreakawayPx, _current.SnapMaxSpeed);
+                if (_custom is null && AttractionPresets.Match(saved) == AttractionStyle.Custom) _custom = saved;
                 SnapScreenEdges = _current.SnapScreenEdges;
                 SnapWindows = _current.SnapWindows;
                 FlyoutBackdrop = _current.FlyoutBackdrop;
@@ -326,8 +321,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             s.SnapMaxSpeed = AppSettings.ClampSpeed((int)Math.Round(SnapMaxSpeed, MidpointRounding.AwayFromZero));
             s.SnapScreenEdges = SnapScreenEdges;
             s.SnapWindows = SnapWindows;
-            s.SnapCustomDistancePx = _customDistance;
-            s.SnapCustomBreakawayPx = _customBreakaway;
+            s.SnapCustom = _custom;
             s.FlyoutBackdrop = FlyoutBackdrop;
             s.LoggingVerbose = LoggingVerbose;
             s.ExcludedApps = ExcludedApps.ToList();
