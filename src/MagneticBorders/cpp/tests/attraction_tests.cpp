@@ -456,3 +456,50 @@ TEST(Attraction, AlignedNeedsTheFacingEdgeVisible) {  // SNAP-034, SNAP-038
     Attraction hidden(only(false, true), {make_target(kW, cover)}, kWork, {});
     EXPECT_EQ(hidden.update(free, 100).l, 305);
 }
+
+namespace {
+/// A ends at x = 100 and B starts at x = 200 + gap: the slot between them is a 100 px window plus the gap.
+std::vector<Rect> slot(int gap) { return {{0, 300, 100, 600}, {200 + gap, 300, 300 + gap, 600}}; }
+}  // namespace
+
+TEST(Attraction, ABreakawayNeverHoldsALineBackAgainstIt) {  // SNAP-044
+    // Without the pointer hold the window jumps to the free position on release. It must not jump back either.
+    Rig r(slot(0));
+    int last = 100;
+    for (int l = 101; l <= 300; ++l) {
+        const Rect out = r.step(box(l, 400));
+        EXPECT_GE(out.l, last) << "free left " << l;
+        last = out.l;
+    }
+    EXPECT_EQ(last, 300);
+}
+
+TEST(Attraction, ALineAheadMayHoldRightAfterABreakaway) {  // SNAP-044
+    Rig r(slot(40));
+    (void)r.step(box(101, 400));              // held on A at 100
+    EXPECT_EQ(r.step(box(125, 400)).l, 125);  // broke away
+    EXPECT_EQ(r.step(box(126, 400)),
+              box(140, 400));  // B at 240 is 14 px ahead: the right edge holds it
+    EXPECT_TRUE(r.a.held_x());
+}
+
+TEST(Attraction, TheBreakawayGuardEndsAfterThePullInDistance) {  // SNAP-044
+    Rig r(slot(80));
+    (void)r.step(box(101, 400));  // held on A at 100
+    (void)r.step(box(125, 400));  // broke away to the right
+    (void)r.step(box(126, 400));  // the guard starts at 126
+    (void)r.step(
+        box(143, 400));  // 17 px on: the guard ends, and A (43 px away) is no longer blocked
+    EXPECT_EQ(r.step(box(110, 400)).l, 100);  // coming back, A holds again
+}
+
+TEST(Attraction, TheGuardWorksOnEachAxis) {  // SNAP-021, SNAP-044
+    Rig r({{300, 0, 600, 100},
+           {300, 200, 600, 300}});  // a 100 px tall slot between y = 100 and y = 200
+    int last = 100;
+    for (int t = 101; t <= 300; ++t) {
+        const Rect out = r.step(box(400, t));
+        EXPECT_GE(out.t, last) << "free top " << t;
+        last = out.t;
+    }
+}
