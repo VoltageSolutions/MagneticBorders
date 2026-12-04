@@ -2,7 +2,7 @@
 
 When a window is resized by its edge, every window with an edge on the same line resizes with it. Magnetic coupling is detected from geometry only, uses visual frames in physical pixels, clamps at learned minimum sizes, and snaps the dragged window back on release if it went past the clamp.
 
-The rule IDs keep the `RESIZE` prefix so that old references stay valid. The settings keys keep the `glue` name too.
+The rule IDs use the `RESIZE` prefix, and the settings keys are under `coupling`.
 
 ## Which windows take part
 
@@ -28,7 +28,7 @@ A window is eligible when all of these hold.
 | RESIZE-011 | Rects must be `{left, top, right, bottom}` with right and bottom exclusive. |
 | RESIZE-012 | The mover must convert a frame to a window rect with the border offsets cached at snapshot time. |
 | RESIZE-013 | The process must be Per-Monitor DPI aware V2. |
-| RESIZE-014 | The tolerance must be `round(glue.tolerance_px * dpi / 96)` for the dragged window's monitor. |
+| RESIZE-014 | The tolerance must be `round(coupling.tolerance_px * dpi / 96)` for the dragged window's monitor. |
 
 ## Classifying a drag
 
@@ -38,7 +38,7 @@ A window is eligible when all of these hold.
 | RESIZE-016 | A drag whose first location change leaves width and height unchanged must be treated as a move and ignored. |
 | RESIZE-017 | For a resize, the grabbed edges must be the sides whose coordinate changed: at most one horizontal and one vertical edge. |
 | RESIZE-018 | A drag of an ineligible window must be ignored. |
-| RESIZE-019 | When Magnetic coupling is not active, no drag may be handled. It is active only when `enabled` is true and `glue.enabled` is true. |
+| RESIZE-019 | When Magnetic coupling is not active, no drag may be handled. It is active only when `enabled` is true and `coupling.enabled` is true. |
 
 ## Seams
 

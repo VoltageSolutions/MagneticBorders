@@ -9,7 +9,7 @@ mod ports;
 mod settings;
 
 pub use controller::DragController;
-pub use live::{Live, SnapOptions};
+pub use live::{AttractionOptions, Live};
 pub use pipe::{handle_request, Action, EngineState, Reply};
 pub use ports::{
     Clock, DragEvents, EngineEvents, Log, PointerEvents, PointerHook, Snapshot, Timer, TimerKind, WindowInventory,

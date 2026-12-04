@@ -6,7 +6,7 @@ This page explains every type in `src/MagneticBorders/cpp/` so the code can be r
 
 | Folder | CMake target | Layer | Depends on |
 |---|---|---|---|
-| `src/MagneticBorders/cpp/core/` | `mb_core` | Domain: rectangles, seams, the glue algorithm, the attraction algorithm. No OS types. | nothing |
+| `src/MagneticBorders/cpp/core/` | `mb_core` | Domain: rectangles, seams, the coupling algorithm, the attraction algorithm. No OS types. | nothing |
 | `src/MagneticBorders/cpp/app/` | `mb_app` | Ports (pure virtual), `DragController`, settings, pipe protocol. No Win32 types. | `core` |
 | `src/MagneticBorders/cpp/win32/` | `mb_win32` | Adapters for the ports, hooks, tray, pipe, RAII handles. | `app`, `core` |
 | `src/MagneticBorders/cpp/host/` | `magnetic_borders` | Composition root (`engine_app.cpp`), `main.cpp`, manifest, resources. | all |
@@ -24,14 +24,14 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `Edge` | enum | `core/geometry.hpp` | `Left`, `Top`, `Right`, `Bottom`. | `opposite`, `edge_coord`, `with_edge` |
 | `opposite`, `is_vertical_line`, `edge_coord`, `with_edge` | free functions | `core/geometry.hpp` | Edge helpers: facing edge, axis test, read an edge, replace an edge. | `Seam`, `DragController` |
 | `WinInfo` | struct | `core/geometry.hpp` | One window: id, visual frame, minimum size. | `Snapshot`, `build_seam` |
-| `Config` | struct | `core/geometry.hpp` | Glue tolerance in pixels for seam building. | `build_seam` |
+| `Config` | struct | `core/geometry.hpp` | Coupling tolerance in pixels for seam building. | `build_seam` |
 | `Move` | struct | `core/geometry.hpp` | A requested new frame for one window. | `Plan`, `WindowMover` |
 | `Side` | enum | `core/seam.hpp` | Which edge of a member sits on the seam (`Same` or `Opposite`). | `SeamMember` |
-| `SeamMember` | struct | `core/seam.hpp` | A glued window: side, offset `d`, start frame, minimums. | `Seam` |
-| `Seam` | struct | `core/seam.hpp` | The dragged edge plus every glued member. | `DragController` |
+| `SeamMember` | struct | `core/seam.hpp` | A coupled window: side, offset `d`, start frame, minimums. | `Seam` |
+| `Seam` | struct | `core/seam.hpp` | The dragged edge plus every coupled member. | `DragController` |
 | `Plan` | struct | `core/seam.hpp` | Member moves and the clamped dragged-edge position. | `propagate` |
 | `moving_edge` | free function | `core/seam.hpp` | The member edge that follows the dragged edge. | `propagate` |
-| `build_seam` | free function | `core/seam.cpp` | Finds glued windows, with the stacking closure. | `DragController::classify`, fixture runner |
+| `build_seam` | free function | `core/seam.cpp` | Finds coupled windows, with the stacking closure. | `DragController::classify`, fixture runner |
 | `Point` | struct | `core/geometry.hpp` | Screen point `x,y`. | `PointerDrag`, `PointerEvents` |
 | `TargetKind`, `ReleaseReason` | enums | `core/attraction.hpp` | Screen edge, edge to edge, or aligned; breakaway or target gone. | `Attraction`, logging |
 | `AttractionConfig` | struct | `core/attraction.hpp` | Pull-in, breakaway, and speed, already scaled to physical pixels. | `Attraction` |
@@ -56,9 +56,9 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `PointerEvents` | port | `app/ports.hpp` | Receives mouse movements and button releases during a move. | `DragController`, `Win32PointerHook` |
 | `PointerHook` | port | `app/ports.hpp` | Starts and stops the mouse hook and reads the cursor. | `Win32PointerHook` |
 | `DragEvents` | port | `app/ports.hpp` | Receives start, location change, and end of a drag. | `DragController`, `WinEventSource` |
-| `SnapOptions`, `ControllerOptions` | structs | `app/drag_controller.hpp` | Attraction settings; tolerance, build name, verbose flag, and snap options. | `EngineApp` |
+| `AttractionOptions`, `ControllerOptions` | structs | `app/drag_controller.hpp` | Attraction settings; tolerance, build name, verbose flag, and attraction options. | `EngineApp` |
 | `DragController` | class | `app/drag_controller.hpp` | The drag state machine (`Idle`, `Classifying`, `Resizing`, `Moving`, `Ignoring`). `set_verbose` turns the `diag:` lines on and off. | all ports, `build_seam`, `propagate` |
-| `Settings` | struct | `app/settings.hpp` | Parsed `settings.json` with defaults. `glue_active()` is `enabled && glue_enabled`. | `parse_settings`, `EngineApp` |
+| `Settings` | struct | `app/settings.hpp` | Parsed `settings.json` with defaults. `coupling_active()` is `enabled && coupling_enabled`. | `parse_settings`, `EngineApp` |
 | `parse_settings` | free function | `app/settings.cpp` | Tolerant, clamping parser. Returns nothing for non-objects. | `EngineApp::reload_settings` |
 | `drag_diag::pointer_hold_line`, `drag_diag::pointer_release_line` | free functions | `app/diagnostics.hpp` | Text of the verbose `diag: pointer` lines. | `DragController` |
 | `with_enabled` | free function | `app/settings.cpp` | Returns the settings text with the top-level `enabled` key set and every other key kept. Returns nothing for non-objects. | `EngineApp::toggle_enabled` |
@@ -126,7 +126,7 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 
 ## Follow one drag through the code
 
-This section traces a right-edge resize of window A with window B glued on its right. Everything runs on the UI thread.
+This section traces a right-edge resize of window A with window B coupled on its right. Everything runs on the UI thread.
 
 1. **Hook.** `EngineApp::run` created `WinEventSource` with the controller as its `DragEvents` sink. The permanent hook watches `EVENT_SYSTEM_MOVESIZESTART` to `EVENT_SYSTEM_MOVESIZEEND`.
 2. **Start.** `WinEventSource::on_win_event` finds the thread's instance in `t_instance` and calls `WinEventSource::handle`. For the start event, `handle` installs a per-drag `EVENT_OBJECT_LOCATIONCHANGE` hook scoped to the window's process, then calls `DragController::on_move_size_start`.
@@ -145,7 +145,7 @@ This section traces a right-edge resize of window A with window B glued on its r
 1. `EngineApp::run` creates `SettingsWatcher` on `win32::data_dir()`. Its thread waits on `FindFirstChangeNotification` and only posts `kMsgSettingsChanged` to the message window.
 2. `EngineApp::on_message` starts a 100 ms `kTimerReload` timer, so bursts of writes collapse into one reload.
 3. When it fires, `reload_settings(false)` calls `read_settings_file` and `parse_settings`. A missing file gives `Settings{}`. A file that is not a JSON object keeps the previous settings and logs a warning.
-4. `apply_settings` stores the settings, calls `WindowRegistry::set_excluded`, and calls `refresh_glue` (which calls `DragController::set_glue_active` and `set_glue_tolerance`).
+4. `apply_settings` stores the settings, calls `WindowRegistry::set_excluded`, and calls `refresh_coupling` (which calls `DragController::set_coupling_active` and `set_coupling_tolerance`).
 5. The controller uses the new values from the next drag.
 
 **Pipe.**

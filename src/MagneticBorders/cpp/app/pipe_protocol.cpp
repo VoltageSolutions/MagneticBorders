@@ -25,11 +25,11 @@ PipeReply handle_pipe_request(std::string_view request_line, const EngineStatus&
              {"version", st.version},
              {"pid", st.pid},
              {"enabled", st.settings.enabled},
-             {"glue",
-              {{"enabled", st.settings.glue_enabled},
-               {"tolerance_px", st.settings.glue_tolerance_px}}},
+             {"coupling",
+              {{"enabled", st.settings.coupling_enabled},
+               {"tolerance_px", st.settings.coupling_tolerance_px}}},
              {"drags", st.drags},
-             {"glued_drags", st.glued_drags},
+             {"coupled_drags", st.coupled_drags},
              {"uptime_s", st.uptime_s}};
     } else if (cmd == "reload") {
         r = {{"ok", true}};

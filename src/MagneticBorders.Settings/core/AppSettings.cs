@@ -29,24 +29,24 @@ public sealed class AppSettings
 
     /// <summary>Master switch (JSON "enabled").</summary>
     public bool Enabled { get; set; } = true;
-    /// <summary>Magnetic coupling on or off (JSON "glue.enabled").</summary>
-    public bool GlueEnabled { get; set; } = true;
-    /// <summary>Coupling detection zone in pixels (JSON "glue.tolerance_px"), 0 to MaxZone.</summary>
-    public int GlueTolerancePx { get; set; } = 12;
-    /// <summary>Magnetic attraction on or off (JSON "snap.enabled").</summary>
-    public bool SnapEnabled { get; set; } = true;
-    /// <summary>Pull-in distance in pixels (JSON "snap.distance_px"), 0 to MaxZone.</summary>
-    public int SnapDistancePx { get; set; } = 16;
-    /// <summary>Breakaway distance in pixels (JSON "snap.breakaway_px"), 0 to MaxBreakaway.</summary>
-    public int SnapBreakawayPx { get; set; } = 24;
-    /// <summary>Snapping speed in pixels per second (JSON "snap.max_speed"), MinSpeed to MaxSpeed.</summary>
-    public int SnapMaxSpeed { get; set; } = 600;
-    /// <summary>Snap to screen edges (JSON "snap.screen_edges").</summary>
-    public bool SnapScreenEdges { get; set; } = true;
-    /// <summary>Snap to other windows (JSON "snap.windows").</summary>
-    public bool SnapWindows { get; set; } = true;
-    /// <summary>The last custom Fine-tune values (JSON "snap.custom"), or null when none were set (UI-068, CFG-025).</summary>
-    public AttractionTuning? SnapCustom { get; set; }
+    /// <summary>Magnetic coupling on or off (JSON "coupling.enabled").</summary>
+    public bool CouplingEnabled { get; set; } = true;
+    /// <summary>Coupling detection zone in pixels (JSON "coupling.tolerance_px"), 0 to MaxZone.</summary>
+    public int CouplingTolerancePx { get; set; } = 12;
+    /// <summary>Magnetic attraction on or off (JSON "attraction.enabled").</summary>
+    public bool AttractionEnabled { get; set; } = true;
+    /// <summary>Pull-in distance in pixels (JSON "attraction.distance_px"), 0 to MaxZone.</summary>
+    public int AttractionDistancePx { get; set; } = 16;
+    /// <summary>Breakaway distance in pixels (JSON "attraction.breakaway_px"), 0 to MaxBreakaway.</summary>
+    public int AttractionBreakawayPx { get; set; } = 24;
+    /// <summary>Snapping speed in pixels per second (JSON "attraction.max_speed"), MinSpeed to MaxSpeed.</summary>
+    public int AttractionMaxSpeed { get; set; } = 600;
+    /// <summary>Snap to screen edges (JSON "attraction.screen_edges").</summary>
+    public bool AttractionScreenEdges { get; set; } = true;
+    /// <summary>Snap to other windows (JSON "attraction.windows").</summary>
+    public bool AttractionWindows { get; set; } = true;
+    /// <summary>The last custom Fine-tune values (JSON "attraction.custom"), or null when none were set (UI-068, CFG-025).</summary>
+    public AttractionTuning? AttractionCustom { get; set; }
     /// <summary>Executable names whose windows never couple (JSON "excluded_apps").</summary>
     public List<string> ExcludedApps { get; set; } = new();
     /// <summary>Flyout background (JSON "ui.flyout_backdrop").</summary>
@@ -94,25 +94,25 @@ public sealed class AppSettings
         var s = new AppSettings();
         if (root is null) return s;
         s.Enabled = Bool(root["enabled"], s.Enabled);
-        if (root["glue"] is JsonObject g)
+        if (root["coupling"] is JsonObject g)
         {
-            s.GlueEnabled = Bool(g["enabled"], s.GlueEnabled);
-            s.GlueTolerancePx = ClampZone(Int(g["tolerance_px"], s.GlueTolerancePx));
+            s.CouplingEnabled = Bool(g["enabled"], s.CouplingEnabled);
+            s.CouplingTolerancePx = ClampZone(Int(g["tolerance_px"], s.CouplingTolerancePx));
         }
-        if (root["snap"] is JsonObject n)
+        if (root["attraction"] is JsonObject n)
         {
-            s.SnapEnabled = Bool(n["enabled"], s.SnapEnabled);
-            s.SnapDistancePx = ClampZone(Int(n["distance_px"], s.SnapDistancePx));
-            s.SnapBreakawayPx = ClampBreakaway(Int(n["breakaway_px"], s.SnapBreakawayPx));
-            s.SnapMaxSpeed = ClampSpeed(Int(n["max_speed"], s.SnapMaxSpeed));
-            s.SnapScreenEdges = Bool(n["screen_edges"], s.SnapScreenEdges);
-            s.SnapWindows = Bool(n["windows"], s.SnapWindows);
+            s.AttractionEnabled = Bool(n["enabled"], s.AttractionEnabled);
+            s.AttractionDistancePx = ClampZone(Int(n["distance_px"], s.AttractionDistancePx));
+            s.AttractionBreakawayPx = ClampBreakaway(Int(n["breakaway_px"], s.AttractionBreakawayPx));
+            s.AttractionMaxSpeed = ClampSpeed(Int(n["max_speed"], s.AttractionMaxSpeed));
+            s.AttractionScreenEdges = Bool(n["screen_edges"], s.AttractionScreenEdges);
+            s.AttractionWindows = Bool(n["windows"], s.AttractionWindows);
             if (n["custom"] is JsonObject c)
             {
                 var d = Int(c["distance_px"], -1);
                 var b = Int(c["breakaway_px"], -1);
                 var v = Int(c["max_speed"], -1);
-                if (d >= 0 && b >= 0 && v >= 0) s.SnapCustom = new(ClampZone(d), ClampBreakaway(b), ClampSpeed(v));
+                if (d >= 0 && b >= 0 && v >= 0) s.AttractionCustom = new(ClampZone(d), ClampBreakaway(b), ClampSpeed(v));
             }
         }
         if (root["ui"] is JsonObject ui)
@@ -145,19 +145,19 @@ public sealed class AppSettings
         // A file from a newer version keeps its schema number (UI-064).
         if (SchemaOf(root) is not > Schema) root["schema"] = Schema;
         root["enabled"] = Enabled;
-        root["glue"] = Merge(root["glue"], ("enabled", GlueEnabled), ("tolerance_px", ClampZone(GlueTolerancePx)));
-        root["snap"] = Merge(
-            root["snap"],
-            ("enabled", SnapEnabled),
-            ("distance_px", ClampZone(SnapDistancePx)),
-            ("breakaway_px", ClampBreakaway(SnapBreakawayPx)),
-            ("max_speed", ClampSpeed(SnapMaxSpeed)),
-            ("screen_edges", SnapScreenEdges),
-            ("windows", SnapWindows));
-        if (SnapCustom is AttractionTuning c && root["snap"] is JsonObject snap)
+        root["coupling"] = Merge(root["coupling"], ("enabled", CouplingEnabled), ("tolerance_px", ClampZone(CouplingTolerancePx)));
+        root["attraction"] = Merge(
+            root["attraction"],
+            ("enabled", AttractionEnabled),
+            ("distance_px", ClampZone(AttractionDistancePx)),
+            ("breakaway_px", ClampBreakaway(AttractionBreakawayPx)),
+            ("max_speed", ClampSpeed(AttractionMaxSpeed)),
+            ("screen_edges", AttractionScreenEdges),
+            ("windows", AttractionWindows));
+        if (AttractionCustom is AttractionTuning c && root["attraction"] is JsonObject attraction)
         {
-            snap["custom"] = Merge(
-                snap["custom"],
+            attraction["custom"] = Merge(
+                attraction["custom"],
                 ("distance_px", ClampZone(c.DistancePx)),
                 ("breakaway_px", ClampBreakaway(c.BreakawayPx)),
                 ("max_speed", ClampSpeed(c.MaxSpeed)));

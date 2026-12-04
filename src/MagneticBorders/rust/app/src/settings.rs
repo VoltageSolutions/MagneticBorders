@@ -1,6 +1,6 @@
 //! Settings model (schema 1), lenient parsing and the reload rule.
 
-use crate::SnapOptions;
+use crate::AttractionOptions;
 use serde_json::Value;
 
 /// Settings model (schema 1). Unknown keys are ignored here (the settings app preserves them).
@@ -8,23 +8,23 @@ use serde_json::Value;
 pub struct Settings {
     /// Master switch.
     pub enabled: bool,
-    /// Glue feature switch (`glue.enabled`).
-    pub glue_enabled: bool,
-    /// Glue tolerance in pixels, 0 to 64 (`glue.tolerance_px`).
-    pub glue_tolerance_px: i32,
-    /// Magnetic attraction switch (`snap.enabled`).
-    pub snap_enabled: bool,
-    /// Pull-in distance in pixels, 0 to 64 (`snap.distance_px`).
-    pub snap_distance_px: i32,
-    /// Breakaway distance in pixels, 0 to 128 (`snap.breakaway_px`).
-    pub snap_breakaway_px: i32,
-    /// Snapping speed limit in pixels per second, 100 to 5000 (`snap.max_speed`).
-    pub snap_max_speed: i32,
-    /// Work-area sides are targets (`snap.screen_edges`).
-    pub snap_screen_edges: bool,
-    /// Other windows are targets (`snap.windows`).
-    pub snap_windows: bool,
-    /// Executable names whose windows are never glued.
+    /// Coupling feature switch (`coupling.enabled`).
+    pub coupling_enabled: bool,
+    /// Coupling tolerance in pixels, 0 to 64 (`coupling.tolerance_px`).
+    pub coupling_tolerance_px: i32,
+    /// Magnetic attraction switch (`attraction.enabled`).
+    pub attraction_enabled: bool,
+    /// Pull-in distance in pixels, 0 to 64 (`attraction.distance_px`).
+    pub attraction_distance_px: i32,
+    /// Breakaway distance in pixels, 0 to 128 (`attraction.breakaway_px`).
+    pub attraction_breakaway_px: i32,
+    /// Snapping speed limit in pixels per second, 100 to 5000 (`attraction.max_speed`).
+    pub attraction_max_speed: i32,
+    /// Work-area sides are targets (`attraction.screen_edges`).
+    pub attraction_screen_edges: bool,
+    /// Other windows are targets (`attraction.windows`).
+    pub attraction_windows: bool,
+    /// Executable names whose windows are never coupled.
     pub excluded_apps: Vec<String>,
     /// Verbose logging (`logging.verbose`).
     pub logging_verbose: bool,
@@ -34,14 +34,14 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             enabled: true,
-            glue_enabled: true,
-            glue_tolerance_px: 12,
-            snap_enabled: true,
-            snap_distance_px: 16,
-            snap_breakaway_px: 24,
-            snap_max_speed: 600,
-            snap_screen_edges: true,
-            snap_windows: true,
+            coupling_enabled: true,
+            coupling_tolerance_px: 12,
+            attraction_enabled: true,
+            attraction_distance_px: 16,
+            attraction_breakaway_px: 24,
+            attraction_max_speed: 600,
+            attraction_screen_edges: true,
+            attraction_windows: true,
             excluded_apps: vec![],
             logging_verbose: false,
         }
@@ -64,24 +64,24 @@ fn px_of(v: Option<&Value>, d: i32) -> i32 {
 }
 
 impl Settings {
-    /// True when magnetic coupling should act: `enabled` and `glue.enabled` (RESIZE-001).
-    pub fn glue_active(&self) -> bool {
-        self.enabled && self.glue_enabled
+    /// True when magnetic coupling should act: `enabled` and `coupling.enabled` (RESIZE-001).
+    pub fn coupling_active(&self) -> bool {
+        self.enabled && self.coupling_enabled
     }
 
-    /// True when magnetic attraction should act: `enabled` and `snap.enabled` (SNAP-001).
-    pub fn snap_active(&self) -> bool {
-        self.enabled && self.snap_enabled
+    /// True when magnetic attraction should act: `enabled` and `attraction.enabled` (SNAP-001).
+    pub fn attraction_active(&self) -> bool {
+        self.enabled && self.attraction_enabled
     }
 
     /// The magnetic attraction tunables.
-    pub fn snap_options(&self) -> SnapOptions {
-        SnapOptions {
-            distance_px: self.snap_distance_px,
-            breakaway_px: self.snap_breakaway_px,
-            max_speed: self.snap_max_speed,
-            screen_edges: self.snap_screen_edges,
-            windows: self.snap_windows,
+    pub fn attraction_options(&self) -> AttractionOptions {
+        AttractionOptions {
+            distance_px: self.attraction_distance_px,
+            breakaway_px: self.attraction_breakaway_px,
+            max_speed: self.attraction_max_speed,
+            screen_edges: self.attraction_screen_edges,
+            windows: self.attraction_windows,
         }
     }
 
@@ -90,18 +90,18 @@ impl Settings {
     pub fn log_line(&self) -> String {
         let on = |b: bool| if b { "on" } else { "off" };
         format!(
-            "settings: enabled={} magnetic_coupling={} tolerance_px={} magnetic_attraction={} snap_distance_px={} \
-             snap_breakaway_px={} snap_max_speed={} snap_screen_edges={} snap_windows={} excluded_apps={} \
+            "settings: enabled={} magnetic_coupling={} tolerance_px={} magnetic_attraction={} attraction_distance_px={} \
+             attraction_breakaway_px={} attraction_max_speed={} attraction_screen_edges={} attraction_windows={} excluded_apps={} \
              verbose_logging={}",
             self.enabled,
-            on(self.glue_enabled),
-            self.glue_tolerance_px,
-            on(self.snap_enabled),
-            self.snap_distance_px,
-            self.snap_breakaway_px,
-            self.snap_max_speed,
-            on(self.snap_screen_edges),
-            on(self.snap_windows),
+            on(self.coupling_enabled),
+            self.coupling_tolerance_px,
+            on(self.attraction_enabled),
+            self.attraction_distance_px,
+            self.attraction_breakaway_px,
+            self.attraction_max_speed,
+            on(self.attraction_screen_edges),
+            on(self.attraction_windows),
             self.excluded_apps.len(),
             on(self.logging_verbose),
         )
@@ -113,11 +113,9 @@ impl Settings {
         let v: Value = serde_json::from_str(text.trim_start_matches('\u{feff}')).map_err(|e| e.to_string())?;
         let Some(root) = v.as_object() else { return Err("settings root is not an object".into()) };
         let d = Settings::default();
-        let glue = root.get("glue").and_then(Value::as_object);
-        let snap = root.get("snap").and_then(Value::as_object);
+        let coupling = root.get("coupling").and_then(Value::as_object);
+        let attraction = root.get("attraction").and_then(Value::as_object);
         let logging = root.get("logging").and_then(Value::as_object);
-        // legacy Prototype 1 flat key as a fallback
-        let legacy_tol = px_of(root.get("glue_tolerance_px"), d.glue_tolerance_px);
         let excluded = root
             .get("excluded_apps")
             .and_then(Value::as_array)
@@ -125,14 +123,24 @@ impl Settings {
             .unwrap_or(d.excluded_apps.clone());
         Ok(Settings {
             enabled: bool_of(root.get("enabled"), d.enabled),
-            glue_enabled: bool_of(glue.and_then(|g| g.get("enabled")), d.glue_enabled),
-            glue_tolerance_px: px_of(glue.and_then(|g| g.get("tolerance_px")), legacy_tol),
-            snap_enabled: bool_of(snap.and_then(|g| g.get("enabled")), d.snap_enabled),
-            snap_distance_px: px_of(snap.and_then(|g| g.get("distance_px")), d.snap_distance_px),
-            snap_breakaway_px: int_of(snap.and_then(|g| g.get("breakaway_px")), d.snap_breakaway_px, 0, 128),
-            snap_max_speed: int_of(snap.and_then(|g| g.get("max_speed")), d.snap_max_speed, 100, 5000),
-            snap_screen_edges: bool_of(snap.and_then(|g| g.get("screen_edges")), d.snap_screen_edges),
-            snap_windows: bool_of(snap.and_then(|g| g.get("windows")), d.snap_windows),
+            coupling_enabled: bool_of(coupling.and_then(|c| c.get("enabled")), d.coupling_enabled),
+            coupling_tolerance_px: px_of(coupling.and_then(|c| c.get("tolerance_px")), d.coupling_tolerance_px),
+            attraction_enabled: bool_of(attraction.and_then(|a| a.get("enabled")), d.attraction_enabled),
+            attraction_distance_px: px_of(attraction.and_then(|a| a.get("distance_px")), d.attraction_distance_px),
+            attraction_breakaway_px: int_of(
+                attraction.and_then(|a| a.get("breakaway_px")),
+                d.attraction_breakaway_px,
+                0,
+                128,
+            ),
+            attraction_max_speed: int_of(
+                attraction.and_then(|a| a.get("max_speed")),
+                d.attraction_max_speed,
+                100,
+                5000,
+            ),
+            attraction_screen_edges: bool_of(attraction.and_then(|a| a.get("screen_edges")), d.attraction_screen_edges),
+            attraction_windows: bool_of(attraction.and_then(|a| a.get("windows")), d.attraction_windows),
             excluded_apps: excluded,
             logging_verbose: bool_of(logging.and_then(|g| g.get("verbose")), d.logging_verbose),
         })
@@ -181,12 +189,12 @@ mod tests {
     #[test]
     fn full_file() {
         let s = Settings::parse(
-            r#"{"schema":1,"enabled":false,"glue":{"enabled":false,"tolerance_px":30},
-            "snap":{"enabled":false,"distance_px":5},"excluded_apps":["b.exe"],"x":1}"#,
+            r#"{"schema":1,"enabled":false,"coupling":{"enabled":false,"tolerance_px":30},
+            "attraction":{"enabled":false,"distance_px":5},"excluded_apps":["b.exe"],"x":1}"#,
         )
         .unwrap();
-        assert!(!s.enabled && !s.glue_enabled && !s.snap_enabled);
-        assert_eq!((s.glue_tolerance_px, s.snap_distance_px), (30, 5));
+        assert!(!s.enabled && !s.coupling_enabled && !s.attraction_enabled);
+        assert_eq!((s.coupling_tolerance_px, s.attraction_distance_px), (30, 5));
         assert_eq!(s.excluded_apps, vec!["b.exe".to_string()]);
     }
 
@@ -201,64 +209,69 @@ mod tests {
 
     #[test]
     fn partial_file_and_clamp() {
-        let s = Settings::parse(r#"{"glue":{"tolerance_px":500},"snap":{"distance_px":-3}}"#).unwrap();
-        assert_eq!(s.glue_tolerance_px, 64);
-        assert_eq!(s.snap_distance_px, 0);
-        assert!(s.enabled && s.glue_enabled);
+        let s = Settings::parse(r#"{"coupling":{"tolerance_px":500},"attraction":{"distance_px":-3}}"#).unwrap();
+        assert_eq!(s.coupling_tolerance_px, 64);
+        assert_eq!(s.attraction_distance_px, 0);
+        assert!(s.enabled && s.coupling_enabled);
     }
 
     #[test]
-    fn snap_keys_parse_and_clamp() {
-        let s = Settings::parse(r#"{"snap":{"breakaway_px":500,"max_speed":10,"screen_edges":false,"windows":false}}"#)
-            .unwrap();
-        assert_eq!((s.snap_breakaway_px, s.snap_max_speed), (128, 100));
-        assert!(!s.snap_screen_edges && !s.snap_windows);
-        let s = Settings::parse(r#"{"snap":{"breakaway_px":-1,"max_speed":9000.4}}"#).unwrap();
-        assert_eq!((s.snap_breakaway_px, s.snap_max_speed), (0, 5000));
+    fn attraction_keys_parse_and_clamp() {
+        let s = Settings::parse(
+            r#"{"attraction":{"breakaway_px":500,"max_speed":10,"screen_edges":false,"windows":false}}"#,
+        )
+        .unwrap();
+        assert_eq!((s.attraction_breakaway_px, s.attraction_max_speed), (128, 100));
+        assert!(!s.attraction_screen_edges && !s.attraction_windows);
+        let s = Settings::parse(r#"{"attraction":{"breakaway_px":-1,"max_speed":9000.4}}"#).unwrap();
+        assert_eq!((s.attraction_breakaway_px, s.attraction_max_speed), (0, 5000));
         let d = Settings::default();
-        assert_eq!((d.snap_breakaway_px, d.snap_max_speed, d.snap_screen_edges, d.snap_windows), (24, 600, true, true));
+        assert_eq!(
+            (d.attraction_breakaway_px, d.attraction_max_speed, d.attraction_screen_edges, d.attraction_windows),
+            (24, 600, true, true)
+        );
     }
 
     #[test]
     fn activity_needs_the_master_switch_and_the_feature_switch() {
         let s = Settings::default();
-        assert!(s.glue_active() && s.snap_active());
+        assert!(s.coupling_active() && s.attraction_active());
         let off = Settings { enabled: false, ..Settings::default() };
-        assert!(!off.glue_active() && !off.snap_active());
-        let snap_off = Settings { snap_enabled: false, ..Settings::default() };
-        assert!(snap_off.glue_active() && !snap_off.snap_active());
-        let glue_off = Settings { glue_enabled: false, ..Settings::default() };
-        assert!(!glue_off.glue_active() && glue_off.snap_active());
+        assert!(!off.coupling_active() && !off.attraction_active());
+        let attraction_off = Settings { attraction_enabled: false, ..Settings::default() };
+        assert!(attraction_off.coupling_active() && !attraction_off.attraction_active());
+        let coupling_off = Settings { coupling_enabled: false, ..Settings::default() };
+        assert!(!coupling_off.coupling_active() && coupling_off.attraction_active());
     }
 
     #[test]
-    fn snap_options_mirror_the_snap_keys() {
+    fn attraction_options_mirror_the_attraction_keys() {
         let s = Settings {
-            snap_distance_px: 5,
-            snap_breakaway_px: 6,
-            snap_max_speed: 700,
-            snap_screen_edges: false,
-            snap_windows: false,
+            attraction_distance_px: 5,
+            attraction_breakaway_px: 6,
+            attraction_max_speed: 700,
+            attraction_screen_edges: false,
+            attraction_windows: false,
             ..Settings::default()
         };
         assert_eq!(
-            s.snap_options(),
-            SnapOptions { distance_px: 5, breakaway_px: 6, max_speed: 700, screen_edges: false, windows: false }
+            s.attraction_options(),
+            AttractionOptions { distance_px: 5, breakaway_px: 6, max_speed: 700, screen_edges: false, windows: false }
         );
-        assert_eq!(Settings::default().snap_options(), SnapOptions::default());
+        assert_eq!(Settings::default().attraction_options(), AttractionOptions::default());
     }
 
     #[test]
     fn wrong_types_fall_back() {
-        let s = Settings::parse(r#"{"enabled":"yes","glue":5,"excluded_apps":[1,"a.exe",""]}"#).unwrap();
+        let s = Settings::parse(r#"{"enabled":"yes","coupling":5,"excluded_apps":[1,"a.exe",""]}"#).unwrap();
         assert!(s.enabled);
-        assert_eq!(s.glue_tolerance_px, 12);
+        assert_eq!(s.coupling_tolerance_px, 12);
         assert_eq!(s.excluded_apps, vec!["a.exe".to_string()]);
     }
 
     #[test]
     fn with_enabled_preserves_unknown_keys() {
-        let input = r#"{"schema":1,"enabled":true,"future":{"a":[1,2,{"b":null}]},"glue":{"enabled":true,"tolerance_px":12,"x":"y"},"zzz":"last"}"#;
+        let input = r#"{"schema":1,"enabled":true,"future":{"a":[1,2,{"b":null}]},"coupling":{"enabled":true,"tolerance_px":12,"x":"y"},"zzz":"last"}"#;
         let out = with_enabled(input, false).unwrap();
         let mut expected: Value = serde_json::from_str(input).unwrap();
         expected["enabled"] = Value::Bool(false);
@@ -278,13 +291,8 @@ mod tests {
     }
 
     #[test]
-    fn legacy_flat_tolerance() {
-        assert_eq!(Settings::parse(r#"{"glue_tolerance_px":20}"#).unwrap().glue_tolerance_px, 20);
-    }
-
-    #[test]
     fn bad_json_keeps_previous() {
-        let prev = Settings { glue_tolerance_px: 33, ..Settings::default() };
+        let prev = Settings { coupling_tolerance_px: 33, ..Settings::default() };
         let (s, w) = apply_reload(&prev, Ok(Some("{ nope".into())));
         assert_eq!(s, prev);
         assert!(w.is_some());
@@ -324,11 +332,11 @@ mod tests {
 
     #[test]
     fn fractional_pixels_round_to_the_nearest_integer() {
-        let s = Settings::parse(r#"{"glue":{"tolerance_px":12.6},"snap":{"distance_px":3.2}}"#).unwrap();
-        assert_eq!((s.glue_tolerance_px, s.snap_distance_px), (13, 3));
+        let s = Settings::parse(r#"{"coupling":{"tolerance_px":12.6},"attraction":{"distance_px":3.2}}"#).unwrap();
+        assert_eq!((s.coupling_tolerance_px, s.attraction_distance_px), (13, 3));
         // CFG-024: halves round away from zero.
-        let s = Settings::parse(r#"{"glue":{"tolerance_px":12.5},"snap":{"max_speed":99.5}}"#).unwrap();
-        assert_eq!((s.glue_tolerance_px, s.snap_max_speed), (13, 100));
+        let s = Settings::parse(r#"{"coupling":{"tolerance_px":12.5},"attraction":{"max_speed":99.5}}"#).unwrap();
+        assert_eq!((s.coupling_tolerance_px, s.attraction_max_speed), (13, 100));
     }
 
     #[test]
@@ -346,7 +354,7 @@ mod tests {
 
     #[test]
     fn read_error_warns_and_keeps_previous() {
-        let prev = Settings { snap_distance_px: 7, ..Settings::default() };
+        let prev = Settings { attraction_distance_px: 7, ..Settings::default() };
         let (s, w) = apply_reload(&prev, Err("locked".into()));
         assert_eq!(s, prev);
         assert!(w.unwrap().contains("read error"));
@@ -363,8 +371,8 @@ mod tests {
         let s = Settings { excluded_apps: vec!["a.exe".into()], ..Settings::default() };
         assert_eq!(
             s.log_line(),
-            "settings: enabled=true magnetic_coupling=on tolerance_px=12 magnetic_attraction=on snap_distance_px=16 \
-             snap_breakaway_px=24 snap_max_speed=600 snap_screen_edges=on snap_windows=on excluded_apps=1 \
+            "settings: enabled=true magnetic_coupling=on tolerance_px=12 magnetic_attraction=on attraction_distance_px=16 \
+             attraction_breakaway_px=24 attraction_max_speed=600 attraction_screen_edges=on attraction_windows=on excluded_apps=1 \
              verbose_logging=off"
         );
     }

@@ -10,7 +10,7 @@ Any window edge within the detection zone of the edge being dragged joins the dr
 
 ## D-002: No modifier keys, ever
 
-Shift and Ctrl belong to FancyZones during a drag, and Alt or Win belong to Grab And Move. The engines never read key state and never register a default hotkey. An earlier draft used Alt to break the glue, which collided with Grab And Move.
+Shift and Ctrl belong to FancyZones during a drag, and Alt or Win belong to Grab And Move. The engines never read key state and never register a default hotkey. An earlier draft used Alt to break the coupling, which collided with Grab And Move.
 
 ## D-003: An out-of-process helper, not a window manager
 
@@ -58,7 +58,7 @@ A horseshoe magnet at 45 degrees with two sparks, following Microsoft's app icon
 
 ## D-014: User-facing names
 
-The two features are called **Magnetic coupling** and **Magnetic attraction** everywhere a person reads them: the flyout, the settings window, the docs, and the logs. Magnetic coupling makes touching window borders into a seam that resizes together. Magnetic attraction snaps a window against a screen edge or another window while you move or resize it. The settings keys stay `glue.*` and `snap.*` so saved files keep working, and the spec IDs use the `RESIZE` prefix. "Glue" is no longer a user-facing word. "Seam" is fine.
+The two features are called **Magnetic coupling** and **Magnetic attraction** everywhere a person reads them: the flyout, the settings window, the docs, and the logs. Magnetic coupling makes touching window borders into a seam that resizes together. Magnetic attraction snaps a window against a screen edge or another window while you move or resize it. The settings keys, the pipe fields, and the code use the same words: `coupling` and `attraction`. The spec IDs use the `RESIZE` and `SNAP` prefixes. "Seam" is fine.
 
 ## D-015: No pause, one Enabled switch
 

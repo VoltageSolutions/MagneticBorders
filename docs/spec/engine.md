@@ -57,7 +57,7 @@ Each build is a background Windows app with a notification area icon, a context 
 |---|---|
 | ENG-050 | The log file must be `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`, where `<engine>` is `cpp` or `rust`. |
 | ENG-051 | The engine must truncate the log file at startup if it is larger than 1 MB. |
-| ENG-052 | The engine must count `drags` (resize drags seen) and `glued_drags` (drags that built a seam). |
+| ENG-052 | The engine must count `drags` (resize drags seen) and `coupled_drags` (drags that built a seam). |
 | ENG-053 | The version must come from one source per build system (see [CONTRIBUTING.md](https://github.com/VoltageSolutions/MagneticBorders/blob/main/CONTRIBUTING.md#versioning)). |
 | ENG-054 | While running, a log file that grows past 8 MB must be renamed to `<engine>.log.1`, replacing an older one, and a new `<engine>.log` started. |
 
@@ -99,7 +99,7 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-094 | With verbose logging on, every throttled batch of a resize must write `apply`, then ` <edge>=<pos> clamp=<pos> members=<count>` per seam. |
 | ENG-095 | When Settle fires during a resize, the engine must write `settled +<ms>`, then ` <edge>=<pos> clamp=<pos> gap=<px>` per seam, then ` id<id> req=<w>x<h> got=<w>x<h>` per member whose size differs from the request, in id order. |
 | ENG-096 | The end of a resize must write `resize end id=<id> ok`, or `resize end id=<id> snapped-back` when the dragged edge was moved to the clamp. When Verify fires, the engine must write `end +<ms> ok`, or `end +<ms> fixed` followed by the ENG-095 member details and ` dragged <edge>=<pos> want=<pos>` per seam whose dragged edge is off the clamp. When the resize attracted an edge, ` snaps=<n>` follows `ok` or `snapped-back`. A resize without a seam writes only the `resize end` line. |
-| ENG-097 | Loading settings at startup, and every change on reload, must write `settings: enabled=<true or false> magnetic_coupling=<on or off> tolerance_px=<n> magnetic_attraction=<on or off> snap_distance_px=<n> snap_breakaway_px=<n> snap_max_speed=<n> snap_screen_edges=<on or off> snap_windows=<on or off> excluded_apps=<count> verbose_logging=<on or off>`. |
+| ENG-097 | Loading settings at startup, and every change on reload, must write `settings: enabled=<true or false> magnetic_coupling=<on or off> tolerance_px=<n> magnetic_attraction=<on or off> attraction_distance_px=<n> attraction_breakaway_px=<n> attraction_max_speed=<n> attraction_screen_edges=<on or off> attraction_windows=<on or off> excluded_apps=<count> verbose_logging=<on or off>`. |
 
 ### Capture a log
 

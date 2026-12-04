@@ -21,7 +21,7 @@ struct Snapshot {
     /// Every visible, uncloaked, not minimized top-level window that hides what is below it, in z-order from the top,
     /// on any monitor. Magnetic attraction uses it to find which parts of other windows can be seen (SNAP-038).
     std::vector<std::pair<WindowId, Rect>> stack;
-    /// DPI of the dragged window divided by 96; scales the glue tolerance and the snap distances.
+    /// DPI of the dragged window divided by 96; scales the coupling tolerance and the snap distances.
     double dpi_scale{1.0};
 };
 

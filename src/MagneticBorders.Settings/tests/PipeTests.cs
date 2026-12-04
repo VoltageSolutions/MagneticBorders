@@ -56,20 +56,20 @@ public class PipeResponseParseTests
         Assert.Equal("", s.Version);
         Assert.Equal(0, s.Pid);
         Assert.True(s.Enabled);
-        Assert.True(s.GlueEnabled);
+        Assert.True(s.CouplingEnabled);
         Assert.Equal(0, s.TolerancePx);
         Assert.Equal(0, s.Drags);
-        Assert.Equal(0, s.GluedDrags);
+        Assert.Equal(0, s.CoupledDrags);
         Assert.Equal(0, s.UptimeSeconds);
     }
 
     [Fact]
-    public void FullStatus_ParsesGlueObject()
+    public void FullStatus_ParsesCouplingObject()
     {
         var s = PipeResponse.Parse("{\"ok\":true,\"engine\":\"rust\",\"version\":\"9\",\"pid\":7,\"enabled\":false," +
-            "\"glue\":{\"enabled\":false,\"tolerance_px\":21},\"drags\":5,\"glued_drags\":4,\"uptime_s\":99}").Status!;
+            "\"coupling\":{\"enabled\":false,\"tolerance_px\":21},\"drags\":5,\"coupled_drags\":4,\"uptime_s\":99}").Status!;
         Assert.False(s.Enabled);
-        Assert.False(s.GlueEnabled);
+        Assert.False(s.CouplingEnabled);
         Assert.Equal(21, s.TolerancePx);
         Assert.Equal(5, s.Drags);
         Assert.Equal("9", s.Version);

@@ -12,7 +12,7 @@ std::vector<WinInfo> two_windows(int min_b = 1) {
 }
 }  // namespace
 
-TEST(BuildSeam, GluesTouchingNeighbour) {
+TEST(BuildSeam, CouplesTouchingNeighbour) {
     const auto seam = build_seam(two_windows(), 1, Edge::Right, kWork, {12});
     ASSERT_TRUE(seam);
     ASSERT_EQ(seam->members.size(), 1u);
@@ -25,7 +25,7 @@ TEST(BuildSeam, ScreenEdgeIsNeverASeam) {
     EXPECT_FALSE(build_seam(two_windows(), 1, Edge::Left, kWork, {12}));
 }
 
-TEST(BuildSeam, GapBeyondToleranceIsNotGlued) {
+TEST(BuildSeam, GapBeyondToleranceIsNotCoupled) {
     std::vector<WinInfo> w{{1, {0, 0, 1700, 1440}, 1, 1}, {2, {1740, 0, 3440, 1440}, 1, 1}};
     EXPECT_FALSE(build_seam(w, 1, Edge::Right, kWork, {12}));
 }
@@ -101,7 +101,7 @@ TEST(BuildSeam, UnknownDraggedWindowGivesNothing) {
     EXPECT_FALSE(build_seam(two_windows(), 99, Edge::Right, kWork, {12}));
 }
 
-TEST(BuildSeam, LeftEdgeGluesWindowOnTheLeft) {
+TEST(BuildSeam, LeftEdgeCouplesWindowOnTheLeft) {
     const auto seam = build_seam(two_windows(), 2, Edge::Left, kWork, {12});
     ASSERT_TRUE(seam);
     ASSERT_EQ(seam->members.size(), 1u);
@@ -109,7 +109,7 @@ TEST(BuildSeam, LeftEdgeGluesWindowOnTheLeft) {
     EXPECT_EQ(moving_edge(*seam, seam->members[0]), Edge::Right);
 }
 
-TEST(BuildSeam, TopEdgeGluesWindowAbove) {
+TEST(BuildSeam, TopEdgeCouplesWindowAbove) {
     std::vector<WinInfo> w{{1, {0, 0, 1000, 700}, 1, 1}, {2, {0, 700, 1000, 1440}, 1, 1}};
     const auto seam = build_seam(w, 2, Edge::Top, kWork, {12});
     ASSERT_TRUE(seam);
@@ -117,7 +117,7 @@ TEST(BuildSeam, TopEdgeGluesWindowAbove) {
     EXPECT_EQ(seam->members[0].id, 1u);
 }
 
-TEST(BuildSeam, SameEdgeWindowIsGluedAsSameSide) {
+TEST(BuildSeam, SameEdgeWindowIsCoupledAsSameSide) {
     std::vector<WinInfo> w{{1, {0, 0, 1000, 700}, 1, 1}, {2, {0, 700, 1005, 1440}, 1, 1}};
     const auto seam = build_seam(w, 1, Edge::Right, kWork, {12});
     ASSERT_TRUE(seam);
@@ -127,7 +127,7 @@ TEST(BuildSeam, SameEdgeWindowIsGluedAsSameSide) {
     EXPECT_EQ(moving_edge(*seam, seam->members[0]), Edge::Right);
 }
 
-TEST(BuildSeam, WindowOutsideThePerpendicularSpanIsNotGlued) {
+TEST(BuildSeam, WindowOutsideThePerpendicularSpanIsNotCoupled) {
     std::vector<WinInfo> w{{1, {0, 0, 1000, 500}, 1, 1}, {2, {1000, 800, 2000, 1440}, 1, 1}};
     EXPECT_FALSE(build_seam(w, 1, Edge::Right, kWork, {12}));
 }

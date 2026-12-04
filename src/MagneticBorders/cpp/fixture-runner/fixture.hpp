@@ -20,7 +20,7 @@ struct NamedWin {
 
 /// One parsed `.layout` case: layout, drag, and expectations.
 struct Fixture {
-    /// Glue tolerance in pixels.
+    /// Coupling tolerance in pixels.
     int tolerance{12};
     /// Work area; defaults to a huge rectangle so no edge is a screen border.
     Rect work_area{-100000, -100000, 100000, 100000};

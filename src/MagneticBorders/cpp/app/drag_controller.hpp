@@ -15,31 +15,31 @@
 namespace mb {
 
 /// Magnetic attraction tunables in effective pixels (96 DPI); the controller scales them by Snapshot::dpi_scale.
-struct SnapOptions {
-    /// Pull-in distance (`snap.distance_px`).
+struct AttractionOptions {
+    /// Pull-in distance (`attraction.distance_px`).
     int distance_px{16};
-    /// Breakaway distance (`snap.breakaway_px`).
+    /// Breakaway distance (`attraction.breakaway_px`).
     int breakaway_px{24};
-    /// Snapping speed limit in pixels per second (`snap.max_speed`).
+    /// Snapping speed limit in pixels per second (`attraction.max_speed`).
     int max_speed{600};
-    /// Work-area sides are targets (`snap.screen_edges`).
+    /// Work-area sides are targets (`attraction.screen_edges`).
     bool screen_edges{true};
-    /// Other windows are targets (`snap.windows`).
+    /// Other windows are targets (`attraction.windows`).
     bool windows{true};
     /// Member-wise equality.
-    bool operator==(const SnapOptions&) const = default;
+    bool operator==(const AttractionOptions&) const = default;
 };
 
 /// Construction-time options for DragController.
 struct ControllerOptions {
-    /// Glue tolerance in pixels at 96 DPI (scaled by Snapshot::dpi_scale).
-    int glue_tolerance_px{12};
+    /// Coupling tolerance in pixels at 96 DPI (scaled by Snapshot::dpi_scale).
+    int coupling_tolerance_px{12};
     /// Name used in log line prefixes.
     std::string build_name{"MagneticBorders"};
     /// Log every apply.
     bool verbose{false};
     /// Magnetic attraction tunables.
-    SnapOptions snap{};
+    AttractionOptions attraction{};
 };
 
 /// Drag state machine: Idle -> Classifying -> Resizing | Moving | Ignoring -> Idle.
@@ -53,7 +53,7 @@ public:
     DragController(WindowInventory& inventory, WindowMover& mover, Clock& clock, Timer& timer,
                    Log& log, ControllerOptions options = {});
 
-    /// Resets drag state, takes a snapshot, and enters Classifying (or Ignoring if glue and attraction are off or the
+    /// Resets drag state, takes a snapshot, and enters Classifying (or Ignoring if coupling and attraction are off or the
     /// window is ineligible).
     void on_move_size_start(WindowId id) override;
     /// Classifies the first location change as a move or a resize. A resize throttles and applies member moves and
@@ -75,14 +75,14 @@ public:
     /// when it cannot start, a move moves the window back to the held position after Windows moves it. UI thread.
     void set_pointer_hook(PointerHook* hook) { hook_ = hook; }
 
-    /// Sets the glue tolerance in pixels; takes effect on the next drag. UI thread.
-    void set_glue_tolerance(int px) { opts_.glue_tolerance_px = px; }
-    /// Turns glue on or off; takes effect on the next drag. UI thread.
-    void set_glue_active(bool active) { glue_active_ = active; }
+    /// Sets the coupling tolerance in pixels; takes effect on the next drag. UI thread.
+    void set_coupling_tolerance(int px) { opts_.coupling_tolerance_px = px; }
+    /// Turns coupling on or off; takes effect on the next drag. UI thread.
+    void set_coupling_active(bool active) { coupling_active_ = active; }
     /// Turns magnetic attraction on or off; takes effect on the next drag. UI thread.
-    void set_snap_active(bool active) { snap_active_ = active; }
+    void set_attraction_active(bool active) { attraction_active_ = active; }
     /// Sets the attraction tunables; takes effect on the next drag. UI thread.
-    void set_snap_options(const SnapOptions& options) { opts_.snap = options; }
+    void set_attraction_options(const AttractionOptions& options) { opts_.attraction = options; }
     /// Turns the verbose `diag:` lines on or off from the next event (ENG-008).
     void set_verbose(bool verbose) { opts_.verbose = verbose; }
     /// Number of move drags handled by attraction since start.
@@ -92,7 +92,7 @@ public:
     /// Number of resize drags seen since start.
     [[nodiscard]] std::uint64_t drags() const { return drags_; }
     /// Number of resize drags that had at least one seam.
-    [[nodiscard]] std::uint64_t glued_drags() const { return glued_drags_; }
+    [[nodiscard]] std::uint64_t coupled_drags() const { return coupled_drags_; }
 
 private:
     enum class State { Idle, Classifying, Resizing, Moving, Ignoring };
@@ -140,12 +140,13 @@ private:
     ControllerOptions opts_;
 
     State state_{State::Idle};
-    bool glue_active_{true};
-    bool snap_active_{true};
-    bool drag_glue_{false};  // glue_active_ and snap_active_ as they were at drag start
-    bool drag_snap_{false};
+    bool coupling_active_{true};
+    bool attraction_active_{true};
+    bool drag_coupling_{
+        false};  // coupling_active_ and attraction_active_ as they were at drag start
+    bool drag_attraction_{false};
     std::uint64_t drags_{0};
-    std::uint64_t glued_drags_{0};
+    std::uint64_t coupled_drags_{0};
     std::uint64_t move_drags_{0};
     std::uint64_t snaps_{0};
     bool verify_pending_{false};

@@ -36,17 +36,17 @@ std::optional<Settings> parse_settings(std::string_view text) {
 
     Settings s;
     s.enabled = get_bool(doc, "enabled", s.enabled);
-    if (const json* g = get_obj(doc, "glue")) {
-        s.glue_enabled = get_bool(*g, "enabled", s.glue_enabled);
-        s.glue_tolerance_px = get_int(*g, "tolerance_px", s.glue_tolerance_px, 0, 64);
+    if (const json* g = get_obj(doc, "coupling")) {
+        s.coupling_enabled = get_bool(*g, "enabled", s.coupling_enabled);
+        s.coupling_tolerance_px = get_int(*g, "tolerance_px", s.coupling_tolerance_px, 0, 64);
     }
-    if (const json* sn = get_obj(doc, "snap")) {
-        s.snap_enabled = get_bool(*sn, "enabled", s.snap_enabled);
-        s.snap_distance_px = get_int(*sn, "distance_px", s.snap_distance_px, 0, 64);
-        s.snap_breakaway_px = get_int(*sn, "breakaway_px", s.snap_breakaway_px, 0, 128);
-        s.snap_max_speed = get_int(*sn, "max_speed", s.snap_max_speed, 100, 5000);
-        s.snap_screen_edges = get_bool(*sn, "screen_edges", s.snap_screen_edges);
-        s.snap_windows = get_bool(*sn, "windows", s.snap_windows);
+    if (const json* sn = get_obj(doc, "attraction")) {
+        s.attraction_enabled = get_bool(*sn, "enabled", s.attraction_enabled);
+        s.attraction_distance_px = get_int(*sn, "distance_px", s.attraction_distance_px, 0, 64);
+        s.attraction_breakaway_px = get_int(*sn, "breakaway_px", s.attraction_breakaway_px, 0, 128);
+        s.attraction_max_speed = get_int(*sn, "max_speed", s.attraction_max_speed, 100, 5000);
+        s.attraction_screen_edges = get_bool(*sn, "screen_edges", s.attraction_screen_edges);
+        s.attraction_windows = get_bool(*sn, "windows", s.attraction_windows);
     }
     if (const json* lg = get_obj(doc, "logging")) {
         s.logging_verbose = get_bool(*lg, "verbose", s.logging_verbose);
