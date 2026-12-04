@@ -42,7 +42,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-005 | `snap.enabled` must be a boolean, default `true`. |
 | CFG-006 | `snap.distance_px` must be an integer from 0 to 64, default 16. It is the pull-in distance of Magnetic attraction. 0 means windows stop at edges instead of snapping onto them (SNAP-045). |
 | CFG-007 | `excluded_apps` must be an array of executable names, default empty (no apps are excluded by default). |
-| CFG-008 | Retired. Start at login is not a setting: the startup entry is its only record (UI-070). Readers must ignore a `start_at_login` key, and the settings app must remove it when it saves. |
+| CFG-008 | Retired. |
 | CFG-009 | Retired. |
 | CFG-010 | A key that is missing or has the wrong type must fall back to its default. |
 | CFG-011 | A number outside its range must be clamped into range. |

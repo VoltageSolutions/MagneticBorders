@@ -89,6 +89,6 @@ The hook only runs during a move and only sees mouse movement and button release
 
 The speed limit, breakaway, and sliding follow macOS. macOS also lets the Option key bypass snapping. Magnetic Borders never reads keys ([D-002](#d-002-no-modifier-keys-ever), SNAP-004), so a fast move is the bypass.
 
-## D-019: The startup entry is the only record of start at login
+## D-019: The settings app and the installer own the startup entry
 
-Start at login is not a setting in `settings.json`. The settings app and the installer read and write Windows' Run entry directly, and the engines never touch it. A second copy in the file could disagree with Windows: a corrupt file reset to defaults would turn start at login off, and the C++ and Rust engines would each register their own exe. The settings app always registers the installed `MagneticBorders.exe`, so the toggle works only in an installed copy. The Run key is under the current user, so no administrator rights are needed.
+The settings app and the installer read and write Windows' Run entry directly. A copy of the choice in `settings.json` could disagree with Windows, and a reset file could change it. The settings app always registers the installed `MagneticBorders.exe`, so the toggle works only in an installed copy. The Run key is under the current user, so no administrator rights are needed.

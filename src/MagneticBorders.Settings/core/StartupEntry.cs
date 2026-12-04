@@ -4,8 +4,7 @@ using Microsoft.Win32;
 namespace MagneticBorders.Settings.Core;
 
 /// <summary>
-/// Whether Magnetic Borders starts at sign-in. Windows' Run entry is the only record of it (UI-070): there is no
-/// copy in settings.json, so a reset or unreadable settings file never changes it.
+/// Whether Magnetic Borders starts at sign-in, read from and written to Windows' Run entry (UI-070).
 /// </summary>
 public interface IStartupEntry
 {

@@ -77,7 +77,7 @@ public class AppSettingsTests
     [Fact]
     public void FromJson_ReadsEveryKnownKey()
     {
-        var s = Parse("{\"enabled\":false,\"start_at_login\":true,\"glue\":{\"enabled\":false,\"tolerance_px\":5}," +
+        var s = Parse("{\"enabled\":false,\"glue\":{\"enabled\":false,\"tolerance_px\":5}," +
             "\"snap\":{\"enabled\":false,\"distance_px\":7},\"ui\":{\"flyout_backdrop\":\"solid\"},\"excluded_apps\":[\"a.exe\"]}");
         Assert.False(s.Enabled);
         Assert.False(s.GlueEnabled);
@@ -91,7 +91,7 @@ public class AppSettingsTests
     [Fact]
     public void FromJson_WrongTypes_FallBackToDefaults()
     {
-        var s = Parse("{\"enabled\":\"yes\",\"start_at_login\":3,\"glue\":{\"enabled\":1,\"tolerance_px\":\"x\"}," +
+        var s = Parse("{\"enabled\":\"yes\",\"glue\":{\"enabled\":1,\"tolerance_px\":\"x\"}," +
             "\"snap\":{\"enabled\":\"no\",\"distance_px\":true},\"excluded_apps\":\"notalist\"}");
         Assert.True(s.Enabled);
         Assert.True(s.GlueEnabled);
@@ -158,7 +158,7 @@ public class AppSettingsTests
     [Fact]
     public void WriteTo_WritesSchemaAndClampsAndKeepsUnknownKeys()
     {
-        var root = JsonNode.Parse("{\"keep\":1,\"glue\":{\"extra\":true},\"ui\":{\"theme\":\"t\"},\"start_at_login\":true}")!.AsObject();
+        var root = JsonNode.Parse("{\"keep\":1,\"glue\":{\"extra\":true},\"ui\":{\"theme\":\"t\"}}")!.AsObject();
         new AppSettings { GlueTolerancePx = 900, SnapDistancePx = -2, FlyoutBackdrop = FlyoutBackdrop.Solid }.WriteTo(root);
         Assert.Equal(1, root["schema"]!.GetValue<int>());
         Assert.Equal(1, root["keep"]!.GetValue<int>());
@@ -167,7 +167,6 @@ public class AppSettingsTests
         Assert.Equal(0, root["snap"]!["distance_px"]!.GetValue<int>());
         Assert.Equal("t", root["ui"]!["theme"]!.GetValue<string>());
         Assert.Equal("solid", root["ui"]!["flyout_backdrop"]!.GetValue<string>());
-        Assert.False(root.ContainsKey("start_at_login"));  // UI-070: start at login is never saved in the file
         Assert.Empty(root["excluded_apps"]!.AsArray());
     }
 

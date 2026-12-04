@@ -76,7 +76,7 @@ The app classifies `settings.json` each time it reads it: missing, readable, unr
 
 | ID | Rule |
 |---|---|
-| UI-070 | The startup entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` must be the only record of start at login. The **Start at login** toggle must show whether the value exists, whatever path it holds. Turning it on must write the quoted path of `MagneticBorders.exe` in the folder above the settings app's folder, and turning it off must delete the value, both at once and without `settings.json`. The toggle must be disabled when that exe does not exist. A write that Windows refuses must show a warning banner with the reason, and the toggle must show the entry as it is. The app must re-read the entry on every poll (UI-028). An unreadable file (UI-060) or **Reset to defaults** must not change the entry or disable the toggle. |
+| UI-070 | The **Start at login** toggle must show whether the startup entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` exists, whatever path it holds. Turning it on must write the quoted path of `MagneticBorders.exe` in the folder above the settings app's folder, and turning it off must delete the value, both at once. The toggle must be disabled when that exe does not exist. A write that Windows refuses must show a warning banner with the reason, and the toggle must show the entry as it is. The app must re-read the entry on every poll (UI-028). The toggle must stay enabled while the file is unreadable (UI-060), and **Reset to defaults** must leave the entry as it is. |
 
 ## Smoke test
 

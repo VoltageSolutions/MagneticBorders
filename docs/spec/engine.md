@@ -1,6 +1,6 @@
 # Background app
 
-Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, and a log file. Start at login is the settings app's and the installer's (ENG-060). Both behave the same. `--console` adds a console that mirrors the log.
+Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, and a log file. Both behave the same. `--console` adds a console that mirrors the log.
 
 ## Process
 
@@ -65,7 +65,7 @@ Each build is a background Windows app with a notification area icon, a context 
 
 | ID | Rule |
 |---|---|
-| ENG-060 | The engine must not read or write the startup entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders`. The settings app (UI-070) and the installer (INST-018) own it. |
+| ENG-060 | Retired. |
 | ENG-061 | Retired. |
 | ENG-062 | Retired. |
 

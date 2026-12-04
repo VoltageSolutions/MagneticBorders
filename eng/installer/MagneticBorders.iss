@@ -270,8 +270,8 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  { The Run entry is the only record of start at login (INST-018). The task only ever turns it on: leaving the task
-    unchecked never turns an earlier choice off. settings.json is not touched. }
+  { Writes the startup entry (INST-018). The task only ever turns it on: leaving the task unchecked keeps an earlier
+    choice. }
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('startup') then
     if not RegWriteStringValue(HKEY_CURRENT_USER, RunKey, RunValue, '"' + ExpandConstant('{app}\{#AppExe}') + '"') then
       Log('Could not write the startup entry.');

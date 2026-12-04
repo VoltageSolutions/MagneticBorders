@@ -165,8 +165,6 @@ public sealed class AppSettings
         var arr = new JsonArray();
         foreach (var a in ExcludedApps) arr.Add((JsonNode?)JsonValue.Create(a));
         root["excluded_apps"] = arr;
-        // Start at login is not a setting: Windows' Run entry is its only record (UI-070, CFG-008).
-        root.Remove("start_at_login");
         root["ui"] = Merge(root["ui"], ("flyout_backdrop", BackdropToJson(FlyoutBackdrop)));
         root["logging"] = Merge(root["logging"], ("verbose", LoggingVerbose));
     }

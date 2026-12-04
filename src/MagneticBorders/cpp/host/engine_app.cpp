@@ -202,8 +202,7 @@ private:
                   " from the tray menu");
     }
 
-    /// Applies new settings: exclusions, controller, and logging. Start at login is not a setting: the settings app
-    /// and the installer own the Run entry (ENG-060).
+    /// Applies new settings: exclusions, controller, and logging.
     void apply_settings(const Settings& s, bool initial) {
         const Settings prev = settings_;
         settings_ = s;

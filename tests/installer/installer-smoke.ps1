@@ -6,9 +6,9 @@
 .DESCRIPTION
   The test runs these steps for the current user, against a temporary install folder:
     1. A clean install: files, the uninstall entry, and no startup entry or settings file yet.
-    2. An upgrade with the startup task, while the app runs and an old settings.json and a stale file exist. The
-       running app must be closed, the stale file removed, the Run value must hold the quoted path of the installed
-       app, and settings.json must be left exactly as it was (INST-018).
+    2. An upgrade with the startup task, while the app runs and a settings.json and a stale file exist. The
+       running app must be closed, the stale file removed, and the Run value must hold the quoted path of the
+       installed app (INST-018).
     3. An uninstall that keeps the settings folder and removes the Run value.
     4. An install and an uninstall with /PURGEDATA, which removes the settings folder.
     5. An install into the default folder, which is the settings folder: the uninstall removes the program and keeps
@@ -125,7 +125,7 @@ try {
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $installDir 'settings\stale.dll'))) 'a file the new version does not have is removed'
     $run = (Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue).MagneticBorders
     Assert-That ($run -eq "`"$appExe`"") 'the startup task writes the Run value with the quoted path of the installed app'
-    Assert-That ([IO.File]::ReadAllText($settingsFile) -eq $oldSettings) 'the startup task leaves settings.json alone'
+    Assert-That ([IO.File]::ReadAllText($settingsFile) -eq $oldSettings) 'the upgrade keeps settings.json'
 
     $engine = Start-Engine
 

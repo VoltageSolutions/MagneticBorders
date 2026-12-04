@@ -32,11 +32,14 @@ Dependencies point one way: `app` references `core`, and `tests` references `cor
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `SettingsViewModel` | sealed partial class | `src/MagneticBorders.Settings/core/SettingsViewModel.cs` | Shared view model for both windows. Debounced save, status polling, and the commands `RefreshCommand`, `QuitEngineCommand`, `AddAppCommand`, and `RemoveAppCommand`. | `ISettingsStore`, `IEngineClient`, `EngineStatus` |
+| `SettingsViewModel` | sealed partial class | `src/MagneticBorders.Settings/core/SettingsViewModel.cs` | Shared view model for both windows. Debounced save, status polling, start at login, and the commands `RefreshCommand`, `QuitEngineCommand`, `AddAppCommand`, and `RemoveAppCommand`. | `ISettingsStore`, `IEngineClient`, `IStartupEntry`, `EngineStatus` |
 | `AppSettings` | sealed class | `src/MagneticBorders.Settings/core/AppSettings.cs` | Typed view of `settings.json` (schema 1) with clamping and defaults, including `ui.flyout_backdrop`. | `SettingsStore`, `SettingsViewModel` |
 | `FlyoutBackdrop` | enum | `src/MagneticBorders.Settings/core/AppSettings.cs` | `Translucent` or `Solid`; saved as the string `translucent` or `solid`. | `AppSettings`, `FlyoutWindow` |
 | `ISettingsStore` | interface | `src/MagneticBorders.Settings/core/SettingsStore.cs` | Load, save, and last-write time. A seam for tests. | `SettingsViewModel` |
 | `SettingsStore` | sealed class | `src/MagneticBorders.Settings/core/SettingsStore.cs` | Reads `settings.json` and saves it atomically, keeping unknown keys. | `AppSettings` |
+| `IStartupEntry` | interface | `src/MagneticBorders.Settings/core/StartupEntry.cs` | Reads and writes whether Magnetic Borders starts at sign-in. A seam for tests. | `SettingsViewModel` |
+| `RunKeyStartupEntry` | sealed class | `src/MagneticBorders.Settings/core/StartupEntry.cs` | The `HKCU` Run value with the quoted path of `MagneticBorders.exe`. `ForInstalledApp` finds the exe in the folder above the settings app. | `App` |
+| `NoStartupEntry` | sealed class | `src/MagneticBorders.Settings/core/StartupEntry.cs` | Always off and unavailable. Used by the smoke test and by view models built without an entry. | `SettingsViewModel` |
 | `IEngineClient` | interface | `src/MagneticBorders.Settings/core/EngineClient.cs` | Sends one command to Magnetic Borders. A seam for tests. | `SettingsViewModel` |
 | `PipeEngineClient` | sealed class | `src/MagneticBorders.Settings/core/EngineClient.cs` | Named-pipe implementation with a 1 second timeout. | `PipeResponse` |
 | `EngineStatus` | sealed record | `src/MagneticBorders.Settings/core/EngineStatus.cs` | Snapshot of a running build (build id for diagnostics, version, pid, counters, uptime that no screen shows). The build id is never shown. | `PipeResponse`, `Fmt` |
@@ -54,6 +57,7 @@ Dependencies point one way: `app` references `core`, and `tests` references `cor
 | `PipeResponseParseTests`, `PipeEngineClientTests` | classes | `src/MagneticBorders.Settings/tests/PipeTests.cs` | Reply parsing and the client against a real in-process pipe. | `PipeResponse`, `EngineStatus`, `PipeEngineClient` |
 | `TempDir` | sealed class | `src/MagneticBorders.Settings/tests/SettingsTests.cs` | Temporary folder that deletes itself. | `SettingsStoreTests` |
 | `SettingsStoreTests`, `PipeResponseTests`, `ViewModelTests` | classes | `src/MagneticBorders.Settings/tests/SettingsTests.cs` | Defaults, unknown-key preservation, and atomic save; status and error replies; saving after a flush and the quit command through a fake client. | `SettingsStore`, `PipeResponse`, `SettingsViewModel` |
+| `StartupViewModelTests`, `RunKeyStartupEntryTests` | classes | `src/MagneticBorders.Settings/tests/StartupEntryTests.cs` | The toggle through a fake entry, and the Run value against a throwaway `HKCU` key on Windows. | `SettingsViewModel`, `RunKeyStartupEntry` |
 | `SettingsStoreExtraTests`, `SettingsViewModelExtraTests` | classes | `src/MagneticBorders.Settings/tests/StoreAndViewModelTests.cs` | Edge cases for the store and view model, using a `ScriptedClient`. | `SettingsStore`, `SettingsViewModel` |
 
 ## MVVM in this app
@@ -113,7 +117,7 @@ Closing (`CloseSafe` guarantees a single `Close`):
 
 - `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, `FlushSave` runs on a thread-pool thread under a lock.
 - `FlushSave` reloads the file, applies the view model values (zones clamped to 0 through 64), and calls `SettingsStore.Save`.
-- `Save` reads the current JSON object, lets `AppSettings.WriteTo` overwrite only the keys the app knows (`schema`, `enabled`, `glue`, `snap`, `ui`, and `excluded_apps`), removes `start_at_login` (CFG-008), and keeps everything else. Nested `glue`, `snap`, and `ui` objects are merged, so unknown keys inside them survive too.
+- `Save` reads the current JSON object, lets `AppSettings.WriteTo` overwrite only the keys the app knows (`schema`, `enabled`, `glue`, `snap`, `ui`, `excluded_apps`, and `logging`), and keeps everything else. Nested `glue`, `snap`, `ui`, and `logging` objects are merged, so unknown keys inside them survive too.
 - The result goes to a temp file in the same folder, then `File.Replace` swaps it in (`File.Move` for the first save). Magnetic Borders never reads a half-written file.
 - `ReloadFromDisk` sets `_loading` so assigning properties does not trigger a save. `RefreshAsync` calls it when the file's write time changed and nothing is pending.
 - `Closed` on `MainWindow` and `Dispose` both call `FlushSave`, so a quick change is not lost.

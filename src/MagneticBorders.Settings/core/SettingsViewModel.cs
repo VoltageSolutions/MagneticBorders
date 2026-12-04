@@ -19,7 +19,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly ISettingsStore _store;
     /// <summary>Pipe client used for status and quit.</summary>
     private readonly IEngineClient _engine;
-    /// <summary>Windows' startup entry, the only record of start at login (UI-070).</summary>
+    /// <summary>Windows' startup entry (UI-070).</summary>
     private readonly IStartupEntry _startup;
     /// <summary>True while StartAtLogin is set from the startup entry, so that change is not written back.</summary>
     private bool _readingStartup;
@@ -63,7 +63,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         ReadStartup();
     }
 
-    /// <summary>True when start at login can be changed: the app is installed beside the settings app (UI-070). Independent of settings.json.</summary>
+    /// <summary>True when start at login can be changed: the app is installed beside the settings app (UI-070).</summary>
     public bool StartupAvailable => _startup.Available;
 
     /// <summary>Why the startup entry could not be changed, or null. Generates StartupError.</summary>
@@ -94,7 +94,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>Master switch. Generates Enabled; every setting property below saves after the debounce delay.</summary>
     [ObservableProperty] private bool _enabled;
-    /// <summary>Start at login, as Windows' startup entry has it (UI-070); never saved in settings.json. Generates StartAtLogin.</summary>
+    /// <summary>Start at login, as Windows' startup entry has it (UI-070). Generates StartAtLogin.</summary>
     [ObservableProperty] private bool _startAtLogin;
     /// <summary>Magnetic coupling on or off. Generates GlueEnabled.</summary>
     [ObservableProperty] private bool _glueEnabled;

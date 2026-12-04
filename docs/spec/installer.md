@@ -25,7 +25,7 @@ The installer is a setup wizard for the current user, built with [Inno Setup](ht
 | INST-015 | The installer must run on Windows 10 version 1809 and later, and on Windows 11. |
 | INST-016 | An install over a running Magnetic Borders must close it first: ask the engine to quit over the pipe (PIPE-014), close the settings app, wait up to 8 seconds, and end the processes of an installed copy that are still running. |
 | INST-017 | An upgrade must remove files of the settings app that the new version does not have. |
-| INST-018 | The startup task must write `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` with the quoted path of the installed `MagneticBorders.exe`. An unchecked task must never delete the value. The installer must not write `settings.json`. |
+| INST-018 | The startup task must write `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` with the quoted path of the installed `MagneticBorders.exe`. An unchecked task must leave an existing value as it is. |
 | INST-019 | The installer must register an uninstall entry in **Apps & features** named `Magnetic Borders`, with the version, publisher, and links in their own fields, not in the name. An installer with the same `AppId` must upgrade that install in place, whether it is a preview or a release build. |
 
 ## Earlier installs

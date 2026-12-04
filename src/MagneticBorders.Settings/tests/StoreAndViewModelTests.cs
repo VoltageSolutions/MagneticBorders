@@ -128,10 +128,9 @@ public class SettingsViewModelExtraTests
     public void Ctor_LoadsExistingFile()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"enabled\":false,\"start_at_login\":true,\"snap\":{\"enabled\":false,\"distance_px\":40},\"excluded_apps\":[\"x.exe\"]}");
+        File.WriteAllText(t.File, "{\"enabled\":false,\"snap\":{\"enabled\":false,\"distance_px\":40},\"excluded_apps\":[\"x.exe\"]}");
         using var vm = Make(t);
         Assert.False(vm.Enabled);
-        Assert.False(vm.StartAtLogin);  // UI-070: start_at_login in the file is ignored
         Assert.False(vm.SnapEnabled);
         Assert.Equal(40, vm.SnapDistance);
         Assert.Equal(new[] { "x.exe" }, vm.ExcludedApps);

@@ -33,10 +33,9 @@ public class StartupViewModelTests
         new(new SettingsStore(t.File), new DownClient(), 60_000, "1.0.0", startup);
 
     [Fact]
-    public void TheToggle_ShowsTheEntry_NotTheFile()
+    public void TheToggle_ShowsTheEntry()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"start_at_login\":false}");
         using var vm = Make(t, new FakeStartup { On = true });
         Assert.True(vm.StartAtLogin);
         Assert.True(vm.StartupAvailable);

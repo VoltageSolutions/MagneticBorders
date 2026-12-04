@@ -182,7 +182,7 @@ mod tests {
     fn full_file() {
         let s = Settings::parse(
             r#"{"schema":1,"enabled":false,"glue":{"enabled":false,"tolerance_px":30},
-            "snap":{"enabled":false,"distance_px":5},"excluded_apps":["b.exe"],"start_at_login":true,"x":1}"#,
+            "snap":{"enabled":false,"distance_px":5},"excluded_apps":["b.exe"],"x":1}"#,
         )
         .unwrap();
         assert!(!s.enabled && !s.glue_enabled && !s.snap_enabled);
