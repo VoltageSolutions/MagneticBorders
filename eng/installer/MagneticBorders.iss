@@ -270,12 +270,11 @@ end;
 
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
-  { Only ever turns the setting on. Leaving the task unchecked never turns an earlier choice off. }
+  { The Run entry is the only record of start at login (INST-018). The task only ever turns it on: leaving the task
+    unchecked never turns an earlier choice off. settings.json is not touched. }
   if (CurStep = ssPostInstall) and WizardIsTaskSelected('startup') then
-  begin
-    ExtractTemporaryFile('helper.ps1');
-    RunHelper(ExpandConstant('{tmp}\helper.ps1'), 'EnableStartup');
-  end;
+    if not RegWriteStringValue(HKEY_CURRENT_USER, RunKey, RunValue, '"' + ExpandConstant('{app}\{#AppExe}') + '"') then
+      Log('Could not write the startup entry.');
 end;
 
 function InitializeUninstall: Boolean;
@@ -292,7 +291,7 @@ begin
   if CurUninstallStep <> usPostUninstall then
     Exit;
 
-  { The running engine wrote this value. With the engine closed, nothing is left to start at sign-in. }
+  { The installer or the settings app wrote this value. With the program removed, nothing is left to start at sign-in. }
   RegDeleteValue(HKEY_CURRENT_USER, RunKey, RunValue);
 
   DataDir := ExpandConstant('{localappdata}\MagneticBorders');

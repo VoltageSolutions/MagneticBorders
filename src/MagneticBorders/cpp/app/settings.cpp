@@ -36,7 +36,6 @@ std::optional<Settings> parse_settings(std::string_view text) {
 
     Settings s;
     s.enabled = get_bool(doc, "enabled", s.enabled);
-    s.start_at_login = get_bool(doc, "start_at_login", s.start_at_login);
     if (const json* g = get_obj(doc, "glue")) {
         s.glue_enabled = get_bool(*g, "enabled", s.glue_enabled);
         s.glue_tolerance_px = get_int(*g, "tolerance_px", s.glue_tolerance_px, 0, 64);

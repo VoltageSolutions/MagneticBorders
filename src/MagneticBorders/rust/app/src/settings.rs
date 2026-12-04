@@ -26,8 +26,6 @@ pub struct Settings {
     pub snap_windows: bool,
     /// Executable names whose windows are never glued.
     pub excluded_apps: Vec<String>,
-    /// Whether the engine registers itself to start at login.
-    pub start_at_login: bool,
     /// Verbose logging (`logging.verbose`).
     pub logging_verbose: bool,
 }
@@ -45,7 +43,6 @@ impl Default for Settings {
             snap_screen_edges: true,
             snap_windows: true,
             excluded_apps: vec![],
-            start_at_login: false,
             logging_verbose: false,
         }
     }
@@ -137,7 +134,6 @@ impl Settings {
             snap_screen_edges: bool_of(snap.and_then(|g| g.get("screen_edges")), d.snap_screen_edges),
             snap_windows: bool_of(snap.and_then(|g| g.get("windows")), d.snap_windows),
             excluded_apps: excluded,
-            start_at_login: bool_of(root.get("start_at_login"), d.start_at_login),
             logging_verbose: bool_of(logging.and_then(|g| g.get("verbose")), d.logging_verbose),
         })
     }
@@ -189,7 +185,7 @@ mod tests {
             "snap":{"enabled":false,"distance_px":5},"excluded_apps":["b.exe"],"start_at_login":true,"x":1}"#,
         )
         .unwrap();
-        assert!(!s.enabled && !s.glue_enabled && !s.snap_enabled && s.start_at_login);
+        assert!(!s.enabled && !s.glue_enabled && !s.snap_enabled);
         assert_eq!((s.glue_tolerance_px, s.snap_distance_px), (30, 5));
         assert_eq!(s.excluded_apps, vec!["b.exe".to_string()]);
     }

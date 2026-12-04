@@ -85,7 +85,7 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 | `SingleInstance` | struct | `win32/src/misc.rs` | Named mutex guard. | host |
 | `log_system_diagnostics` and the `*_line` fns | fns | `win32/src/diagnostics.rs` | The `diag: system` and `diag: monitor` lines, and the text of the verbose `move:` and `diag:` lines of the mover and the inventory. | host, `Win32Mover`, `Win32Inventory` |
 | `Win32Error` | enum | `win32/src/lib.rs` | Wraps `windows::core::Error` (thiserror). | `EventSource`, `Tray` |
-| misc functions | fns | `win32/src/misc.rs` | `run_message_loop`, `set_dpi_awareness`, `alloc_console`, `message_box`, `set_run_at_login`, `drag_full_windows_enabled`. | host |
+| misc functions | fns | `win32/src/misc.rs` | `run_message_loop`, `set_dpi_awareness`, `alloc_console`, `message_box`, and `drag_full_windows_enabled`. | host |
 
 ### mb-host
 

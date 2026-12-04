@@ -7,8 +7,8 @@
   The test runs these steps for the current user, against a temporary install folder:
     1. A clean install: files, the uninstall entry, and no startup entry or settings file yet.
     2. An upgrade with the startup task, while the app runs and an old settings.json and a stale file exist. The
-       running app must be closed, the stale file removed, and settings.json must keep its other keys and gain
-       start_at_login. The installed app is then started, and must write its Run key (ENG-060).
+       running app must be closed, the stale file removed, the Run value must hold the quoted path of the installed
+       app, and settings.json must be left exactly as it was (INST-018).
     3. An uninstall that keeps the settings folder and removes the Run value.
     4. An install and an uninstall with /PURGEDATA, which removes the settings folder.
     5. An install into the default folder, which is the settings folder: the uninstall removes the program and keeps
@@ -115,28 +115,19 @@ try {
 
     # 2. Upgrade over the running app, with the startup task.
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
-    [IO.File]::WriteAllText($settingsFile, '{"schema":1,"enabled":false,"excluded_apps":["a.exe"],"extra":{"list":[1,2]}}', [Text.UTF8Encoding]::new($false))
+    $oldSettings = '{"schema":1,"enabled":false,"excluded_apps":["a.exe"],"extra":{"list":[1,2]}}'
+    [IO.File]::WriteAllText($settingsFile, $oldSettings, [Text.UTF8Encoding]::new($false))
     Set-Content -LiteralPath (Join-Path $installDir 'settings\stale.dll') -Value 'old'
     $engine = Start-Engine
     Invoke-Setup @('/TASKS="startup"')
     if ($engine) { Assert-That $engine.HasExited 'the installer closed the running app' }
     Assert-That ([bool](Select-String -LiteralPath $logFile -Pattern 'Version check: installed .+, installing .+, order 0' -Quiet)) 'the installer sees the earlier install as the same release'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $installDir 'settings\stale.dll'))) 'a file the new version does not have is removed'
-    $bytes = [IO.File]::ReadAllBytes($settingsFile)
-    Assert-That (-not ($bytes.Length -ge 3 -and $bytes[0] -eq 0xEF -and $bytes[1] -eq 0xBB -and $bytes[2] -eq 0xBF)) 'settings.json has no byte order mark'
-    $settings = Get-Content -LiteralPath $settingsFile -Raw | ConvertFrom-Json
-    Assert-That ($settings.start_at_login -eq $true) 'the startup task sets start_at_login'
-    Assert-That ($settings.enabled -eq $false -and $settings.schema -eq 1) 'settings.json keeps its other values'
-    Assert-That (@($settings.excluded_apps).Count -eq 1 -and @($settings.extra.list).Count -eq 2) 'settings.json keeps its lists and unknown keys'
+    $run = (Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue).MagneticBorders
+    Assert-That ($run -eq "`"$appExe`"") 'the startup task writes the Run value with the quoted path of the installed app'
+    Assert-That ([IO.File]::ReadAllText($settingsFile) -eq $oldSettings) 'the startup task leaves settings.json alone'
 
     $engine = Start-Engine
-    if ($engine) {
-        $wrote = Wait-Until { [bool](Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue) } 15
-        Assert-That $wrote 'the running app writes its startup entry from start_at_login'
-    }
-    else {
-        New-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -Value "`"$appExe`"" -PropertyType String -Force | Out-Null
-    }
 
     # 3. Uninstall, keeping settings.
     Invoke-Uninstall

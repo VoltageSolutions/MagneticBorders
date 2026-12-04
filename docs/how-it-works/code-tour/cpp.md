@@ -90,7 +90,6 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `SettingsWatcher` | class | `win32/settings_watcher.hpp` | Folder watcher thread that posts a message. | `EngineApp` |
 | `PipeServer`, `pipe_request`, `kPipeName` | class, function, constant | `win32/pipe_server.hpp` | Named-pipe server and one-shot client. | `EngineApp`, `main.cpp` |
 | `utf8_to_wide`, `wide_to_utf8`, `data_dir`, `settings_path`, `log_path`, `exe_path`, `find_settings_app`, `launch_settings_app` | free functions | `win32/paths.hpp` | Strings, `%LOCALAPPDATA%\MagneticBorders` paths, settings app launch. | host |
-| `set_start_at_login` | free function | `win32/run_key.hpp` | Writes or deletes the `HKCU` Run value. | `EngineApp` |
 
 ## host
 
@@ -146,7 +145,7 @@ This section traces a right-edge resize of window A with window B glued on its r
 1. `EngineApp::run` creates `SettingsWatcher` on `win32::data_dir()`. Its thread waits on `FindFirstChangeNotification` and only posts `kMsgSettingsChanged` to the message window.
 2. `EngineApp::on_message` starts a 100 ms `kTimerReload` timer, so bursts of writes collapse into one reload.
 3. When it fires, `reload_settings(false)` calls `read_settings_file` and `parse_settings`. A missing file gives `Settings{}`. A file that is not a JSON object keeps the previous settings and logs a warning.
-4. `apply_settings` stores the settings, calls `WindowRegistry::set_excluded`, calls `refresh_glue` (which calls `DragController::set_glue_active` and `set_glue_tolerance`), and calls `set_start_at_login` when that value changed.
+4. `apply_settings` stores the settings, calls `WindowRegistry::set_excluded`, and calls `refresh_glue` (which calls `DragController::set_glue_active` and `set_glue_tolerance`).
 5. The controller uses the new values from the next drag.
 
 **Pipe.**

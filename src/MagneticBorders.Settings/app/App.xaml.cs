@@ -28,10 +28,15 @@ public partial class App : Application
     /// <summary>When the flyout last closed; used to ignore the tray click that deactivated it.</summary>
     private DateTime _flyoutClosedAt = DateTime.MinValue;
 
-    /// <summary>The single view model shared by the flyout and the main window (real settings file, real pipe client).</summary>
+    /// <summary>
+    /// The single view model shared by the flyout and the main window (real settings file, real pipe client, and the
+    /// real startup entry; the smoke test leaves the startup entry alone).
+    /// </summary>
     public static SettingsViewModel ViewModel { get; } = new(
         new SettingsStore(Program.SmokeDir is null ? null : Path.Join(Program.SmokeDir, "settings.json")),
-        new PipeEngineClient(), appVersion: AppInfo.FromEntryAssembly().Version);
+        new PipeEngineClient(),
+        appVersion: AppInfo.FromEntryAssembly().Version,
+        startup: Program.SmokeDir is null ? RunKeyStartupEntry.ForInstalledApp(AppContext.BaseDirectory) : null);
 
     /// <summary>Log file of the crash and diagnostic lines: the default one, or settings.log in the smoke-test folder.</summary>
     internal static string? CrashLogPath => Program.SmokeDir is null ? null : Path.Join(Program.SmokeDir, "settings.log");

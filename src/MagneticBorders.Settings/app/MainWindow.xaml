@@ -92,9 +92,15 @@
                 <controls:SettingsCard x:Uid="EnabledCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
                     <ToggleSwitch IsOn="{x:Bind ViewModel.Enabled, Mode=TwoWay}" />
                 </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="StartAtLoginCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
+                <controls:SettingsCard x:Uid="StartAtLoginCard" IsEnabled="{x:Bind ViewModel.StartupAvailable, Mode=OneWay}">
                     <ToggleSwitch IsOn="{x:Bind ViewModel.StartAtLogin, Mode=TwoWay}" />
                 </controls:SettingsCard>
+                <InfoBar
+                    x:Uid="StartupFailedBar"
+                    IsClosable="False"
+                    IsOpen="{x:Bind ViewModel.StartupFailed, Mode=OneWay}"
+                    Message="{x:Bind ViewModel.StartupError, Mode=OneWay}"
+                    Severity="Warning" />
                 <controls:SettingsExpander
                     x:Uid="AppStatusExpander"
                     Description="{x:Bind local:Fmt.Summary(ViewModel.Status), Mode=OneWay}"

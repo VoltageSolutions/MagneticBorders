@@ -16,7 +16,7 @@ Right-click the tray icon and choose **Settings…** or press **Open settings** 
 | Setting name | Function |
 |---|---|
 | Enabled | Completely disables Magnetic Borders. |
-| Start at login | Starts Magnetic Borders when you sign in to Windows. |
+| Start at login | Starts Magnetic Borders when you sign in to Windows. Available when Magnetic Borders is installed. |
 | Flyout background | **Translucent** or **Solid**. |
 | Magnetic coupling | Turns [the window resizing feature](magnetic-coupling.md) on or off. |
 | Coupling detection zone | How far apart two edges can be and still resize together, from 0 to 64 pixels. The default is 12. |

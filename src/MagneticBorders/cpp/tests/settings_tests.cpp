@@ -15,7 +15,6 @@ TEST(Settings, EmptyObjectGivesDefaults) {
     EXPECT_EQ(s->glue_tolerance_px, 12);
     EXPECT_EQ(s->snap_distance_px, 16);
     EXPECT_TRUE(s->enabled);
-    EXPECT_FALSE(s->start_at_login);
 }
 
 TEST(Settings, FullFile) {
@@ -29,7 +28,6 @@ TEST(Settings, FullFile) {
     EXPECT_FALSE(s->snap_enabled);
     EXPECT_EQ(s->snap_distance_px, 40);
     EXPECT_EQ(s->excluded_apps, (std::vector<std::string>{"b.exe", "a.exe"}));
-    EXPECT_TRUE(s->start_at_login);
 }
 
 TEST(Settings, PartialFileKeepsDefaultsForMissingKeys) {

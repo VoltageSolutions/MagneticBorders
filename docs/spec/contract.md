@@ -27,7 +27,6 @@ The two engines and the settings app share two interfaces: the file `settings.js
   },
   "ui": { "flyout_backdrop": "translucent" },
   "excluded_apps": [],
-  "start_at_login": false,
   "logging": { "verbose": false }
 }
 ```
@@ -43,7 +42,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-005 | `snap.enabled` must be a boolean, default `true`. |
 | CFG-006 | `snap.distance_px` must be an integer from 0 to 64, default 16. It is the pull-in distance of Magnetic attraction. 0 means windows stop at edges instead of snapping onto them (SNAP-045). |
 | CFG-007 | `excluded_apps` must be an array of executable names, default empty (no apps are excluded by default). |
-| CFG-008 | `start_at_login` must be a boolean, default `false`. |
+| CFG-008 | Retired. Start at login is not a setting: the startup entry is its only record (UI-070). Readers must ignore a `start_at_login` key, and the settings app must remove it when it saves. |
 | CFG-009 | Retired. |
 | CFG-010 | A key that is missing or has the wrong type must fall back to its default. |
 | CFG-011 | A number outside its range must be clamped into range. |
@@ -75,7 +74,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-031 | Changes must be debounced by 100 ms before the file is re-read. |
 | CFG-032 | `enabled`, `glue.enabled`, `glue.tolerance_px`, and `excluded_apps` must apply on the next drag without a restart. |
 | CFG-033 | Magnetic coupling must act only when `enabled` and `glue.enabled` are both true. |
-| CFG-034 | `start_at_login` must be owned by the running engine (see ENG-060). |
+| CFG-034 | Retired. |
 
 ## Named pipe
 

@@ -80,7 +80,6 @@ public class AppSettingsTests
         var s = Parse("{\"enabled\":false,\"start_at_login\":true,\"glue\":{\"enabled\":false,\"tolerance_px\":5}," +
             "\"snap\":{\"enabled\":false,\"distance_px\":7},\"ui\":{\"flyout_backdrop\":\"solid\"},\"excluded_apps\":[\"a.exe\"]}");
         Assert.False(s.Enabled);
-        Assert.True(s.StartAtLogin);
         Assert.False(s.GlueEnabled);
         Assert.Equal(5, s.GlueTolerancePx);
         Assert.False(s.SnapEnabled);
@@ -95,7 +94,6 @@ public class AppSettingsTests
         var s = Parse("{\"enabled\":\"yes\",\"start_at_login\":3,\"glue\":{\"enabled\":1,\"tolerance_px\":\"x\"}," +
             "\"snap\":{\"enabled\":\"no\",\"distance_px\":true},\"excluded_apps\":\"notalist\"}");
         Assert.True(s.Enabled);
-        Assert.False(s.StartAtLogin);
         Assert.True(s.GlueEnabled);
         Assert.Equal(12, s.GlueTolerancePx);
         Assert.True(s.SnapEnabled);
@@ -160,8 +158,8 @@ public class AppSettingsTests
     [Fact]
     public void WriteTo_WritesSchemaAndClampsAndKeepsUnknownKeys()
     {
-        var root = JsonNode.Parse("{\"keep\":1,\"glue\":{\"extra\":true},\"ui\":{\"theme\":\"t\"}}")!.AsObject();
-        new AppSettings { GlueTolerancePx = 900, SnapDistancePx = -2, FlyoutBackdrop = FlyoutBackdrop.Solid, StartAtLogin = true }.WriteTo(root);
+        var root = JsonNode.Parse("{\"keep\":1,\"glue\":{\"extra\":true},\"ui\":{\"theme\":\"t\"},\"start_at_login\":true}")!.AsObject();
+        new AppSettings { GlueTolerancePx = 900, SnapDistancePx = -2, FlyoutBackdrop = FlyoutBackdrop.Solid }.WriteTo(root);
         Assert.Equal(1, root["schema"]!.GetValue<int>());
         Assert.Equal(1, root["keep"]!.GetValue<int>());
         Assert.True(root["glue"]!["extra"]!.GetValue<bool>());
@@ -169,7 +167,7 @@ public class AppSettingsTests
         Assert.Equal(0, root["snap"]!["distance_px"]!.GetValue<int>());
         Assert.Equal("t", root["ui"]!["theme"]!.GetValue<string>());
         Assert.Equal("solid", root["ui"]!["flyout_backdrop"]!.GetValue<string>());
-        Assert.True(root["start_at_login"]!.GetValue<bool>());
+        Assert.False(root.ContainsKey("start_at_login"));  // UI-070: start at login is never saved in the file
         Assert.Empty(root["excluded_apps"]!.AsArray());
     }
 
@@ -187,7 +185,6 @@ public class AppSettingsTests
             SnapMaxSpeed = 2000,
             SnapScreenEdges = false,
             SnapWindows = false,
-            StartAtLogin = true,
             FlyoutBackdrop = FlyoutBackdrop.Solid,
             ExcludedApps = new List<string> { "one.exe", "two.exe" },
         };
@@ -203,7 +200,6 @@ public class AppSettingsTests
         Assert.Equal(2000, copy.SnapMaxSpeed);
         Assert.False(copy.SnapScreenEdges);
         Assert.False(copy.SnapWindows);
-        Assert.True(copy.StartAtLogin);
         Assert.Equal(FlyoutBackdrop.Solid, copy.FlyoutBackdrop);
         Assert.Equal(original.ExcludedApps, copy.ExcludedApps);
     }

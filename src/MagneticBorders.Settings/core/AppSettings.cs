@@ -49,8 +49,6 @@ public sealed class AppSettings
     public AttractionTuning? SnapCustom { get; set; }
     /// <summary>Executable names whose windows never couple (JSON "excluded_apps").</summary>
     public List<string> ExcludedApps { get; set; } = new();
-    /// <summary>Whether the engine registers itself to start at sign-in (JSON "start_at_login").</summary>
-    public bool StartAtLogin { get; set; }
     /// <summary>Flyout background (JSON "ui.flyout_backdrop").</summary>
     public FlyoutBackdrop FlyoutBackdrop { get; set; } = FlyoutBackdrop.Translucent;
     /// <summary>Detailed logging in Magnetic Borders (JSON "logging.verbose").</summary>
@@ -96,7 +94,6 @@ public sealed class AppSettings
         var s = new AppSettings();
         if (root is null) return s;
         s.Enabled = Bool(root["enabled"], s.Enabled);
-        s.StartAtLogin = Bool(root["start_at_login"], s.StartAtLogin);
         if (root["glue"] is JsonObject g)
         {
             s.GlueEnabled = Bool(g["enabled"], s.GlueEnabled);
@@ -168,7 +165,8 @@ public sealed class AppSettings
         var arr = new JsonArray();
         foreach (var a in ExcludedApps) arr.Add((JsonNode?)JsonValue.Create(a));
         root["excluded_apps"] = arr;
-        root["start_at_login"] = StartAtLogin;
+        // Start at login is not a setting: Windows' Run entry is its only record (UI-070, CFG-008).
+        root.Remove("start_at_login");
         root["ui"] = Merge(root["ui"], ("flyout_backdrop", BackdropToJson(FlyoutBackdrop)));
         root["logging"] = Merge(root["logging"], ("verbose", LoggingVerbose));
     }

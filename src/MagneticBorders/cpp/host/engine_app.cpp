@@ -21,7 +21,6 @@
 #include "win32/paths.hpp"
 #include "win32/pipe_server.hpp"
 #include "win32/pointer_hook.hpp"
-#include "win32/run_key.hpp"
 #include "win32/settings_watcher.hpp"
 #include "win32/system_adapters.hpp"
 #include "win32/system_diagnostics.hpp"
@@ -203,7 +202,8 @@ private:
                   " from the tray menu");
     }
 
-    /// Applies new settings: exclusions, controller, start-at-login, and logging.
+    /// Applies new settings: exclusions, controller, and logging. Start at login is not a setting: the settings app
+    /// and the installer own the Run entry (ENG-060).
     void apply_settings(const Settings& s, bool initial) {
         const Settings prev = settings_;
         settings_ = s;
@@ -212,10 +212,6 @@ private:
         refresh_snap();
         if (tray_) tray_->set_tooltip(tooltip());
         set_verbose(cli_verbose_ || s.logging_verbose, initial);
-        if (initial || s.start_at_login != prev.start_at_login) {
-            win32::set_start_at_login(s.start_at_login, win32::exe_path());
-            log_.info(std::string("start_at_login=") + (s.start_at_login ? "true" : "false"));
-        }
         if (initial || s != prev) {
             log_.info(std::string("settings: enabled=") + (s.enabled ? "true" : "false") +
                       " magnetic_coupling=" + (s.glue_enabled ? "on" : "off") +

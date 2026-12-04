@@ -16,7 +16,7 @@ The same engine is built twice, in C++ and Rust, so the languages can be compare
 | Common | `src/common/` | `assets/`: icon sources (`icon.svg`, `icon-small.svg`), `icon.ico`, brand wordmarks. Shared contract files and engine strings also live here. |
 | Fixtures | `tests/fixtures/` | Shared `.layout` test cases. Every engine must pass all of them. |
 | Tests | `tests/` | `parity/parity.ps1` (the engines print identical fixture results), `smoke/smoke-settings.ps1` (the published settings app starts), `installer/installer-smoke.ps1` (an installer installs, upgrades, and uninstalls), `bench/` (engine benchmark, and `compare.ps1` for the watcher's `compare` target). |
-| Installer | `eng/installer/` | `MagneticBorders.iss` (Inno Setup, per user, x64 and ARM64) and `helper.ps1` (closes the running app, sets `start_at_login`). Built by `.github/scripts/installer.ps1`, tested by `tests/installer/installer-smoke.ps1`. Spec: `docs/spec/installer.md`. |
+| Installer | `eng/installer/` | `MagneticBorders.iss` (Inno Setup, per user, x64 and ARM64) and `helper.ps1` (closes the running app). Built by `.github/scripts/installer.ps1`, tested by `tests/installer/installer-smoke.ps1`. Spec: `docs/spec/installer.md`. |
 | Docs | `docs/` | The specs in `docs/spec/` and the docs site. |
 | Build | `build.ps1`, `eng/` | `build.ps1` at the root is the one build entry point. `eng/` holds its targets (`targets/`), `build-watcher.ps1` (local build loop), `setup-dev.ps1` (behind `build.ps1 -Setup`), and `stage-local.ps1` (behind `build.ps1 -Stage`). |
 | Workflow scripts | `.github/scripts/` | Scripts that only the workflows run: version checks, packaging, the installers, the tester build, and the vulnerability check. |

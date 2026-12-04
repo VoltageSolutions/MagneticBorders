@@ -35,7 +35,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | ID | Rule |
 |---|---|
 | UI-020 | **General** must have an Enabled toggle and a Start at login toggle. A **Flyout** group must have a **Flyout background** choice of Translucent or Solid that saves `ui.flyout_backdrop`. |
-| UI-021 | **General** must have a **Magnetic Borders** status expander showing the version and drag counts, with **Refresh** and **Quit Magnetic Borders** buttons. The Start at login description must read "Start Magnetic Borders when you sign in." |
+| UI-021 | **General** must have a **Magnetic Borders** status expander showing the version and drag counts, with **Refresh** and **Quit Magnetic Borders** buttons. The Start at login description must read "Start Magnetic Borders when you sign in. Available when Magnetic Borders is installed." |
 | UI-022 | **Magnetic coupling** must have a toggle and a **Detection zone** slider from 0 to 64 px with a value label. |
 | UI-023 | The Magnetic coupling slider's helper text must read "How far apart two borders can be and still couple. 0 means they must touch." |
 | UI-024 | **Magnetic attraction** must have a toggle; **Snap to screen edges** and **Snap to other windows** toggles (`snap.screen_edges`, `snap.windows`); a **Style** drop-down (UI-067); and a collapsed **Fine-tune** section with a **Pull-in distance** slider from 0 to 64 px (`snap.distance_px`), labelled Stop at the low end and Snap at the high end; a **Breakaway distance** slider from 0 to 128 px (`snap.breakaway_px`); and a **Snapping speed** slider from 100 to 5000 px per second (`snap.max_speed`), labelled Slow at the low end and Fast at the high end, and a **Restore defaults** card (UI-069). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
@@ -71,6 +71,12 @@ The app classifies `settings.json` each time it reads it: missing, readable, unr
 | UI-067 | The **Style** drop-down must offer **Snap (Recommended)** (pull-in 16 px, breakaway 24 px, speed 600 px per second), **Stop at edges** (pull-in 0 px, breakaway 40 px, speed 600 px per second), and **Custom**. Choosing a preset must set all three **Fine-tune** values at once and save like any other change (UI-027). The drop-down must show the preset the three values match, or **Custom** when they match none. The style is not saved; it follows from the values. |
 | UI-068 | The app must remember the last **Fine-tune** values that matched no preset, in `snap.custom`, so choosing a preset never loses them. Choosing **Custom** must restore them and open **Fine-tune**. With nothing remembered, choosing **Custom** must keep the current values, show **Custom**, and open **Fine-tune**. |
 | UI-069 | **Restore defaults** in Magnetic attraction must set the Snap style and both target toggles on. It must leave the Magnetic attraction toggle and the remembered custom values as they are. |
+
+## Start at login
+
+| ID | Rule |
+|---|---|
+| UI-070 | The startup entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` must be the only record of start at login. The **Start at login** toggle must show whether the value exists, whatever path it holds. Turning it on must write the quoted path of `MagneticBorders.exe` in the folder above the settings app's folder, and turning it off must delete the value, both at once and without `settings.json`. The toggle must be disabled when that exe does not exist. A write that Windows refuses must show a warning banner with the reason, and the toggle must show the entry as it is. The app must re-read the entry on every poll (UI-028). An unreadable file (UI-060) or **Reset to defaults** must not change the entry or disable the toggle. |
 
 ## Smoke test
 

@@ -29,8 +29,6 @@ struct Settings {
     bool snap_windows{true};
     /// Executable names (UTF-8) of apps never glued (`excluded_apps`).
     std::vector<std::string> excluded_apps;  // UTF-8
-    /// Run at login (`start_at_login`).
-    bool start_at_login{false};
     /// Verbose logging (`logging.verbose`).
     bool logging_verbose{false};
 

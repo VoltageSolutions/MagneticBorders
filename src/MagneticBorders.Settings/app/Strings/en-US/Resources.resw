@@ -61,8 +61,12 @@
     <comment>Settings card title.</comment>
   </data>
   <data name="StartAtLoginCard.Description" xml:space="preserve">
-    <value>Start Magnetic Borders when you sign in.</value>
-    <comment>Settings card description.</comment>
+    <value>Start Magnetic Borders when you sign in. Available when Magnetic Borders is installed.</value>
+    <comment>Settings card description. The toggle is disabled when the settings app does not sit in an installed or unpacked copy of Magnetic Borders.</comment>
+  </data>
+  <data name="StartupFailedBar.Title" xml:space="preserve">
+    <value>Start at login couldn't be changed</value>
+    <comment>Title of the warning banner shown when Windows refuses to change the startup entry. The message below it is the system's reason.</comment>
   </data>
   <data name="AppStatusExpander.Header" xml:space="preserve">
     <value>Magnetic Borders</value>
