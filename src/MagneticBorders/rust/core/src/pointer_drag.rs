@@ -2,14 +2,13 @@
 
 use crate::{Attraction, Point, Rect};
 
-/// Returns `r` with its left edge at `x`, same width.
-fn at_x(r: &Rect, x: i32) -> Rect {
-    Rect::new(x, r.t, r.r + x - r.l, r.b)
-}
-
-/// Returns `r` with its top edge at `y`, same height.
-fn at_y(r: &Rect, y: i32) -> Rect {
-    Rect::new(r.l, y, r.r, r.b + y - r.t)
+/// Returns `frame` with its edges on the vertical axis (left and right) or the horizontal axis taken from `from`.
+fn with_axis(frame: &Rect, from: &Rect, vertical: bool) -> Rect {
+    if vertical {
+        Rect::new(from.l, frame.t, from.r, frame.b)
+    } else {
+        Rect::new(frame.l, from.t, frame.r, from.b)
+    }
 }
 
 /// What a location report taught: the grip before and after when it changed, and where the cursor must go when a held
@@ -22,8 +21,8 @@ pub struct Observation {
     pub cursor: Option<Point>,
 }
 
-/// Runs an `Attraction` from mouse movement instead of from window positions. Windows keeps the window at a fixed
-/// offset from the cursor during a move, so holding the window means holding the cursor: on a held axis the cursor
+/// Runs an `Attraction` from mouse movement instead of from window positions. Windows keeps the window, or the
+/// grabbed edges of a resize, at a fixed offset from the cursor, so holding the window means holding the cursor: on a held axis the cursor
 /// stays put while the mouse's movement builds up in the free position, and on a free axis the cursor goes where
 /// the mouse sends it. Windows then moves the window to the held position itself; when the grip turns out wrong, the
 /// cursor is moved once more (SNAP-078). Single-threaded and pure: the caller supplies the clock.
@@ -61,7 +60,8 @@ impl PointerDrag {
     /// off its target, and the result then names the cursor position that puts the window on the target. After such a
     /// correction the axis waits until a report shows the window on the target before it corrects again.
     pub fn observe(&mut self, frame: Rect) -> Observation {
-        let seen = Point { x: self.cursor.x - frame.l, y: self.cursor.y - frame.t };
+        let a = &self.attraction;
+        let seen = Point { x: self.cursor.x - a.anchor(&frame, true), y: self.cursor.y - a.anchor(&frame, false) };
         let repeated = self.seen == Some(seen);
         self.seen = Some(seen);
         let held_x = self.attraction.held_x();
@@ -83,20 +83,23 @@ impl PointerDrag {
         // SNAP-077: a free axis takes the grip. SNAP-078: a held axis takes it only when the window landed off its
         // target and no earlier correction is still on its way, since reports from before it would teach the wrong
         // grip.
-        if !held_x || (!self.settling_x && seen.x != before.x) {
-            self.frame0 = at_x(&self.frame0, frame.l);
+        // An axis whose edges stay put (the other axis of a side resize) has no grip to learn.
+        if self.attraction.moves_axis(true) && (!held_x || (!self.settling_x && seen.x != before.x)) {
+            self.frame0 = with_axis(&self.frame0, &frame, true);
             self.cursor0.x = self.cursor.x;
             if held_x {
-                self.cursor.x = self.cursor0.x + target.l - self.frame0.l;
+                let a = &self.attraction;
+                self.cursor.x = self.cursor0.x + a.anchor(&target, true) - a.anchor(&self.frame0, true);
                 self.settling_x = true;
                 corrected = true;
             }
         }
-        if !held_y || (!self.settling_y && seen.y != before.y) {
-            self.frame0 = at_y(&self.frame0, frame.t);
+        if self.attraction.moves_axis(false) && (!held_y || (!self.settling_y && seen.y != before.y)) {
+            self.frame0 = with_axis(&self.frame0, &frame, false);
             self.cursor0.y = self.cursor.y;
             if held_y {
-                self.cursor.y = self.cursor0.y + target.t - self.frame0.t;
+                let a = &self.attraction;
+                self.cursor.y = self.cursor0.y + a.anchor(&target, false) - a.anchor(&self.frame0, false);
                 self.settling_y = true;
                 corrected = true;
             }
@@ -110,9 +113,11 @@ impl PointerDrag {
         out
     }
 
-    /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner.
+    /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner for
+    /// a move, or from the grabbed edges for a resize (SNAP-091).
     pub fn grip(&self) -> Point {
-        Point { x: self.cursor0.x - self.frame0.l, y: self.cursor0.y - self.frame0.t }
+        let a = &self.attraction;
+        Point { x: self.cursor0.x - a.anchor(&self.frame0, true), y: self.cursor0.y - a.anchor(&self.frame0, false) }
     }
 
     /// Takes the position Windows is about to give the cursor and returns where the cursor must go instead. The
@@ -124,14 +129,32 @@ impl PointerDrag {
         let held_y = self.attraction.held_y();
         // SNAP-071: a held axis builds up the mouse's movement; a free axis follows the cursor, so a free position
         // left far out by an earlier hold starts again from where the window is.
-        let x = if held_x { self.free.l + dx } else { self.frame0.l + proposed.x - self.cursor0.x };
-        self.free = at_x(&self.free, x);
-        let y = if held_y { self.free.t + dy } else { self.frame0.t + proposed.y - self.cursor0.y };
-        self.free = at_y(&self.free, y);
+        let a = &self.attraction;
+        self.free = if held_x {
+            a.shift(&self.free, dx, 0)
+        } else {
+            with_axis(&self.free, &a.shift(&self.frame0, proposed.x - self.cursor0.x, 0), true)
+        };
+        self.free = if held_y {
+            a.shift(&self.free, 0, dy)
+        } else {
+            with_axis(&self.free, &a.shift(&self.frame0, 0, proposed.y - self.cursor0.y), false)
+        };
 
         let held = self.attraction.update(&self.free, now_ms);
-        // SNAP-072: the cursor goes where the held window position puts it.
-        let mut out = Point { x: self.cursor0.x + held.l - self.frame0.l, y: self.cursor0.y + held.t - self.frame0.t };
+        // SNAP-072: the cursor goes where the held window position puts it. On an axis whose edges stay put (the other
+        // axis of a side resize) the cursor goes where the mouse sends it.
+        let a = &self.attraction;
+        let mut out = Point {
+            x: self.cursor0.x + a.anchor(&held, true) - a.anchor(&self.frame0, true),
+            y: self.cursor0.y + a.anchor(&held, false) - a.anchor(&self.frame0, false),
+        };
+        if !a.moves_axis(true) {
+            out.x = proposed.x;
+        }
+        if !a.moves_axis(false) {
+            out.y = proposed.y;
+        }
         // SNAP-073: an axis let go in this move carries on from where the cursor is, so neither the cursor nor the
         // window jumps.
         if held_x && !self.attraction.held_x() {
@@ -158,9 +181,7 @@ impl PointerDrag {
 
     /// The window position that matches the cursor returned by the last move.
     pub fn window(&self) -> Rect {
-        let x = self.frame0.l + self.cursor.x - self.cursor0.x;
-        let y = self.frame0.t + self.cursor.y - self.cursor0.y;
-        at_y(&at_x(&self.frame0, x), y)
+        self.attraction.shift(&self.frame0, self.cursor.x - self.cursor0.x, self.cursor.y - self.cursor0.y)
     }
 }
 
@@ -401,5 +422,23 @@ mod tests {
             assert!(w[1] >= w[0], "step {}", i + 1);
         }
         assert!(lefts[lefts.len() - 1] > 160);
+    }
+
+    #[test]
+    fn a_resize_moves_only_the_grabbed_edge_and_learns_its_grip() {
+        // SNAP-090, SNAP-091: only the right edge follows the cursor, which holds it 10 px left of the edge at 200
+        let cfg = AttractionConfig { edges: [false, false, true, false], ..AttractionConfig::default() };
+        let mut d =
+            PointerDrag::new(Attraction::from_frames(cfg, &[], WORK, SideTargets::default()), FRAME, pt(190, 450));
+        assert_eq!(d.grip(), pt(-10, 50));
+        assert_eq!(d.move_cursor(pt(240, 470), 100), pt(240, 470));
+        assert_eq!(d.window(), Rect::new(100, 400, 250, 500)); // wider, nothing else moved
+                                                               // Windows really keeps the right edge 12 px right of the cursor: two reports teach that grip.
+        let _ = d.observe(Rect::new(100, 400, 252, 500));
+        let _ = d.observe(Rect::new(100, 400, 252, 500));
+        assert_eq!(d.grip().x, -12);
+        // Pulled to the screen edge at 1000: the cursor goes where Windows puts the edge on the line.
+        assert_eq!(d.move_cursor(pt(980, 470), 200).x, 988);
+        assert_eq!(d.window().r, 1000);
     }
 }
