@@ -9,7 +9,7 @@ Magnetic Borders does not take over the drag. Windows runs the drag and keeps th
 | ID | Rule |
 |---|---|
 | SNAP-001 | Magnetic attraction must be active only when `enabled` and `snap.enabled` are both true. |
-| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` and whose first location change leaves width and height unchanged (a move, see RESIZE-016) may be handled. |
+| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` may be handled. A first location change that leaves width and height unchanged makes it a move (RESIZE-016). Any other makes it a resize, which follows the Resizing rules (SNAP-090 to SNAP-094). |
 | SNAP-003 | The dragged window must be eligible under RESIZE-001 to RESIZE-006. |
 | SNAP-004 | Magnetic attraction must never read the keyboard or key state. The mouse hook sees only mouse movement and button releases, and only during a move. There is no key that turns it off during a drag: a fast move is the way past an edge. |
 
@@ -72,7 +72,7 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 
 | ID | Rule |
 |---|---|
-| SNAP-070 | When a drag is classified as a move, Magnetic Borders must install a low-level mouse hook (`WH_MOUSE_LL`) and remove it when the move ends. The hook must never run outside a move. |
+| SNAP-070 | When a drag is classified as a move, or as a resize with an attracted edge (SNAP-090), Magnetic Borders must install a low-level mouse hook (`WH_MOUSE_LL`) and remove it when the drag ends. The hook must never run outside such a drag. |
 | SNAP-071 | The free position must start at the window's frame when the hook starts. On a held axis, each mouse movement must add to the free position. On a free axis, the free position must follow the cursor. |
 | SNAP-072 | For each mouse movement, the cursor must go where the held position puts it: the cursor at hook start plus the held position's offset from the frame at hook start. When that differs from where Windows was about to put the cursor, the movement must be blocked and the cursor set there. Windows then moves the window to the held position, so Magnetic Borders never moves the window itself. |
 | SNAP-073 | When a movement releases an axis, the cursor must move by that movement only on that axis, so neither the cursor nor the window jumps. |
@@ -87,6 +87,16 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | ID | Rule |
 |---|---|
 | SNAP-060 | The log must record when an edge starts being held (edge, line, target kind, speed) and when it is released (edge, line, reason). Each move drag also writes a `move start` line and a `move end` line with the number of snaps, marked `pointer` when the mouse hook held the cursor or `applied` when the held position was applied at the end. |
+
+## Resizing
+
+| ID | Rule |
+|---|---|
+| SNAP-090 | During a resize, each grabbed edge (at most one per axis, RESIZE-017) that has no seam must be attracted like the edges of a moved window, with the same settings, targets, distances, speed, breakaway, and guard (SNAP-010 to SNAP-044). An edge with a seam is left to Magnetic coupling (RESIZE-027). Only the grabbed edges move when an edge is held; the other edges stay where they are. Attraction applies to a resize when Magnetic coupling is off, too. |
+| SNAP-091 | A resize must hold the cursor with the pointer hook (SNAP-070 to SNAP-078) from the location change that classifies the drag. Windows keeps a grabbed edge at a fixed offset from the cursor, so the grip is measured from the grabbed edges instead of the top-left corner. On an axis without a grabbed edge the cursor must move freely. |
+| SNAP-092 | A line within the pull-in distance of a grabbed edge when the resize starts must not hold that edge until the edge has moved more than the pull-in distance from it, as after a release (SNAP-042). An edge can always be dragged off the line it starts on. |
+| SNAP-093 | A line that would leave the window narrower or shorter than its minimum size, including a learned minimum (RESIZE-037), must not hold. |
+| SNAP-094 | When the pointer hook cannot be installed, a resize must not be attracted. |
 
 ## Test cases
 

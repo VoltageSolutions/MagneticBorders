@@ -58,7 +58,7 @@ A horseshoe magnet at 45 degrees with two sparks, following Microsoft's app icon
 
 ## D-014: User-facing names
 
-The two features are called **Magnetic coupling** and **Magnetic attraction** everywhere a person reads them: the flyout, the settings window, the docs, and the logs. Magnetic coupling makes touching window borders into a seam that resizes together. Magnetic attraction snaps a window against a screen edge or another window while you move it. The settings keys stay `glue.*` and `snap.*` so saved files keep working, and the spec IDs use the `RESIZE` prefix. "Glue" is no longer a user-facing word. "Seam" is fine.
+The two features are called **Magnetic coupling** and **Magnetic attraction** everywhere a person reads them: the flyout, the settings window, the docs, and the logs. Magnetic coupling makes touching window borders into a seam that resizes together. Magnetic attraction snaps a window against a screen edge or another window while you move or resize it. The settings keys stay `glue.*` and `snap.*` so saved files keep working, and the spec IDs use the `RESIZE` prefix. "Glue" is no longer a user-facing word. "Seam" is fine.
 
 ## D-015: No pause, one Enabled switch
 

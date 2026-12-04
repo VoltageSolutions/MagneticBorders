@@ -26,7 +26,7 @@
   </data>
   <data name="AttractionLabel.Text" xml:space="preserve">
     <value>Magnetic attraction</value>
-    <comment>Feature name. A window being moved snaps against the screen edge or another window. (Settings key: snap.)</comment>
+    <comment>Feature name. A window being moved or resized snaps against the screen edge or another window. (Settings key: snap.)</comment>
   </data>
   <data name="AttractionDescription.Text" xml:space="preserve">
     <value>Snaps a moving window to a nearby window.</value>
@@ -118,10 +118,10 @@
   </data>
   <data name="AttractionCard.Header" xml:space="preserve">
     <value>Magnetic attraction</value>
-    <comment>Settings card title. A moving window snaps to an edge. (Settings key: snap.enabled.)</comment>
+    <comment>Settings card title. A window being moved or resized snaps to an edge. (Settings key: snap.enabled.)</comment>
   </data>
   <data name="AttractionCard.Description" xml:space="preserve">
-    <value>Snap a window against the edge of your screen or another window as you move it.</value>
+    <value>Snap a window against the edge of your screen or another window as you move or resize it.</value>
     <comment>Settings card description for magnetic attraction.</comment>
   </data>
   <data name="AttractionEdgesCard.Header" xml:space="preserve">

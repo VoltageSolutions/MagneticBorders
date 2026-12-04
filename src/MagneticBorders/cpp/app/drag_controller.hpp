@@ -64,8 +64,8 @@ public:
     void on_move_size_end(WindowId id) override;
     /// Dispatches Flush, Settle, and Verify timer expiry.
     void on_timer(TimerKind kind) override;
-    /// During a move with the pointer hook, returns where the cursor must go so the window lands on its held
-    /// position (SNAP-070 to SNAP-074). Otherwise lets the movement through.
+    /// During a move or a resize with the pointer hook, returns where the cursor must go so the window lands on its
+    /// held position (SNAP-070 to SNAP-074, SNAP-090). Otherwise lets the movement through.
     [[nodiscard]] std::optional<Point> on_pointer_move(const Point& proposed) override;
     /// Stops the pointer hook as soon as the mouse button is released at `cursor`, so the cursor can never stay held
     /// after a move (SNAP-075).
@@ -102,6 +102,12 @@ private:
     };
 
     bool classify(const Rect& frame);
+    /// The attraction tunables of this drag, scaled to physical pixels.
+    [[nodiscard]] AttractionConfig attraction_config() const;
+    /// The other windows as targets, with the parts the windows above them cover (SNAP-038).
+    [[nodiscard]] std::vector<TargetWindow> attraction_targets() const;
+    /// Starts the attraction of a resize on the grabbed `edges` without a seam (SNAP-090). Needs the pointer hook.
+    void begin_resize_attraction(const std::vector<Edge>& edges);
     void begin_move();
     void start_pointer();
     void stop_pointer();

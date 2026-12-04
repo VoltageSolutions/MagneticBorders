@@ -991,11 +991,70 @@ TEST_F(PointerFixture, AnUnreadableCursorStopsTheHookAndFallsBack) {  // SNAP-07
     ASSERT_EQ(mover.batches.size(), 1u);
 }
 
-TEST_F(PointerFixture, AResizeNeverStartsTheHook) {  // SNAP-002
+TEST_F(PointerFixture, AResizeHoldsAFreeEdgeAtTheNextWindow) {  // SNAP-090, SNAP-091
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 450});  // the right edge was grabbed; it has no seam
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_TRUE(log.contains("resize start id=1 attract=right"));
+    // The cursor at (300, 260) belongs to the right edge at 420. Moving it 75 px puts the edge 5 px short of window 2
+    // (at 500): the cursor goes 5 px further, so Windows sizes the window up to the line.
+    EXPECT_EQ(pointer(375, 260), (Point{380, 260}));
+    EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
+    // Sideways movement goes through: the top and bottom edges do not follow this drag.
+    EXPECT_EQ(pointer(370, 300), (Point{380, 300}));
+    EXPECT_TRUE(mover.batches.empty());
+    ctl.on_move_size_end(1);
+    EXPECT_EQ(hook.stops, 1);
+    EXPECT_TRUE(log.contains("resize end id=1 ok snaps=1"));
+}
+
+TEST_F(PointerFixture, AResizeAttractsWithCouplingOff) {  // SNAP-090
+    ctl.set_glue_active(false);
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 450});
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_EQ(pointer(375, 260), (Point{380, 260}));
+}
+
+TEST_F(PointerFixture, AResizeIsNotAttractedWithAttractionOff) {  // SNAP-001
+    ctl.set_snap_active(false);
     ctl.on_move_size_start(1);
     move_to({200, 250, 420, 450});
     EXPECT_EQ(hook.starts, 0);
     EXPECT_EQ(ctl.on_pointer_move({1, 1}), std::nullopt);
+}
+
+TEST_F(PointerFixture, AnEdgeWithASeamIsLeftToCoupling) {  // SNAP-090, RESIZE-027
+    inv.snap.windows[1].frame = {400, 200, 600, 400};      // window 2 touches window 1's right edge
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 470});  // a corner drag: right (glued) and bottom (free)
+    EXPECT_TRUE(log.contains("resize start id=1 right=[2] attract=bottom"));
+    EXPECT_FALSE(mover.batches.empty());  // coupling moved window 2
+}
+
+TEST_F(PointerFixture, AnEdgeLeavesTheLineItStartsOn) {  // SNAP-092
+    inv.snap.windows[0].frame = {200, 250, 400, 800};    // the bottom edge sits on the screen edge
+    inv.frames[1] = inv.snap.windows[0].frame;
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 400, 795});  // the bottom edge was grabbed and moves up
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_EQ(pointer(300, 250), std::nullopt);  // 15 px up: free, no pull back to the screen edge
+    EXPECT_FALSE(log.contains("snap hold"));
+}
+
+TEST_F(PointerFixture, AResizeIsNotHeldBelowTheMinimumSize) {  // SNAP-093
+    // Window 3 sits just below window 1 and ends at x = 380, so window 1's right edge may align with it.
+    inv.snap.windows.push_back({3, {0, 460, 380, 700}, 1, 1});
+    for (const int min_w : {170, 190}) {
+        inv.snap.windows[0].min_w = min_w;
+        log.lines.clear();
+        ctl.on_move_size_start(1);
+        move_to({200, 250, 398, 450});  // the right edge was grabbed and moves left
+        (void)pointer(286, 260);        // the free right edge reaches 384, 4 px from the line
+        // Holding at 380 leaves window 1 180 px wide: allowed above a 170 px minimum, refused below 190.
+        EXPECT_EQ(log.contains("snap hold right=380"), min_w == 170) << "min " << min_w;
+        ctl.on_move_size_end(1);
+    }
 }
 
 TEST_F(QuadFixture, CornerDragLogsOneSeamPerEdge) {  // RESIZE-028, ENG-092

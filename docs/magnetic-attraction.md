@@ -1,6 +1,6 @@
 # Magnetic attraction
 
-Magnetic attraction snaps a window against the edge of the screen, the taskbar, or another window while you move it. It works like window alignment on macOS.
+Magnetic attraction snaps a window against the edge of the screen, the taskbar, or another window while you move or resize it. It works like window alignment on macOS.
 
 !!! example "GIF: moving a window toward a screen edge and snapping against it"
     File: `assets/gifs/attraction-edge.gif`
@@ -14,6 +14,7 @@ Move a window slowly toward another window or the edge of the screen. When its e
 - **Line up.** When you stack one window above another, their left and right sides snap into line. Windows side by side line up their tops and bottoms.
 - **Pull free.** Keep pushing past the edge. Once you have pushed past the **Breakaway distance** (24 pixels by default), the window lets go and moves with your pointer again. To snap to the same edge again, move away from it first.
 - **Move past.** A window moving faster than the **Snapping speed** never starts to snap, so a quick move across the screen doesn't catch on everything it passes.
+- **Resize.** Drag a window's border toward another window or the edge of the screen, and the border snaps to it the same way, with the same settings. A border you start on an edge can always be dragged off it. A border glued to a neighbor by [Magnetic coupling](magnetic-coupling.md) moves the neighbor instead.
 
 ## Limits
 
