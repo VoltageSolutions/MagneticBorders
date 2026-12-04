@@ -19,7 +19,7 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 
 | ID | Rule |
 |---|---|
-| SNAP-010 | The **pull-in distance** must be `snap.distance_px` (default 16). An edge within this distance of a target line may snap to it. |
+| SNAP-010 | The **pull-in distance** must be `snap.distance_px` (default 16). An edge within this distance of a target line may snap to it. At 0 nothing snaps from a distance: an edge only stops where it reaches a line (SNAP-045), like window alignment on macOS. |
 | SNAP-011 | The **breakaway distance** must be `snap.breakaway_px` (default 24). A held edge is released when the window's free position is farther than this from the line. |
 | SNAP-012 | The **snapping speed** must be `snap.max_speed` in effective pixels per second (default 600), scaled to physical pixels by the dragged window's monitor DPI like the distances. An edge may only start snapping while the window moves at this speed or slower. |
 | SNAP-013 | The speed must be measured from the free positions of the last 80 ms of the drag. With fewer than two positions in that span, the speed is the last measured value, or 0 at the start of a drag. |
@@ -54,11 +54,12 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 
 | ID | Rule |
 |---|---|
-| SNAP-040 | A free edge must start being held when a target line is within the pull-in distance, the speed is within the snapping speed, and the line was not just released (SNAP-042). |
+| SNAP-040 | A free edge must start being held when a target line is within the pull-in distance or the edge reached it (SNAP-045), the speed is within the snapping speed, and the line was not just released (SNAP-042). |
 | SNAP-041 | A held edge must be released when the free position is more than the breakaway distance from the line. Without the pointer hook, the window then jumps back to the free position, under the mouse. With the pointer hook, SNAP-073 applies instead. |
 | SNAP-042 | A released line must not hold that edge again until a later free position is more than the pull-in distance from the line. Nothing else may be held on that axis in the update that released it. |
 | SNAP-043 | When `snap.breakaway_px` is less than `snap.distance_px`, the pull-in distance must be used as the breakaway distance. |
 | SNAP-044 | After a breakaway, that axis must not start holding a line that would move the window back against the breakaway, until the free position has moved more than the pull-in distance from where it was in the first update after the breakaway. A line ahead, in the direction of the breakaway, may hold at once. A release because the target is gone (SNAP-035) sets no such guard. |
+| SNAP-045 | An edge reaches a line when the position Magnetic attraction last returned had the edge on one side of the line and the new free position has it on the line or past it. A reached line counts at any distance, so a step that jumps past a line stops on it. An edge that was on the line and moves off it has not reached it. The speed limit still applies (SNAP-012). |
 
 ## End of the drag
 

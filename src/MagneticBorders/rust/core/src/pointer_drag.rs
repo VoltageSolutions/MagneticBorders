@@ -404,13 +404,16 @@ mod tests {
 
     #[test]
     fn a_window_that_fits_a_slot_can_be_dragged_out() {
-        // SNAP-044: the window never moves against the mouse, and it ends well outside the slot
-        for dx in [1, -1] {
-            let lefts = push_x(&mut slot_drag(FRAME), dx, 120);
+        // SNAP-044, SNAP-045: the window never moves against the mouse, and it ends well outside the slot
+        for (dx, pull_in) in [(1, 16), (-1, 16), (1, 0), (-1, 0)] {
+            let cfg = AttractionConfig { pull_in, ..AttractionConfig::default() };
+            let mut d =
+                PointerDrag::new(Attraction::from_frames(cfg, &SLOT, WORK, SideTargets::default()), FRAME, GRAB);
+            let lefts = push_x(&mut d, dx, 120);
             for (i, w) in lefts.windows(2).enumerate() {
-                assert!(if dx > 0 { w[1] >= w[0] } else { w[1] <= w[0] }, "dx {dx} step {}", i + 1);
+                assert!(if dx > 0 { w[1] >= w[0] } else { w[1] <= w[0] }, "dx {dx} pull-in {pull_in} step {}", i + 1);
             }
-            assert!((lefts[lefts.len() - 1] - FRAME.l).abs() > 40, "dx {dx}");
+            assert!((lefts[lefts.len() - 1] - FRAME.l).abs() > 40, "dx {dx} pull-in {pull_in}");
         }
     }
 

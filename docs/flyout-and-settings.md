@@ -23,7 +23,7 @@ Right-click the tray icon and choose **Settings…** or press **Open settings** 
 | Magnetic attraction | Turns [snapping while you move a window](magnetic-attraction.md) on or off. |
 | Snap to screen edges | Snap against the edges of the screen and the taskbar. On by default. |
 | Snap to other windows | Snap against other windows on the same monitor. On by default. |
-| Pull-in distance | How close an edge must come before it snaps, from 0 to 64 pixels. The default is 16. |
+| Pull-in distance | How close an edge must come before it snaps, from 0 to 64 pixels. The default is 16. At 0 (Stop), a window stops when its edge reaches another edge instead of snapping onto it. |
 | Breakaway distance | How far past an edge you must move to pull the window free, from 0 to 128 pixels. The default is 24. |
 | Snapping speed | Windows moving faster than this pass edges without snapping, from 100 to 5000 pixels per second. The default is 600. |
 | Excluded apps | Programs Magnetic Borders leaves alone. |

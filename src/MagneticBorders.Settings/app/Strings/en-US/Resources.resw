@@ -145,8 +145,16 @@
     <comment>Settings card title. How near an edge must be before it is pulled onto a screen edge or window edge. (Settings key: snap.distance_px.)</comment>
   </data>
   <data name="AttractionZoneCard.Description" xml:space="preserve">
-    <value>How close an edge must come before it snaps.</value>
-    <comment>Description of the pull-in distance slider.</comment>
+    <value>How close an edge must come before it snaps. At 0, a window doesn't jump: it stops when its edge reaches another edge.</value>
+    <comment>Description of the pull-in distance slider. At 0 the window stops at edges instead of snapping onto them from a distance, like macOS.</comment>
+  </data>
+  <data name="AttractionZoneStop.Text" xml:space="preserve">
+    <value>Stop</value>
+    <comment>Label at the low end of the pull-in distance slider: at 0 a window stops when its edge reaches another edge. Keep it very short.</comment>
+  </data>
+  <data name="AttractionZoneSnap.Text" xml:space="preserve">
+    <value>Snap</value>
+    <comment>Label at the high end of the pull-in distance slider: the window snaps onto edges from farther away. Keep it very short.</comment>
   </data>
   <data name="AttractionZoneSlider.AutomationProperties.Name" xml:space="preserve">
     <value>Pull-in distance in pixels</value>
