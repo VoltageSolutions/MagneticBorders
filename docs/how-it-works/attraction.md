@@ -4,7 +4,7 @@ Magnetic attraction snaps a window that is being moved against the edges of the 
 
 ## When it runs
 
-A drag starts with `EVENT_SYSTEM_MOVESIZESTART` (see [watching windows](watching-windows.md)). The first location change tells a move from a resize: when the width and height stay the same, the window is moving. Magnetic coupling ignores a move, and Magnetic attraction takes it. It runs only while `enabled` and `snap.enabled` are both on.
+A drag starts with `EVENT_SYSTEM_MOVESIZESTART` (see [watching windows](watching-windows.md)). The first location change tells a move from a resize: when the width and height stay the same, the window is moving. Magnetic coupling ignores a move, and Magnetic attraction takes it. A resize goes to Magnetic coupling for its glued edges and to Magnetic attraction for the rest (see [Resizing](#resizing)). It runs only while `enabled` and `snap.enabled` are both on.
 
 At the start of the move, MB takes the same snapshot as for a resize: the [visible frame](window-position.md) of every eligible window on the monitor, the monitor's work area, and the parts of each window's edges that no other window covers. A covered edge cannot attract, so a window behind another one does not pull at an edge that cannot be seen.
 
@@ -51,6 +51,14 @@ A fast drag can snap before MB has seen two reports, so the window can land a fe
 The hook runs only during a move. MB removes it at the end of the move, at the start of the next drag, and as soon as a mouse button is released, so the cursor is never held afterward. The hook sees mouse movement and button releases only. It never reads the keyboard, so FancyZones and Grab And Move keep their modifier keys.
 
 When the hook cannot be installed, or the cursor position cannot be read, MB falls back: it lets Windows move the window and then moves it back to the held position. That can flicker, which is why the hook is the normal path.
+
+## Resizing
+
+A resize is attracted the same way. MB grabs the edges that Windows moves (one per axis, so two in a corner drag) and leaves out any edge that has a seam, because [Magnetic coupling](seams.md) owns that one. The other edges stay put, so a held line stops the border, not the whole window.
+
+Windows keeps the grabbed border at a fixed offset from the cursor while it sizes the window, just as it keeps the window at a fixed offset during a move. So the same cursor hold works: MB measures the grip from the grabbed edge instead of the top-left corner, and on the axis without a grabbed edge the cursor moves freely.
+
+Two rules only matter for a resize. A line the edge starts on, or one within the pull-in distance of it, cannot hold that edge until the edge has moved the pull-in distance away, so a border that sits on the screen edge can always be dragged off it. And a line that would make the window smaller than its minimum size, including a minimum MB learned earlier, never holds. Without the cursor hold, a resize is not attracted.
 
 ## End of the move
 

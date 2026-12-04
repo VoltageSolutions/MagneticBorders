@@ -51,7 +51,7 @@ A window is eligible when all of these hold.
 | RESIZE-024 | A candidate must join when the gap between its perpendicular span and the seam span is at most the tolerance. Overlap counts as gap 0. |
 | RESIZE-025 | The seam span must grow to include each joined member, and joining must repeat until nothing changes. |
 | RESIZE-026 | Each member must store its signed offset from the dragged edge, and the offset must be kept during propagation. |
-| RESIZE-027 | A seam with no members must not exist. A grabbed edge without a seam is left to Windows, and a drag where no grabbed edge has a seam must be ignored. |
+| RESIZE-027 | A seam with no members must not exist. A grabbed edge without a seam is left to Windows, or to Magnetic attraction (SNAP-090), and a drag where no grabbed edge has a seam must be ignored by Magnetic coupling. |
 | RESIZE-028 | A corner drag must build one independent seam per grabbed edge. |
 | RESIZE-029 | Seams must be built from the frames at drag start. |
 

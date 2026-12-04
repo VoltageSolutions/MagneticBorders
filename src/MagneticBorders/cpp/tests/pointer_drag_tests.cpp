@@ -209,3 +209,20 @@ TEST(PointerDrag, AWindowSlightlyNarrowerThanASlotCanBeDraggedOut) {  // SNAP-04
         EXPECT_GE(lefts[i], lefts[i - 1]) << "step " << i;
     EXPECT_GT(lefts.back(), 160);
 }
+
+TEST(PointerDrag, AResizeMovesOnlyTheGrabbedEdgeAndLearnsItsGrip) {  // SNAP-090, SNAP-091
+    AttractionConfig cfg;
+    cfg.edges = {false, false, true, false};  // only the right edge follows the cursor
+    // The cursor at (190, 450) holds the right edge at 200, 10 px left of it.
+    PointerDrag d(Attraction(cfg, std::vector<Rect>{}, kWork, {}), kFrame, {190, 450});
+    EXPECT_EQ(d.grip(), (Point{-10, 50}));
+    EXPECT_EQ(d.move({240, 470}, 100), (Point{240, 470}));
+    EXPECT_EQ(d.window(), (Rect{100, 400, 250, 500}));  // wider, nothing else moved
+    // Windows really keeps the right edge 12 px right of the cursor: two reports teach that grip.
+    (void)d.observe({100, 400, 252, 500});
+    (void)d.observe({100, 400, 252, 500});
+    EXPECT_EQ(d.grip().x, -12);
+    // Pulled to the screen edge at 1000: the cursor goes where Windows puts the edge on the line.
+    EXPECT_EQ(d.move({980, 470}, 200).x, 988);
+    EXPECT_EQ(d.window().r, 1000);
+}
