@@ -169,6 +169,11 @@ private:
     struct Axis {
         /// The held edge, if any.
         std::optional<Held> held;
+        /// After a breakaway: +1 when the window broke away toward larger coordinates, -1 toward smaller ones, 0
+        /// when no breakaway is being guarded (SNAP-044).
+        int guard{0};
+        /// Where the guard started: the axis' free position (left or top) in the first update after the breakaway.
+        std::optional<int> guard_from;
     };
     /// One free position with its time.
     struct Sample {
@@ -185,9 +190,10 @@ private:
     /// Resolves one axis against `free` and returns the shift to add to it. `ref` is the position used for the
     /// other-axis conditions of window targets.
     int resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& free);
-    /// Finds the best target for a free edge of the axis, or nullopt.
+    /// Finds the best target for a free edge of the axis, or nullopt. With `guard` set, a target that would move the
+    /// window against that direction is skipped (SNAP-044).
     [[nodiscard]] std::optional<Candidate> best_candidate(bool vertical, const Rect& ref,
-                                                          const Rect& free) const;
+                                                          const Rect& free, int guard) const;
     /// True when a window target for `edge` still satisfies its condition (SNAP-033, SNAP-034) and the part of
     /// the other window it depends on is visible near the dragged window (SNAP-038).
     [[nodiscard]] bool window_target_valid(Edge edge, TargetKind kind, const Rect& ref,

@@ -182,6 +182,15 @@ pub struct AttractionEvent {
     pub reason: Option<ReleaseReason>,
 }
 
+/// The guard of one axis after a breakaway (SNAP-044).
+#[derive(Clone, Copy, Debug, Default)]
+struct Guard {
+    /// +1 when the window broke away toward larger coordinates, -1 toward smaller ones, 0 when nothing is guarded.
+    dir: i32,
+    /// Where the guard started: the axis' free position (left or top) in the first update after the breakaway.
+    from: Option<i32>,
+}
+
 /// A held edge: which edge, the line, what it is held on and, for window targets, which window.
 #[derive(Clone, Copy, Debug)]
 struct Held {
@@ -244,6 +253,8 @@ pub struct Attraction {
     sides: SideTargets,
     held_x: Option<Held>,
     held_y: Option<Held>,
+    /// The breakaway guard of the x axis (index 0) and the y axis (index 1) (SNAP-044).
+    guard: [Guard; 2],
     /// Released lines per `Edge` (SNAP-042).
     blocked: [Vec<i32>; 4],
     samples: VecDeque<Sample>,
@@ -267,6 +278,7 @@ impl Attraction {
             sides,
             held_x: None,
             held_y: None,
+            guard: [Guard::default(); 2],
             blocked: Default::default(),
             samples: VecDeque::new(),
             speed: 0.0,
@@ -396,12 +408,15 @@ impl Attraction {
     }
 
     /// Finds the best target for a free edge of the axis, or `None`.
-    fn best_candidate(&self, vertical: bool, reference: &Rect, free: &Rect) -> Option<Candidate> {
+    /// Finds the best target for a free edge of the axis. With `guard` set, a target that would move the window
+    /// against that direction is skipped (SNAP-044).
+    fn best_candidate(&self, vertical: bool, reference: &Rect, free: &Rect, guard: i32) -> Option<Candidate> {
         let mut best: Option<Candidate> = None;
         let mut consider = |edge: Edge, line: i32, kind: TargetKind, window: Option<usize>| {
-            let dist = (free.get(edge) - line).abs();
-            if dist > self.cfg.pull_in || self.blocked(edge, line) {
-                return;
+            let shift = line - free.get(edge);
+            let dist = shift.abs();
+            if dist > self.cfg.pull_in || self.blocked(edge, line) || shift * guard < 0 {
+                return; // SNAP-044: never back against a breakaway
             }
             if best.is_none_or(|b| better(dist, kind, b.dist, b.kind)) {
                 best = Some(Candidate { edge, line, kind, window, dist });
@@ -462,6 +477,7 @@ impl Attraction {
             let coord = free.get(h.edge);
             if (coord - h.line).abs() > self.cfg.breakaway {
                 self.release(vertical, ReleaseReason::Breakaway);
+                self.guard[usize::from(!vertical)] = Guard { dir: if coord > h.line { 1 } else { -1 }, from: None };
             } else if h.window.is_some_and(|w| !self.window_target_valid(h.edge, h.kind, reference, &self.others[w])) {
                 self.release(vertical, ReleaseReason::TargetGone);
             } else {
@@ -471,10 +487,21 @@ impl Attraction {
             // update, so the edge goes free before it can be caught again.
             return 0;
         }
+        // SNAP-044: the guard starts where the window is after the breakaway and ends once the free position has
+        // moved more than the pull-in distance from there.
+        let guard = &mut self.guard[usize::from(!vertical)];
+        if guard.dir != 0 {
+            let pos = if vertical { free.l } else { free.t };
+            let from = *guard.from.get_or_insert(pos);
+            if (pos - from).abs() > pull_in {
+                guard.dir = 0;
+            }
+        }
+        let guard_dir = guard.dir;
         if self.speed > self.cfg.max_speed {
             return 0; // SNAP-012, SNAP-040
         }
-        let Some(c) = self.best_candidate(vertical, reference, free) else { return 0 };
+        let Some(c) = self.best_candidate(vertical, reference, free, guard_dir) else { return 0 };
         *self.held_mut(vertical) = Some(Held { edge: c.edge, line: c.line, kind: c.kind, window: c.window });
         self.snaps += 1;
         self.events.push(AttractionEvent {
@@ -1001,5 +1028,57 @@ mod tests {
         let mut hidden =
             Attraction::new(only(false, true), vec![make_target(&KW, &cover)], WORK, SideTargets::default());
         assert_eq!(hidden.update(&free, 100).l, 305);
+    }
+
+    /// A ends at x = 100 and B starts at x = 200 + gap: the slot between them is a 100 px window plus the gap.
+    fn slot(gap: i32) -> [Rect; 2] {
+        [Rect::new(0, 300, 100, 600), Rect::new(200 + gap, 300, 300 + gap, 600)]
+    }
+
+    #[test]
+    fn a_breakaway_never_holds_a_line_back_against_it() {
+        // SNAP-044: without the pointer hold the window jumps to the free position on release; it must not jump back
+        let mut r = Rig::windows(&slot(0), AttractionConfig::default());
+        let mut last = 100;
+        for l in 101..=300 {
+            let out = r.step(bx(l, 400));
+            assert!(out.l >= last, "free left {l}");
+            last = out.l;
+        }
+        assert_eq!(last, 300);
+    }
+
+    #[test]
+    fn a_line_ahead_may_hold_right_after_a_breakaway() {
+        // SNAP-044
+        let mut r = Rig::windows(&slot(40), AttractionConfig::default());
+        let _ = r.step(bx(101, 400)); // held on A at 100
+        assert_eq!(r.step(bx(125, 400)).l, 125); // broke away
+        assert_eq!(r.step(bx(126, 400)), bx(140, 400)); // B at 240 is 14 px ahead: the right edge holds it
+        assert!(r.a.held_x());
+    }
+
+    #[test]
+    fn the_breakaway_guard_ends_after_the_pull_in_distance() {
+        // SNAP-044
+        let mut r = Rig::windows(&slot(80), AttractionConfig::default());
+        let _ = r.step(bx(101, 400)); // held on A at 100
+        let _ = r.step(bx(125, 400)); // broke away to the right
+        let _ = r.step(bx(126, 400)); // the guard starts at 126
+        let _ = r.step(bx(143, 400)); // 17 px on: the guard ends, and A (43 px away) is no longer blocked
+        assert_eq!(r.step(bx(110, 400)).l, 100); // coming back, A holds again
+    }
+
+    #[test]
+    fn the_guard_works_on_each_axis() {
+        // SNAP-021, SNAP-044: a 100 px tall slot between y = 100 and y = 200
+        let mut r =
+            Rig::windows(&[Rect::new(300, 0, 600, 100), Rect::new(300, 200, 600, 300)], AttractionConfig::default());
+        let mut last = 100;
+        for t in 101..=300 {
+            let out = r.step(bx(400, t));
+            assert!(out.t >= last, "free top {t}");
+            last = out.t;
+        }
     }
 }

@@ -151,11 +151,13 @@ bool Attraction::window_target_valid(Edge edge, TargetKind kind, const Rect& ref
 }
 
 std::optional<Attraction::Candidate> Attraction::best_candidate(bool vertical, const Rect& ref,
-                                                                const Rect& free) const {
+                                                                const Rect& free, int guard) const {
     std::optional<Candidate> best;
     const auto consider = [&](Edge edge, int line, TargetKind kind, int window) {
-        const int dist = std::abs(edge_coord(free, edge) - line);
+        const int shift = line - edge_coord(free, edge);
+        const int dist = std::abs(shift);
         if (dist > cfg_.pull_in || blocked(edge, line)) return;
+        if (shift * guard < 0) return;  // SNAP-044: never back against a breakaway
         if (!best || better(dist, kind, best->dist, best->kind))
             best = Candidate{edge, line, kind, window, dist};
     };
@@ -176,6 +178,7 @@ std::optional<Attraction::Candidate> Attraction::best_candidate(bool vertical, c
 }
 
 void Attraction::release(Axis& axis, ReleaseReason reason) {
+    if (!axis.held) return;
     const Held h = *axis.held;
     axis.held.reset();
     blocked_[static_cast<std::size_t>(h.edge)].push_back(h.line);
@@ -204,6 +207,8 @@ int Attraction::resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& 
         const int coord = edge_coord(free, h.edge);
         if (std::abs(coord - h.line) > cfg_.breakaway) {
             release(axis, ReleaseReason::Breakaway);
+            axis.guard = coord > h.line ? 1 : -1;  // SNAP-044
+            axis.guard_from.reset();
         } else if (h.window >= 0 &&
                    !window_target_valid(h.edge, h.kind, ref,
                                         others_[static_cast<std::size_t>(h.window)])) {
@@ -215,8 +220,15 @@ int Attraction::resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& 
         // so the edge goes free before it can be caught again.
         return 0;
     }
+    // SNAP-044: the guard starts where the window is after the breakaway and ends once the free position has moved
+    // more than the pull-in distance from there.
+    if (axis.guard != 0) {
+        const int pos = vertical ? free.l : free.t;
+        if (!axis.guard_from) axis.guard_from = pos;
+        if (std::abs(pos - *axis.guard_from) > cfg_.pull_in) axis.guard = 0;
+    }
     if (speed_ > cfg_.max_speed) return 0;  // SNAP-012, SNAP-040
-    const auto c = best_candidate(vertical, ref, free);
+    const auto c = best_candidate(vertical, ref, free, axis.guard);
     if (!c) return 0;
     axis.held = Held{c->edge, c->line, c->kind, c->window};
     ++snaps_;

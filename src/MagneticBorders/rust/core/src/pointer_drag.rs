@@ -357,4 +357,49 @@ mod tests {
         r.d.observe(Rect::new(2, 400, 102, 500));
         assert_eq!(r.d.observe(Rect::new(2, 400, 102, 500)).cursor, Some(pt(43, 410)));
     }
+
+    /// Two windows with a slot between them exactly as wide as the dragged window: A ends at x = 100 and B starts
+    /// at x = 200 (the snap trap, SNAP-044).
+    const SLOT: [Rect; 2] = [Rect { l: 0, t: 300, r: 100, b: 600 }, Rect { l: 200, t: 300, r: 300, b: 600 }];
+
+    /// Pushes the mouse `steps` times by `dx` and returns the window's left edge after each push.
+    fn push_x(d: &mut PointerDrag, dx: i32, steps: u64) -> Vec<i32> {
+        let mut cursor = GRAB;
+        (1..=steps)
+            .map(|i| {
+                cursor = d.move_cursor(pt(cursor.x + dx, cursor.y), i * 16);
+                d.window().l
+            })
+            .collect()
+    }
+
+    fn slot_drag(frame: Rect) -> PointerDrag {
+        PointerDrag::new(
+            Attraction::from_frames(AttractionConfig::default(), &SLOT, WORK, SideTargets::default()),
+            frame,
+            GRAB,
+        )
+    }
+
+    #[test]
+    fn a_window_that_fits_a_slot_can_be_dragged_out() {
+        // SNAP-044: the window never moves against the mouse, and it ends well outside the slot
+        for dx in [1, -1] {
+            let lefts = push_x(&mut slot_drag(FRAME), dx, 120);
+            for (i, w) in lefts.windows(2).enumerate() {
+                assert!(if dx > 0 { w[1] >= w[0] } else { w[1] <= w[0] }, "dx {dx} step {}", i + 1);
+            }
+            assert!((lefts[lefts.len() - 1] - FRAME.l).abs() > 40, "dx {dx}");
+        }
+    }
+
+    #[test]
+    fn a_window_slightly_narrower_than_a_slot_can_be_dragged_out() {
+        // SNAP-044: a 10 px gap to B
+        let lefts = push_x(&mut slot_drag(Rect::new(100, 400, 190, 500)), 1, 120);
+        for (i, w) in lefts.windows(2).enumerate() {
+            assert!(w[1] >= w[0], "step {}", i + 1);
+        }
+        assert!(lefts[lefts.len() - 1] > 160);
+    }
 }

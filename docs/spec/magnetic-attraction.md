@@ -58,6 +58,7 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-041 | A held edge must be released when the free position is more than the breakaway distance from the line. Without the pointer hook, the window then jumps back to the free position, under the mouse. With the pointer hook, SNAP-073 applies instead. |
 | SNAP-042 | A released line must not hold that edge again until a later free position is more than the pull-in distance from the line. Nothing else may be held on that axis in the update that released it. |
 | SNAP-043 | When `snap.breakaway_px` is less than `snap.distance_px`, the pull-in distance must be used as the breakaway distance. |
+| SNAP-044 | After a breakaway, that axis must not start holding a line that would move the window back against the breakaway, until the free position has moved more than the pull-in distance from where it was in the first update after the breakaway. A line ahead, in the direction of the breakaway, may hold at once. A release because the target is gone (SNAP-035) sets no such guard. |
 
 ## End of the drag
 
@@ -86,3 +87,7 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | ID | Rule |
 |---|---|
 | SNAP-060 | The log must record when an edge starts being held (edge, line, target kind, speed) and when it is released (edge, line, reason). Each move drag also writes a `move start` line and a `move end` line with the number of snaps, marked `pointer` when the mouse hook held the cursor or `applied` when the held position was applied at the end. |
+
+## Test cases
+
+The snap trap (SNAP-044): two windows leave a slot exactly as wide as the dragged window, for example two windows at the left and right thirds of the screen and a third window as wide as the middle third. Drag the third window into the slot so it snaps to both sides, then keep dragging it left or right. It must move with the mouse and leave the slot. It must never jump back into the slot or shake. A slot a few pixels wider than the window must behave the same. The unit tests `AWindowThatFitsASlotCanBeDraggedOut` (C++) and `a_window_that_fits_a_slot_can_be_dragged_out` (Rust), and their narrower-window and per-axis variants, run this case in CI.

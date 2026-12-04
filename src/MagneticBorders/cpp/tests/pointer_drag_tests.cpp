@@ -164,3 +164,48 @@ TEST(PointerDrag, ReportsFromBeforeACorrectionAreIgnored) {  // SNAP-078
     ASSERT_TRUE(seen.cursor);
     EXPECT_EQ(*seen.cursor, (Point{43, 410}));
 }
+
+namespace {
+/// Returns two windows with a slot between them exactly as wide as the dragged window: A ends at x = 100 and B starts at
+/// x = 200 (the snap trap, SNAP-044).
+std::vector<Rect> slot() { return {{0, 300, 100, 600}, {200, 300, 300, 600}}; }
+
+/// Pushes the mouse `steps` times by `dx` and returns the window's left edge after each push.
+std::vector<int> push_x(PointerDrag& d, Point& cursor, std::uint64_t& t, int dx, int steps) {
+    std::vector<int> lefts;
+    for (int i = 0; i < steps; ++i) {
+        t += 16;
+        cursor = d.move({cursor.x + dx, cursor.y}, t);
+        lefts.push_back(d.window().l);
+    }
+    return lefts;
+}
+}  // namespace
+
+TEST(PointerDrag, AWindowThatFitsASlotCanBeDraggedOut) {  // SNAP-044
+    for (const int dx : {1, -1}) {
+        PointerDrag d(Attraction({}, slot(), kWork, {}), kFrame, kGrab);
+        Point cursor = kGrab;
+        std::uint64_t t = 0;
+        const std::vector<int> lefts = push_x(d, cursor, t, dx, 120);
+        // The window never moves against the mouse, and it ends well outside the slot.
+        for (std::size_t i = 1; i < lefts.size(); ++i) {
+            if (dx > 0)
+                EXPECT_GE(lefts[i], lefts[i - 1]) << "step " << i;
+            else
+                EXPECT_LE(lefts[i], lefts[i - 1]) << "step " << i;
+        }
+        EXPECT_GT(std::abs(lefts.back() - kFrame.l), 40) << "dx " << dx;
+    }
+}
+
+TEST(PointerDrag, AWindowSlightlyNarrowerThanASlotCanBeDraggedOut) {  // SNAP-044
+    const Rect narrow{100, 400, 190, 500};                            // a 10 px gap to B
+    PointerDrag d(Attraction({}, slot(), kWork, {}), narrow, kGrab);
+    Point cursor = kGrab;
+    std::uint64_t t = 0;
+    const std::vector<int> lefts = push_x(d, cursor, t, 1, 120);
+    for (std::size_t i = 1; i < lefts.size(); ++i)
+        EXPECT_GE(lefts[i], lefts[i - 1]) << "step " << i;
+    EXPECT_GT(lefts.back(), 160);
+}
