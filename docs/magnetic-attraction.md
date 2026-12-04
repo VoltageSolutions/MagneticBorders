@@ -13,6 +13,7 @@ Move a window slowly toward another window or the edge of the screen. When its e
 - **Corners.** A window can be held on two edges at once, such as the side of another window and the top of the screen.
 - **Line up.** When you stack one window above another, their left and right sides snap into line. Windows side by side line up their tops and bottoms.
 - **Pull free.** Keep pushing past the edge. Once you have pushed past the **Breakaway distance** (24 pixels by default), the window lets go and moves with your pointer again. To snap to the same edge again, move away from it first.
+- **Stop instead of snap.** Set the **Pull-in distance** to 0 and a window no longer jumps onto an edge. It stops when its edge reaches another edge, the way windows do on macOS, and pulls free after the breakaway distance as usual. At any setting, a window that jumps past an edge between two mouse updates still stops on it.
 - **Move past.** A window moving faster than the **Snapping speed** never starts to snap, so a quick move across the screen doesn't catch on everything it passes.
 - **Resize.** Drag a window's border toward another window or the edge of the screen, and the border snaps to it the same way, with the same settings. A border you start on an edge can always be dragged off it. A border glued to a neighbor by [Magnetic coupling](magnetic-coupling.md) moves the neighbor instead.
 

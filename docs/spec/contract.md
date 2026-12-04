@@ -41,7 +41,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-003 | `glue.enabled` must be a boolean, default `true`. |
 | CFG-004 | `glue.tolerance_px` must be an integer from 0 to 64, default 12. 0 means edges must touch exactly. |
 | CFG-005 | `snap.enabled` must be a boolean, default `true`. |
-| CFG-006 | `snap.distance_px` must be an integer from 0 to 64, default 16. It is the pull-in distance of Magnetic attraction. |
+| CFG-006 | `snap.distance_px` must be an integer from 0 to 64, default 16. It is the pull-in distance of Magnetic attraction. 0 means windows stop at edges instead of snapping onto them (SNAP-045). |
 | CFG-007 | `excluded_apps` must be an array of executable names, default empty (no apps are excluded by default). |
 | CFG-008 | `start_at_login` must be a boolean, default `false`. |
 | CFG-009 | Retired. |

@@ -165,9 +165,14 @@ std::optional<Attraction::Candidate> Attraction::best_candidate(bool vertical, c
                                                                 const Rect& free, int guard) const {
     std::optional<Candidate> best;
     const auto consider = [&](Edge edge, int line, TargetKind kind, int window) {
-        const int by = line - edge_coord(free, edge);
+        const int coord = edge_coord(free, edge);
+        const int by = line - coord;
         const int dist = std::abs(by);
-        if (dist > cfg_.pull_in || blocked(edge, line)) return;
+        // SNAP-045: an edge that reached or crossed the line since the position last shown stops on it, however far
+        // it went. Leaving a line it was shown on is not reaching it.
+        const int was = shown_ ? edge_coord(*shown_, edge) - line : 0;
+        const bool reached = shown_ && was != 0 && (coord == line || (was < 0) != (coord < line));
+        if ((dist > cfg_.pull_in && !reached) || blocked(edge, line)) return;
         if (by * guard < 0) return;  // SNAP-044: never back against a breakaway
         // SNAP-093: a resize must not be held below the window's minimum size.
         const Rect after = vertical ? shift(free, by, 0) : shift(free, 0, by);
@@ -277,6 +282,7 @@ Rect Attraction::update(const Rect& free, std::uint64_t now_ms) {
     const int new_dy = resolve(y_, false, shift(free, dx, 0), free);
     if (new_dy != dy) dx = resolve(x_, true, shift(free, 0, new_dy), free);
     current_ = shift(free, dx, new_dy);
+    shown_ = current_;
     return current_;
 }
 

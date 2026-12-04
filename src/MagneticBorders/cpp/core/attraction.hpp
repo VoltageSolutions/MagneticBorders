@@ -32,7 +32,7 @@ enum class ReleaseReason {
 
 /// Tunables of one attraction, already scaled to physical pixels.
 struct AttractionConfig {
-    /// Pull-in distance in pixels (SNAP-010).
+    /// Pull-in distance in pixels (SNAP-010). At 0 an edge only stops when it reaches a line (SNAP-045).
     int pull_in{16};
     /// Breakaway distance in pixels (SNAP-011). Values below pull_in are raised to pull_in (SNAP-043).
     int breakaway{24};
@@ -235,6 +235,7 @@ private:
     std::deque<Sample> samples_;
     double speed_{0.0};
     Rect current_{};
+    std::optional<Rect> shown_;  // the position returned by the previous update, for SNAP-045
     std::uint64_t snaps_{0};
     std::vector<AttractionEvent> events_;
 };

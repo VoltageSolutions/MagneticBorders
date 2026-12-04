@@ -1,6 +1,7 @@
 // GoogleTest cases for PointerDrag (SNAP-070 to SNAP-078 without the OS).
 #include <gtest/gtest.h>
 
+#include <utility>
 #include <vector>
 
 #include "core/pointer_drag.hpp"
@@ -182,9 +183,12 @@ std::vector<int> push_x(PointerDrag& d, Point& cursor, std::uint64_t& t, int dx,
 }
 }  // namespace
 
-TEST(PointerDrag, AWindowThatFitsASlotCanBeDraggedOut) {  // SNAP-044
-    for (const int dx : {1, -1}) {
-        PointerDrag d(Attraction({}, slot(), kWork, {}), kFrame, kGrab);
+TEST(PointerDrag, AWindowThatFitsASlotCanBeDraggedOut) {  // SNAP-044, SNAP-045
+    for (const auto& [dx, pull_in] :
+         {std::pair{1, 16}, std::pair{-1, 16}, std::pair{1, 0}, std::pair{-1, 0}}) {
+        AttractionConfig cfg;
+        cfg.pull_in = pull_in;
+        PointerDrag d(Attraction(cfg, slot(), kWork, {}), kFrame, kGrab);
         Point cursor = kGrab;
         std::uint64_t t = 0;
         const std::vector<int> lefts = push_x(d, cursor, t, dx, 120);
@@ -195,7 +199,7 @@ TEST(PointerDrag, AWindowThatFitsASlotCanBeDraggedOut) {  // SNAP-044
             else
                 EXPECT_LE(lefts[i], lefts[i - 1]) << "step " << i;
         }
-        EXPECT_GT(std::abs(lefts.back() - kFrame.l), 40) << "dx " << dx;
+        EXPECT_GT(std::abs(lefts.back() - kFrame.l), 40) << "dx " << dx << " pull-in " << pull_in;
     }
 }
 

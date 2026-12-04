@@ -157,6 +157,10 @@
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AttractionZoneCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
+                        <TextBlock
+                            x:Uid="AttractionZoneStop"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <Slider
                             x:Uid="AttractionZoneSlider"
                             Width="220"
@@ -164,6 +168,10 @@
                             Minimum="0"
                             StepFrequency="1"
                             Value="{x:Bind ViewModel.SnapDistance, Mode=TwoWay}" />
+                        <TextBlock
+                            x:Uid="AttractionZoneSnap"
+                            VerticalAlignment="Center"
+                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
                         <TextBlock
                             Width="48"
                             VerticalAlignment="Center"

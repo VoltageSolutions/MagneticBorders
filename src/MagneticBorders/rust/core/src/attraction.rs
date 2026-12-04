@@ -30,7 +30,7 @@ pub enum ReleaseReason {
 /// Tunables of one attraction, already scaled to physical pixels.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AttractionConfig {
-    /// Pull-in distance in pixels (SNAP-010).
+    /// Pull-in distance in pixels (SNAP-010). At 0 an edge only stops when it reaches a line (SNAP-045).
     pub pull_in: i32,
     /// Breakaway distance in pixels (SNAP-011). Values below `pull_in` are raised to `pull_in` (SNAP-043).
     pub breakaway: i32,
@@ -273,6 +273,8 @@ pub struct Attraction {
     samples: VecDeque<Sample>,
     speed: f64,
     current: Rect,
+    /// The position returned by the previous update, for SNAP-045.
+    shown: Option<Rect>,
     snaps: u64,
     events: Vec<AttractionEvent>,
 }
@@ -296,6 +298,7 @@ impl Attraction {
             samples: VecDeque::new(),
             speed: 0.0,
             current: Rect::default(),
+            shown: None,
             snaps: 0,
             events: Vec::new(),
         }
@@ -371,6 +374,7 @@ impl Attraction {
             dx = self.resolve(true, &self.shift(free, 0, new_dy), free);
         }
         self.current = self.shift(free, dx, new_dy);
+        self.shown = Some(self.current);
         self.current
     }
 
@@ -477,9 +481,16 @@ impl Attraction {
     fn best_candidate(&self, vertical: bool, reference: &Rect, free: &Rect, guard: i32) -> Option<Candidate> {
         let mut best: Option<Candidate> = None;
         let mut consider = |edge: Edge, line: i32, kind: TargetKind, window: Option<usize>| {
-            let shift = line - free.get(edge);
+            let coord = free.get(edge);
+            let shift = line - coord;
             let dist = shift.abs();
-            if dist > self.cfg.pull_in || self.blocked(edge, line) || shift * guard < 0 {
+            // SNAP-045: an edge that reached or crossed the line since the position last shown stops on it, however
+            // far it went. Leaving a line it was shown on is not reaching it.
+            let reached = self.shown.is_some_and(|s| {
+                let was = s.get(edge) - line;
+                was != 0 && (coord == line || (was < 0) != (coord < line))
+            });
+            if (dist > self.cfg.pull_in && !reached) || self.blocked(edge, line) || shift * guard < 0 {
                 return; // SNAP-044: never back against a breakaway
             }
             // SNAP-093: a resize must not be held below the window's minimum size.
@@ -823,12 +834,13 @@ mod tests {
         let mut r = Rig::windows(&[KW], only(false, true));
         assert_eq!(r.step(bx(505, 320)), bx(500, 320)); // left edge on the right side of KW
         assert_eq!(r.step(bx(505, 330)), bx(500, 330)); // sliding along the line
-                                                        // Slide until the vertical gap to KW exceeds the pull-in distance.
-        assert_eq!(r.step(bx(505, 530)), bx(505, 530));
+                                                        // Slide until the vertical gap to KW exceeds the pull-in distance. On the way the top edge crosses KW's bottom
+                                                        // and stops on it (SNAP-045).
+        assert_eq!(r.step(bx(505, 530)), bx(505, 500));
         let events = r.a.take_events();
-        let last = events.last().unwrap();
-        assert!(!last.engaged);
-        assert_eq!(last.reason, Some(ReleaseReason::TargetGone));
+        assert!(events
+            .iter()
+            .any(|e| !e.engaged && e.edge == Edge::Left && e.reason == Some(ReleaseReason::TargetGone)));
         // Back in range with the edge still near the line: the line stays blocked.
         assert_eq!(r.step(bx(505, 510)).l, 505);
         // Farther than the pull-in distance clears the block.
@@ -1153,5 +1165,59 @@ mod tests {
             assert!(out.t >= last, "free top {t}");
             last = out.t;
         }
+    }
+
+    fn stop_at_edges() -> AttractionConfig {
+        AttractionConfig { pull_in: 0, ..AttractionConfig::default() }
+    }
+
+    #[test]
+    fn at_pull_in_zero_an_edge_stops_where_it_reaches_a_line() {
+        // SNAP-010, SNAP-045
+        let mut r = Rig::with(&[], stop_at_edges(), SideTargets::default());
+        assert_eq!(r.step(bx(880, 400)).r, 980); // 20 px from the screen edge: nothing happens
+        assert_eq!(r.step(bx(898, 400)).r, 998); // 2 px short: still free, no pull
+        assert_eq!(r.step(bx(905, 400)), bx(900, 400)); // crossed the screen edge: stops on it
+        assert!(r.a.held_x());
+        assert_eq!(r.step(bx(924, 400)).r, 1000); // held until the breakaway distance
+        assert_eq!(r.step(bx(925, 400)).r, 1025); // 25 px past: free
+    }
+
+    #[test]
+    fn an_edge_that_reaches_a_line_exactly_stops() {
+        // SNAP-045
+        let mut r = Rig::with(&[], stop_at_edges(), SideTargets::default());
+        let _ = r.step(bx(890, 400));
+        let _ = r.step(bx(900, 400)); // the right edge lands on 1000
+        assert!(r.a.held_x());
+    }
+
+    #[test]
+    fn a_crossing_farther_than_the_pull_in_distance_stops() {
+        // SNAP-045
+        let mut r = Rig::new();
+        let _ = r.step(bx(860, 400)); // 40 px from the screen edge
+        assert_eq!(r.step(bx(930, 400)), bx(900, 400)); // one step jumps 30 px past it: stops on it
+    }
+
+    #[test]
+    fn leaving_a_line_is_not_reaching_it() {
+        // SNAP-045, SNAP-092: the left edge starts on KW's right side, blocked as at the start of a resize
+        let mut r = Rig::windows(&[KW], stop_at_edges());
+        r.a.block_start(&bx(500, 320));
+        assert_eq!(r.step(bx(500, 320)).l, 500); // on the line, blocked
+        assert_eq!(r.step(bx(501, 320)).l, 501); // leaves it: not a crossing
+        assert_eq!(r.step(bx(510, 320)).l, 510);
+        assert!(!r.a.held());
+    }
+
+    #[test]
+    fn a_fast_crossing_passes_the_line() {
+        // SNAP-012, SNAP-045
+        let mut a = lone();
+        let _ = a.update(&bx(800, 400), 0);
+        let _ = a.update(&bx(850, 400), 20); // 2500 px/s
+        assert_eq!(a.update(&bx(930, 400), 40), bx(930, 400));
+        assert!(!a.held());
     }
 }
