@@ -166,9 +166,9 @@ TEST(PointerDrag, ReportsFromBeforeACorrectionAreIgnored) {  // SNAP-078
 }
 
 namespace {
-/// Two windows with a slot between them exactly as wide as the dragged window: A ends at x = 100 and B starts at
+/// Returns two windows with a slot between them exactly as wide as the dragged window: A ends at x = 100 and B starts at
 /// x = 200 (the snap trap, SNAP-044).
-const std::vector<Rect> kSlot{{0, 300, 100, 600}, {200, 300, 300, 600}};
+std::vector<Rect> slot() { return {{0, 300, 100, 600}, {200, 300, 300, 600}}; }
 
 /// Pushes the mouse `steps` times by `dx` and returns the window's left edge after each push.
 std::vector<int> push_x(PointerDrag& d, Point& cursor, std::uint64_t& t, int dx, int steps) {
@@ -184,7 +184,7 @@ std::vector<int> push_x(PointerDrag& d, Point& cursor, std::uint64_t& t, int dx,
 
 TEST(PointerDrag, AWindowThatFitsASlotCanBeDraggedOut) {  // SNAP-044
     for (const int dx : {1, -1}) {
-        PointerDrag d(Attraction({}, kSlot, kWork, {}), kFrame, kGrab);
+        PointerDrag d(Attraction({}, slot(), kWork, {}), kFrame, kGrab);
         Point cursor = kGrab;
         std::uint64_t t = 0;
         const std::vector<int> lefts = push_x(d, cursor, t, dx, 120);
@@ -201,7 +201,7 @@ TEST(PointerDrag, AWindowThatFitsASlotCanBeDraggedOut) {  // SNAP-044
 
 TEST(PointerDrag, AWindowSlightlyNarrowerThanASlotCanBeDraggedOut) {  // SNAP-044
     const Rect narrow{100, 400, 190, 500};                            // a 10 px gap to B
-    PointerDrag d(Attraction({}, kSlot, kWork, {}), narrow, kGrab);
+    PointerDrag d(Attraction({}, slot(), kWork, {}), narrow, kGrab);
     Point cursor = kGrab;
     std::uint64_t t = 0;
     const std::vector<int> lefts = push_x(d, cursor, t, 1, 120);
