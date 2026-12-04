@@ -170,7 +170,7 @@ std::optional<Attraction::Candidate> Attraction::best_candidate(bool vertical, c
         const int dist = std::abs(by);
         // SNAP-045: an edge that reached or crossed the line since the position last shown stops on it, however far
         // it went. Leaving a line it was shown on is not reaching it.
-        const int was = shown_ ? edge_coord(*shown_, edge) - line : 0;
+        const int was = shown_ ? edge_coord(current_, edge) - line : 0;
         const bool reached = shown_ && was != 0 && (coord == line || (was < 0) != (coord < line));
         if ((dist > cfg_.pull_in && !reached) || blocked(edge, line)) return;
         if (by * guard < 0) return;  // SNAP-044: never back against a breakaway
@@ -282,7 +282,7 @@ Rect Attraction::update(const Rect& free, std::uint64_t now_ms) {
     const int new_dy = resolve(y_, false, shift(free, dx, 0), free);
     if (new_dy != dy) dx = resolve(x_, true, shift(free, 0, new_dy), free);
     current_ = shift(free, dx, new_dy);
-    shown_ = current_;
+    shown_ = true;  // SNAP-045 compares the next update with this position
     return current_;
 }
 

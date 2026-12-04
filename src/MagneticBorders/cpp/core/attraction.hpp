@@ -235,7 +235,9 @@ private:
     std::deque<Sample> samples_;
     double speed_{0.0};
     Rect current_{};
-    std::optional<Rect> shown_;  // the position returned by the previous update, for SNAP-045
+    /// True once update() has returned a position; current_ is then the position last shown, which SNAP-045 compares
+    /// the new free position with. Before the first update current_ is an empty rectangle and nothing is compared.
+    bool shown_{false};
     std::uint64_t snaps_{0};
     std::vector<AttractionEvent> events_;
 };

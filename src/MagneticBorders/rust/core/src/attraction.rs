@@ -273,8 +273,9 @@ pub struct Attraction {
     samples: VecDeque<Sample>,
     speed: f64,
     current: Rect,
-    /// The position returned by the previous update, for SNAP-045.
-    shown: Option<Rect>,
+    /// True once `update` has returned a position; `current` is then the position last shown, which SNAP-045
+    /// compares the new free position with. Before the first update `current` is an empty rectangle.
+    shown: bool,
     snaps: u64,
     events: Vec<AttractionEvent>,
 }
@@ -298,7 +299,7 @@ impl Attraction {
             samples: VecDeque::new(),
             speed: 0.0,
             current: Rect::default(),
-            shown: None,
+            shown: false,
             snaps: 0,
             events: Vec::new(),
         }
@@ -374,7 +375,7 @@ impl Attraction {
             dx = self.resolve(true, &self.shift(free, 0, new_dy), free);
         }
         self.current = self.shift(free, dx, new_dy);
-        self.shown = Some(self.current);
+        self.shown = true; // SNAP-045 compares the next update with this position
         self.current
     }
 
@@ -486,10 +487,8 @@ impl Attraction {
             let dist = shift.abs();
             // SNAP-045: an edge that reached or crossed the line since the position last shown stops on it, however
             // far it went. Leaving a line it was shown on is not reaching it.
-            let reached = self.shown.is_some_and(|s| {
-                let was = s.get(edge) - line;
-                was != 0 && (coord == line || (was < 0) != (coord < line))
-            });
+            let was = self.current.get(edge) - line;
+            let reached = self.shown && was != 0 && (coord == line || (was < 0) != (coord < line));
             if (dist > self.cfg.pull_in && !reached) || self.blocked(edge, line) || shift * guard < 0 {
                 return; // SNAP-044: never back against a breakaway
             }
