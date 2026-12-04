@@ -155,70 +155,87 @@
                 <controls:SettingsCard x:Uid="AttractionWindowsCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
                     <ToggleSwitch IsOn="{x:Bind ViewModel.SnapWindows, Mode=TwoWay}" />
                 </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="AttractionZoneCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <TextBlock
-                            x:Uid="AttractionZoneStop"
-                            VerticalAlignment="Center"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Slider
-                            x:Uid="AttractionZoneSlider"
-                            Width="220"
-                            Maximum="64"
-                            Minimum="0"
-                            StepFrequency="1"
-                            Value="{x:Bind ViewModel.SnapDistance, Mode=TwoWay}" />
-                        <TextBlock
-                            x:Uid="AttractionZoneSnap"
-                            VerticalAlignment="Center"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock
-                            Width="48"
-                            VerticalAlignment="Center"
-                            Text="{x:Bind local:Fmt.Px(ViewModel.SnapDistance), Mode=OneWay}"
-                            TextAlignment="Right" />
-                    </StackPanel>
+                <controls:SettingsCard x:Uid="AttractionStyleCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
+                    <ComboBox MinWidth="200" SelectedIndex="{x:Bind ViewModel.AttractionStyleIndex, Mode=TwoWay}">
+                        <ComboBoxItem x:Uid="AttractionStyleSnap" />
+                        <ComboBoxItem x:Uid="AttractionStyleStop" />
+                        <ComboBoxItem x:Uid="AttractionStyleCustom" />
+                    </ComboBox>
                 </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="AttractionBreakawayCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <Slider
-                            x:Uid="AttractionBreakawaySlider"
-                            Width="220"
-                            Maximum="128"
-                            Minimum="0"
-                            StepFrequency="1"
-                            Value="{x:Bind ViewModel.SnapBreakaway, Mode=TwoWay}" />
-                        <TextBlock
-                            Width="48"
-                            VerticalAlignment="Center"
-                            Text="{x:Bind local:Fmt.Px(ViewModel.SnapBreakaway), Mode=OneWay}"
-                            TextAlignment="Right" />
-                    </StackPanel>
-                </controls:SettingsCard>
-                <controls:SettingsCard x:Uid="AttractionSpeedCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
-                        <TextBlock
-                            x:Uid="AttractionSpeedSlow"
-                            VerticalAlignment="Center"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <Slider
-                            x:Uid="AttractionSpeedSlider"
-                            Width="220"
-                            Maximum="5000"
-                            Minimum="100"
-                            StepFrequency="50"
-                            Value="{x:Bind ViewModel.SnapMaxSpeed, Mode=TwoWay}" />
-                        <TextBlock
-                            x:Uid="AttractionSpeedFast"
-                            VerticalAlignment="Center"
-                            Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
-                        <TextBlock
-                            Width="72"
-                            VerticalAlignment="Center"
-                            Text="{x:Bind local:Fmt.Speed(ViewModel.SnapMaxSpeed), Mode=OneWay}"
-                            TextAlignment="Right" />
-                    </StackPanel>
-                </controls:SettingsCard>
+                <controls:SettingsExpander
+                    x:Uid="AttractionFineTuneExpander"
+                    IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}"
+                    IsExpanded="{x:Bind ViewModel.FineTuneExpanded, Mode=TwoWay}">
+                    <controls:SettingsExpander.Items>
+                        <controls:SettingsCard x:Uid="AttractionZoneCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock
+                                    x:Uid="AttractionZoneStop"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Slider
+                                    x:Uid="AttractionZoneSlider"
+                                    Width="220"
+                                    Maximum="64"
+                                    Minimum="0"
+                                    StepFrequency="1"
+                                    Value="{x:Bind ViewModel.SnapDistance, Mode=TwoWay}" />
+                                <TextBlock
+                                    x:Uid="AttractionZoneSnap"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock
+                                    Width="48"
+                                    VerticalAlignment="Center"
+                                    Text="{x:Bind local:Fmt.Px(ViewModel.SnapDistance), Mode=OneWay}"
+                                    TextAlignment="Right" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                        <controls:SettingsCard x:Uid="AttractionBreakawayCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <Slider
+                                    x:Uid="AttractionBreakawaySlider"
+                                    Width="220"
+                                    Maximum="128"
+                                    Minimum="0"
+                                    StepFrequency="1"
+                                    Value="{x:Bind ViewModel.SnapBreakaway, Mode=TwoWay}" />
+                                <TextBlock
+                                    Width="48"
+                                    VerticalAlignment="Center"
+                                    Text="{x:Bind local:Fmt.Px(ViewModel.SnapBreakaway), Mode=OneWay}"
+                                    TextAlignment="Right" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                        <controls:SettingsCard x:Uid="AttractionSpeedCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
+                            <StackPanel Orientation="Horizontal" Spacing="12">
+                                <TextBlock
+                                    x:Uid="AttractionSpeedSlow"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <Slider
+                                    x:Uid="AttractionSpeedSlider"
+                                    Width="220"
+                                    Maximum="5000"
+                                    Minimum="100"
+                                    StepFrequency="50"
+                                    Value="{x:Bind ViewModel.SnapMaxSpeed, Mode=TwoWay}" />
+                                <TextBlock
+                                    x:Uid="AttractionSpeedFast"
+                                    VerticalAlignment="Center"
+                                    Foreground="{ThemeResource TextFillColorSecondaryBrush}" />
+                                <TextBlock
+                                    Width="72"
+                                    VerticalAlignment="Center"
+                                    Text="{x:Bind local:Fmt.Speed(ViewModel.SnapMaxSpeed), Mode=OneWay}"
+                                    TextAlignment="Right" />
+                            </StackPanel>
+                        </controls:SettingsCard>
+                        <controls:SettingsCard x:Uid="AttractionRestoreCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
+                            <Button x:Uid="AttractionRestoreButton" Command="{x:Bind ViewModel.RestoreAttractionDefaultsCommand}" />
+                        </controls:SettingsCard>
+                    </controls:SettingsExpander.Items>
+                </controls:SettingsExpander>
 
                 <!--  Flyout  -->
                 <TextBlock
