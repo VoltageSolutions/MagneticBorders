@@ -33,14 +33,19 @@ It's my long-term hope that this application would be considered for addition to
 
 ## Installation
 
-The current app version does not come with an installation wizard. Download the latest release of your choice and run it locally.
+Download the latest [release](https://github.com/VoltageSolutions/MagneticBorders/releases) and pick one:
+
+- **Installer**: `MagneticBorders-<version>-x64-setup.exe`, or the `arm64` installer on Windows on Arm. It installs for your user account with no administrator prompt, and offers to start Magnetic Borders when you sign in.
+- **Portable zip**: unzip it and run `MagneticBorders.exe` where it is.
+
+The installers are not signed yet, so Windows SmartScreen may ask before one starts. Uninstall from **Apps & features**; your settings and logs stay unless you choose to remove them.
 
 ## Roadmap
 
 - Improved error handling, such as for invalid settings files.
 - Use benchmarking to select an implementation to stick with, C++ or Rust.
 - Running as administrator: resize windows of elevated apps (uiAccess, which needs a signed build installed under Program Files).
-- Packaging: MSIX installer, Microsoft Store listing, and a winget package. Clean uninstall.
+- Packaging: MSIX installer, Microsoft Store listing, a winget package, and signed installers.
 - Updates: automatic updates through MSIX/Store, and an update check against GitHub Releases for the zip build.
 - Support tools: a detailed logging switch in the settings app, a "Copy diagnostics" button that bundles logs for bug reports, and issue templates.
 - Privacy policy (Magnetic Borders does not collect your data)
