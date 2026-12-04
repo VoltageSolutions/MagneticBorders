@@ -140,6 +140,46 @@
     <value>Line up with the edges of the windows around it.</value>
     <comment>Description of the other windows toggle.</comment>
   </data>
+  <data name="AttractionStyleCard.Header" xml:space="preserve">
+    <value>Style</value>
+    <comment>Settings card title. Picks a preset that sets the pull-in and breakaway distances together.</comment>
+  </data>
+  <data name="AttractionStyleCard.Description" xml:space="preserve">
+    <value>Snap onto edges from nearby, or stop at edges like macOS.</value>
+    <comment>Description of the attraction style drop-down.</comment>
+  </data>
+  <data name="AttractionStyleSnap.Content" xml:space="preserve">
+    <value>Snap (Recommended)</value>
+    <comment>Drop-down choice: windows snap onto edges from nearby. The default. "Recommended" follows the Windows convention for the suggested choice.</comment>
+  </data>
+  <data name="AttractionStyleStop.Content" xml:space="preserve">
+    <value>Stop at edges</value>
+    <comment>Drop-down choice: a window stops when its edge reaches another edge, like macOS.</comment>
+  </data>
+  <data name="AttractionStyleCustom.Content" xml:space="preserve">
+    <value>Custom</value>
+    <comment>Drop-down choice: the distances set under Fine-tune. Shown on its own when they match no preset.</comment>
+  </data>
+  <data name="AttractionFineTuneExpander.Header" xml:space="preserve">
+    <value>Fine-tune</value>
+    <comment>Title of the collapsible section with the attraction distance and speed sliders.</comment>
+  </data>
+  <data name="AttractionFineTuneExpander.Description" xml:space="preserve">
+    <value>Changing a distance switches the style to Custom.</value>
+    <comment>Description of the Fine-tune section.</comment>
+  </data>
+  <data name="AttractionRestoreCard.Header" xml:space="preserve">
+    <value>Restore defaults</value>
+    <comment>Settings card title. Puts the Magnetic attraction settings back to their defaults.</comment>
+  </data>
+  <data name="AttractionRestoreCard.Description" xml:space="preserve">
+    <value>Snap (Recommended), the default speed, and snapping to screen edges and other windows.</value>
+    <comment>Description of the restore defaults card: what the defaults are.</comment>
+  </data>
+  <data name="AttractionRestoreButton.Content" xml:space="preserve">
+    <value>Restore</value>
+    <comment>Button that restores the Magnetic attraction defaults.</comment>
+  </data>
   <data name="AttractionZoneCard.Header" xml:space="preserve">
     <value>Pull-in distance</value>
     <comment>Settings card title. How near an edge must be before it is pulled onto a screen edge or window edge. (Settings key: snap.distance_px.)</comment>
@@ -165,7 +205,7 @@
     <comment>Settings card title. How far a window must be moved past a held edge to come free. (Settings key: snap.breakaway_px.)</comment>
   </data>
   <data name="AttractionBreakawayCard.Description" xml:space="preserve">
-    <value>How far past an edge you must move to pull the window free.</value>
+    <value>How far past an edge you must move to pull the window free. With a short pull-in distance, a longer breakaway keeps the same feel.</value>
     <comment>Description of the breakaway distance slider.</comment>
   </data>
   <data name="AttractionBreakawaySlider.AutomationProperties.Name" xml:space="preserve">
