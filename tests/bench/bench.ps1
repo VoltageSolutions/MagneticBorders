@@ -15,7 +15,7 @@
              share of samples with a gap).
     attract  Magnetic attraction with real mouse input: a window moved to another window, a window moved to a side of the
              screen, and a border resized to another window. Each drag either stays inside the breakaway distance, so
-             the edge must end on the line, or goes twice as far, so the edge must end under the mouse. Reports the
+             the edge must end on the line, or goes twice as far, so it must end off the line, under the cursor. Reports the
              share of drags that ended right, how often and how far a held edge left the line, and engine CPU per drag.
              A drag that ends wrong is an error. Pointer acceleration is off and the pointer speed 1:1 during each drag.
     soak     Many short drags; reports the slope of private bytes, handles, GDI, and USER objects per 1,000 drags.
@@ -313,7 +313,7 @@ function Measure-Attract($proc, [int]$count, $notes) {
             $metrics["attract_${name}_hold_off_pct"] = 100.0 * ($held | Measure-Object -Property HoldOff -Sum).Sum / $samples
             $metrics["attract_${name}_hold_max_px"] = ($held | Measure-Object -Property HoldMaxPx -Maximum).Maximum
         }
-        foreach ($pair in @(@{ Label = 'held'; Items = $held; Want = 'on the line' }, @{ Label = 'breakaway'; Items = $broke; Want = 'under the mouse' })) {
+        foreach ($pair in @(@{ Label = 'held'; Items = $held; Want = 'on the line' }, @{ Label = 'breakaway'; Items = $broke; Want = 'off the line, under the cursor' })) {
             $bad = @($pair.Items | Where-Object { -not $_.Ok })
             if ($bad.Count -gt 0) {
                 $detail = ($bad | ForEach-Object { if ($_.OtherMoved) { 'the other window moved' } else { "$($_.ErrorPx) px off" } }) -join ', '
@@ -501,7 +501,7 @@ function New-Catalog {
         $n = $case.Name
         $what = switch ($n) { 'move_window' { 'move to a window' } 'move_screen' { 'move to the screen edge' } default { 'resize to a window' } }
         Add-Row "attract_${n}_hold_ok_pct" "Attract ($what): held drags on the line (higher is better)" '%' 0
-        Add-Row "attract_${n}_break_ok_pct" "Attract ($what): breakaways under the mouse (higher is better)" '%' 0
+        Add-Row "attract_${n}_break_ok_pct" "Attract ($what): breakaways under the cursor (higher is better)" '%' 0
         Add-Row "attract_${n}_hold_off_pct" "Attract ($what): held samples off the line" '%' 1
         Add-Row "attract_${n}_hold_max_px" "Attract ($what): held edge farthest off the line" 'px' 0
         Add-Row "attract_${n}_cpu_ms" "Attract ($what): engine CPU per drag" 'ms' 1
