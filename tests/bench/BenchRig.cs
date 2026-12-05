@@ -152,6 +152,9 @@ namespace MagneticBorders.Bench
         internal static extern IntPtr GetForegroundWindow();
 
         [DllImport("user32.dll")]
+        internal static extern bool SetForegroundWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
         internal static extern void NotifyWinEvent(uint winEvent, IntPtr hwnd, int idObject, int idChild);
 
         [DllImport("user32.dll")]
@@ -350,12 +353,7 @@ namespace MagneticBorders.Bench
             Native.POINT grab = new Native.POINT();
             if (!Simulated)
             {
-                grab = FindGrabPoint();
-                if (!Native.SetCursorPos(grab.X, grab.Y))
-                {
-                    throw new RigException("SetCursorPos failed (error " + Marshal.GetLastWin32Error() + ")");
-                }
-                Thread.Sleep(15);
+                grab = Aim(false);
             }
             int startEdge = Visible(_windows[0]).Right;
             Native.RECT outer;
@@ -477,12 +475,7 @@ namespace MagneticBorders.Bench
             int expected = hold ? line : start + (dir * travel);
             Native.RECT other = _windows.Count > 1 ? Visible(_windows[1]) : new Native.RECT();
 
-            Native.POINT grab = resize ? FindGrabPoint() : FindCaptionPoint();
-            if (!Native.SetCursorPos(grab.X, grab.Y))
-            {
-                throw new RigException("SetCursorPos failed (error " + Marshal.GetLastWin32Error() + ")");
-            }
-            Thread.Sleep(15);
+            Native.POINT grab = Aim(!resize);
 
             int[] mouse = new int[3];
             int speed = 10;
@@ -645,6 +638,27 @@ namespace MagneticBorders.Bench
                 if (Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64() == HtRight) { return p; }
             }
             throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered)");
+        }
+
+        // Brings the first window to the front, puts the cursor on its right border (or its title bar), and checks
+        // that the window under the cursor is still the first window. Another window can come to the front between
+        // the check and the press, so this tries a few times.
+        private Native.POINT Aim(bool caption)
+        {
+            const uint swpNoMoveNoSize = 0x0001 | 0x0002;
+            for (int attempt = 0; ; attempt++)
+            {
+                Native.SetWindowPos(_windows[0], IntPtr.Zero, 0, 0, 0, 0, swpNoMoveNoSize);
+                Native.SetForegroundWindow(_windows[0]);
+                Thread.Sleep(30);
+                Native.POINT grab = caption ? FindCaptionPoint() : FindGrabPoint();
+                if (!Native.SetCursorPos(grab.X, grab.Y))
+                {
+                    throw new RigException("SetCursorPos failed (error " + Marshal.GetLastWin32Error() + ")");
+                }
+                Thread.Sleep(15);
+                if (Native.WindowFromPoint(grab) == _windows[0] || attempt >= 4) { return grab; }
+            }
         }
 
         // Finds a point on the title bar of the first window that the system routes to that window.

@@ -225,12 +225,17 @@ function Resolve-DragInput {
     catch { return }   # no windows at all: the scenarios report the skip
     try {
         $rig.Simulated = $false
-        $null = $rig.Drag(40, 8, $StepMs, 100, $false)
-    }
-    catch {
-        if (-not (Test-RigError $_)) { throw }
+        # Three tries, so one press that another window caught does not switch the whole run to simulated drags.
+        for ($try = 1; $try -le 3; $try++) {
+            try { $null = $rig.Drag(40, 8, $StepMs, 100, $false); return }
+            catch {
+                if (-not (Test-RigError $_)) { throw }
+                $failure = $_.Exception.GetBaseException().Message
+                Start-Sleep -Milliseconds 300
+            }
+        }
         $script:InputMode = 'simulated'
-        $script:InputNote = "Windows did not deliver injected mouse input ($($_.Exception.GetBaseException().Message)), so drags are simulated: the harness raises EVENT_SYSTEM_MOVESIZESTART and EVENT_SYSTEM_MOVESIZEEND and resizes the dragged window with SetWindowPos."
+        $script:InputNote = "Windows did not deliver injected mouse input ($failure), so drags are simulated: the harness raises EVENT_SYSTEM_MOVESIZESTART and EVENT_SYSTEM_MOVESIZEEND and resizes the dragged window with SetWindowPos."
     }
     finally { $rig.Dispose() }
 }
@@ -479,8 +484,8 @@ function New-Catalog {
         Add-Row "drag_${l}_lag_max_px" "Drag ($l): gap max" 'px' 0
         Add-Row "drag_${l}_disagree_pct" "Drag ($l): samples with a gap" '%' 1
     }
-    foreach ($c in $attractCases) {
-        $n = $c.Name
+    foreach ($case in $attractCases) {
+        $n = $case.Name
         $what = switch ($n) { 'move_window' { 'move to a window' } 'move_screen' { 'move to the screen edge' } default { 'resize to a window' } }
         Add-Row "attract_${n}_hold_ok_pct" "Attract ($what): held drags on the line (higher is better)" '%' 0
         Add-Row "attract_${n}_break_ok_pct" "Attract ($what): breakaways under the mouse (higher is better)" '%' 0
@@ -623,9 +628,9 @@ finally {
 }
 
 $meta.attract_side = $script:AttractSide
+[ordered]@{ meta = $meta; runs = $records } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json') -Encoding utf8
 $summary = New-Summary $records $meta
 [System.IO.File]::WriteAllText((Join-Path $OutDir 'summary.md'), $summary, [System.Text.UTF8Encoding]::new($false))
-[ordered]@{ meta = $meta; runs = $records } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json') -Encoding utf8
 Write-Host ''
 Write-Host $summary
 Write-Host "Wrote $(Join-Path $OutDir 'results.json') and $(Join-Path $OutDir 'summary.md')"
