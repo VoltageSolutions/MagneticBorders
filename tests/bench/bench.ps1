@@ -268,6 +268,7 @@ function Measure-Drag($proc, [string]$layout, [int]$count) {
         $rig.Dispose()
     }
     $metrics["drag_${layout}_cpu_ms"] = ($cpuAfter - $cpuBefore) / $count
+    $metrics["drag_${layout}_retried_drags"] = $rig.Retries
     if ($statusBefore -and $statusAfter -and ($null -ne $statusAfter.PSObject.Properties['coupled_drags'])) {
         $metrics["drag_${layout}_coupled_pct"] = 100.0 * ([int]$statusAfter.coupled_drags - [int]$statusBefore.coupled_drags) / $count
     }
@@ -500,6 +501,7 @@ function New-Catalog {
     foreach ($l in $Layouts) {
         Add-Row "drag_${l}_cpu_ms" "Drag ($l): engine CPU per drag" 'ms' 1
         Add-Row "drag_${l}_coupled_pct" "Drag ($l): drags the engine coupled" '%' 0
+        Add-Row "drag_${l}_retried_drags" "Drag ($l): drags that needed a second press" '' 0
         Add-Row "drag_${l}_lag_mean_px" "Drag ($l): gap mean" 'px' 2
         Add-Row "drag_${l}_lag_p50_px" "Drag ($l): gap p50" 'px' 1
         Add-Row "drag_${l}_lag_p95_px" "Drag ($l): gap p95" 'px' 1

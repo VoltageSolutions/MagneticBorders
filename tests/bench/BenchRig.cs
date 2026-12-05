@@ -263,6 +263,7 @@ namespace MagneticBorders.Bench
         private int[] _members = new int[0];
         private bool[] _memberLeft = new bool[0];
         private string _side = string.Empty;
+        private int _presses;
         private Native.RECT _work;
         private Thread _thread;
         private uint _threadId;
@@ -649,11 +650,13 @@ namespace MagneticBorders.Bench
         }
 
         // Finds a point on the right resize border of the first window that the system routes to that window.
+        // Every other press is 40 px lower: a press on the same spot soon after the last release is a double-click,
+        // which does not start a resize.
         private Native.POINT FindGrabPoint()
         {
             IntPtr hwnd = _windows[0];
             Native.RECT v = Visible(hwnd);
-            int y = (v.Top + v.Bottom) / 2;
+            int y = ((v.Top + v.Bottom) / 2) + ((_presses++ % 2) * 40);
             for (int x = v.Right - 3; x <= v.Right + 8; x++)
             {
                 var p = new Native.POINT { X = x, Y = y };
@@ -690,7 +693,7 @@ namespace MagneticBorders.Bench
         {
             IntPtr hwnd = _windows[0];
             Native.RECT v = Visible(hwnd);
-            int x = (v.Left + v.Right) / 2;
+            int x = ((v.Left + v.Right) / 2) + ((_presses++ % 2) * 40);
             for (int y = v.Top + 2; y <= v.Top + 60; y++)
             {
                 var p = new Native.POINT { X = x, Y = y };

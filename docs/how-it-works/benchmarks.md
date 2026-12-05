@@ -31,7 +31,7 @@ The `apart` layout has two windows 120 px apart, farther than the coupling toler
 
 Each kind runs two ways. A held drag goes past the line by half the breakaway distance, so the edge must end on the line. A breakaway drag goes past it by twice the breakaway distance, so the edge must leave the line and end under the cursor, at the offset from the cursor it had at the press. While an edge is held, the cursor is held with it, so after a breakaway the cursor and the window are short of the mouse's own travel by about the breakaway distance (SNAP-073). A drag that ends more than 1 px off, or that moves the other window, is an error, and the harness exits with code 1.
 
-A press that does not start a resize is tried once more. The soak counts the drags that needed a second press and the drags that failed twice, and goes on. Distances are scaled by the window's DPI, like the engine scales them.
+Consecutive presses alternate between two points 40 px apart, because a press on the spot of the last release within the double-click time is a double-click, which does not start a resize. A press that does not start a resize is tried once more. The soak counts the drags that needed a second press and the drags that failed twice, and goes on. Distances are scaled by the window's DPI, like the engine scales them.
 
 While a held drag is past the line, a separate thread reads the dragged edge as fast as it can. The table shows the share of readings with the edge off the line and the largest distance. A few readings off the line are a visible settle. A large distance is a jump.
 
