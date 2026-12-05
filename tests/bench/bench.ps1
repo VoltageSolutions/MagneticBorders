@@ -299,6 +299,7 @@ function Measure-Drag($proc, [string]$layout, [int]$count) {
 $script:PullInPx = 16
 $script:BreakawayPx = 24
 $script:AttractSide = $null
+$script:PointerScale = $null
 
 # Each case: a layout of BenchRig and the kind of drag (see Rig.Attract).
 $attractCases = @(
@@ -327,6 +328,7 @@ function Measure-Attract($proc, [int]$count, $notes) {
             $rig.Dispose()
         }
         $metrics["attract_${name}_cpu_ms"] = ($cpuAfter - $cpuBefore) / (2 * $count)
+        $script:PointerScale = ($held | Select-Object -First 1).PointerScale
         $metrics["attract_${name}_hold_ok_pct"] = 100.0 * @($held | Where-Object { $_.Ok }).Count / $count
         $metrics["attract_${name}_break_ok_pct"] = 100.0 * @($broke | Where-Object { $_.Ok }).Count / $count
         $samples = ($held | Measure-Object -Property HoldSamples -Sum).Sum
@@ -550,6 +552,7 @@ function New-Summary($records, $meta) {
     $null = $sb.AppendLine("$($meta.runs) measured runs per engine after $($meta.warmups) warm-up, engines interleaved. Each cell is the median with the range of runs in brackets. Lower is better unless a row says otherwise.")
     $null = $sb.AppendLine("Idle $($meta.idle_seconds) s, $($meta.drags) drags per layout, $($meta.attract_drags) attraction drags of each kind, soak $($meta.soak_drags) drags. Drag input: $($meta.drag_input).")
     if ($meta.attract_side) { $null = $sb.AppendLine("The screen edge for attraction is the $($meta.attract_side) side of the primary work area.") }
+    if ($meta.pointer_scale) { $null = $sb.AppendLine("Relative mouse movement moves the cursor $(Format-Number $meta.pointer_scale 2) px per unit here; attraction drags are sized to match.") }
     $null = $sb.AppendLine()
     $null = $sb.AppendLine('| Metric | ' + (($names | ForEach-Object { $_ }) -join ' | ') + ' |')
     $null = $sb.AppendLine('|---|' + (($names | ForEach-Object { '---' }) -join '|') + '|')
@@ -615,6 +618,7 @@ $meta = [ordered]@{
     layouts      = $Layouts
     attract_drags = $AttractDrags
     attract_side  = $null
+    pointer_scale = $null
     soak_drags   = $SoakDrags
     drag_input   = 'n/a'
     exes         = [ordered]@{}
@@ -665,6 +669,7 @@ finally {
 }
 
 $meta.attract_side = $script:AttractSide
+$meta.pointer_scale = $script:PointerScale
 [ordered]@{ meta = $meta; runs = $records } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json') -Encoding utf8
 $summary = New-Summary $records $meta
 [System.IO.File]::WriteAllText((Join-Path $OutDir 'summary.md'), $summary, [System.Text.UTF8Encoding]::new($false))

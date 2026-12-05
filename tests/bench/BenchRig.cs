@@ -225,6 +225,8 @@ namespace MagneticBorders.Bench
         /// <summary>The largest distance of the edge from the line while it should be on it.</summary>
         public int HoldMaxPx;
         public double DurationMs;
+        /// <summary>Cursor pixels per unit of relative mouse movement, measured before the drag.</summary>
+        public double PointerScale;
     }
 
     /// <summary>Open test windows at exact visible rects and drag the border between them.</summary>
@@ -467,7 +469,9 @@ namespace MagneticBorders.Bench
         /// "resize" (its right border). In the apart layout the target line is the left edge of window 1, to the right;
         /// in the edge layout it is the side of the work area named by <see cref="Side"/>. The mouse moves toward the line
         /// by the gap plus an overshoot, in relative steps of <paramref name="stepPx"/> every <paramref name="stepMs"/>
-        /// milliseconds, then lets go. With <paramref name="hold"/> the overshoot stays inside the breakaway distance, so
+        /// milliseconds, then lets go. Windows can scale relative movement (by the display scale on some PCs, even with
+        /// acceleration off), so the drag first measures how far 100 units move the cursor and sizes its steps to match.
+        /// With <paramref name="hold"/> the overshoot stays inside the breakaway distance, so
         /// the edge must end on the line. Without it the overshoot is twice the breakaway distance, so the edge must end
         /// off the line, under the cursor: at the offset from the cursor it had at the press. Pointer acceleration is turned off and the pointer speed set to 1:1 for the drag (for this
         /// session only), so each step moves the cursor by exactly <paramref name="stepPx"/>.
@@ -530,6 +534,8 @@ namespace MagneticBorders.Bench
             {
                 Native.SystemParametersInfo(SpiSetMouse, 0, new[] { 0, 0, 0 }, 0);
                 Native.SystemParametersInfo(SpiSetMouseSpeed, 0, new IntPtr(10), 0);
+                double scale1 = MeasurePointerScale(grab, vertical);
+                result.PointerScale = scale1;
                 poller.Start();
                 Button(MouseLeftDown);
                 pressed = true;
@@ -537,6 +543,7 @@ namespace MagneticBorders.Bench
                 Volatile.Write(ref sampling, true);
                 double t0 = clock.Elapsed.TotalMilliseconds;
                 int done = 0;
+                int sent = 0;
                 for (int j = 1; done < travel; j++)
                 {
                     double deadline = t0 + (j * (double)stepMs);
@@ -544,9 +551,11 @@ namespace MagneticBorders.Bench
                     {
                         if (deadline - clock.Elapsed.TotalMilliseconds > 1.0) { Thread.Sleep(1); } else { Thread.Yield(); }
                     }
-                    int step = Math.Min(stepPx, travel - done);
-                    MoveBy(vertical ? 0 : dir * step, vertical ? dir * step : 0);
-                    done += step;
+                    done += Math.Min(stepPx, travel - done);
+                    // Units so far, rounded from the pixels so far, so rounding does not add up over the drag.
+                    int units = (int)Math.Round(done / scale1) - sent;
+                    sent += units;
+                    if (units != 0) { MoveBy(vertical ? 0 : dir * units, vertical ? dir * units : 0); }
                     Volatile.Write(ref commanded, done);
                 }
                 Thread.Sleep(Math.Max(stepMs, 40));
@@ -702,6 +711,25 @@ namespace MagneticBorders.Bench
                 if (Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64() == HtCaption) { return p; }
             }
             throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered)");
+        }
+
+        // Cursor pixels per unit of relative movement on one axis, measured with the button up, then the cursor goes
+        // back to the grab point.
+        private static double MeasurePointerScale(Native.POINT grab, bool vertical)
+        {
+            const int units = 100;
+            Native.POINT before;
+            Native.GetCursorPos(out before);
+            int dir = vertical ? (before.Y > 200 ? -1 : 1) : (before.X > 200 ? -1 : 1);
+            MoveBy(vertical ? 0 : dir * units, vertical ? dir * units : 0);
+            Thread.Sleep(20);
+            Native.POINT after;
+            Native.GetCursorPos(out after);
+            Native.SetCursorPos(grab.X, grab.Y);
+            Thread.Sleep(20);
+            int moved = Math.Abs(vertical ? after.Y - before.Y : after.X - before.X);
+            if (moved == 0) { throw new RigException("relative mouse movement did not move the cursor"); }
+            return moved / (double)units;
         }
 
         private static int SideOf(Native.RECT r, string side)

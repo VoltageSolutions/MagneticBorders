@@ -35,7 +35,7 @@ Consecutive presses alternate between two points 40 px apart, because a press on
 
 While a held drag is past the line, a separate thread reads the dragged edge as fast as it can. The table shows the share of readings with the edge off the line and the largest distance. A few readings off the line are a visible settle. A large distance is a jump.
 
-Real mouse moves are relative, so pointer acceleration and the pointer speed would change how far each step goes. For each attraction drag the harness turns acceleration off and sets the speed to 1:1, for this session only, and puts both back after the drag. Simulated drags cannot drive the pointer hook, so the attraction scenario is skipped when drags are simulated.
+Real mouse moves are relative, so pointer acceleration and the pointer speed would change how far each step goes. For each attraction drag the harness turns acceleration off and sets the speed to 1:1, for this session only, and puts both back after the drag. Some PCs still scale relative movement by the display scale, so before each drag the harness measures how far 100 units move the cursor and sizes its steps to match. The summary names the scale when it is not 1. Simulated drags cannot drive the pointer hook, so the attraction scenario is skipped when drags are simulated.
 
 ### What is not measured
 
