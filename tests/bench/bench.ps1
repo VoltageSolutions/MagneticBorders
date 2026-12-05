@@ -82,8 +82,18 @@ if (-not $OutDir) { $OutDir = Join-Path $repo 'artifacts/bench' }
 New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 
-if (-not ('MagneticBorders.Bench.Rig' -as [type])) {
-    Add-Type -Path (Join-Path $PSScriptRoot 'BenchRig.cs')
+# .NET cannot unload a type, so a session keeps the rig it compiled first. Refuse to run with a rig from an older
+# BenchRig.cs instead of measuring with it.
+$rigFile = Join-Path $PSScriptRoot 'BenchRig.cs'
+$rigHash = (Get-FileHash -LiteralPath $rigFile -Algorithm SHA256).Hash
+if ('MagneticBorders.Bench.Rig' -as [type]) {
+    if ($global:MagneticBordersBenchRigHash -ne $rigHash) {
+        throw 'This PowerShell session has an older BenchRig.cs loaded. Run the benchmark with "pwsh tests/bench/bench.ps1", which starts a new session, or open a new PowerShell window.'
+    }
+}
+else {
+    Add-Type -Path $rigFile
+    $global:MagneticBordersBenchRigHash = $rigHash
 }
 
 $engineInfo = [ordered]@{
