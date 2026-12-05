@@ -324,12 +324,15 @@ function Measure-Attract($proc, [int]$count, $notes) {
     return $metrics
 }
 
-function Measure-Soak($proc, [int]$total, [int]$points) {
+function Measure-Soak($proc, [int]$total, [int]$points, $notes) {
     $metrics = [ordered]@{}
     $rig = Open-Rig 'pair'
     try {
         $warm = [Math]::Min(50, [Math]::Max(5, [int]($total / 10)))
-        for ($i = 0; $i -lt $warm; $i++) { $null = $rig.Drag(40, 8, $StepMs, 150, $false) }
+        for ($i = 0; $i -lt $warm; $i++) {
+            try { $null = $rig.Drag(40, 8, $StepMs, 150, $false) }
+            catch { if (-not (Test-RigError $_)) { throw }; $notes.Add("warm-up drag $($i + 1) did not start a resize: $($_.Exception.GetBaseException().Message)") }
+        }
         $every = [Math]::Max(1, [int]($total / [Math]::Max(1, $points)))
         $clock = [System.Diagnostics.Stopwatch]::StartNew()
         $xs = [System.Collections.Generic.List[double]]::new()
@@ -343,10 +346,20 @@ function Measure-Soak($proc, [int]$total, [int]$points) {
         & $record 0
         $cpuBefore = Get-CpuMs $proc
         $statusBefore = Get-EngineStatus
+        $failed = [System.Collections.Generic.List[string]]::new()
         for ($i = 1; $i -le $total; $i++) {
-            $null = $rig.Drag(40, 8, $StepMs, 150, $false)
+            # A drag that fails twice is counted and the soak goes on; the soak stops only when most drags fail.
+            try { $null = $rig.Drag(40, 8, $StepMs, 150, $false) }
+            catch {
+                if (-not (Test-RigError $_)) { throw }
+                $failed.Add("drag ${i}: $($_.Exception.GetBaseException().Message)")
+                if ($failed.Count -ge [Math]::Max(10, $total / 2)) { throw }
+            }
             if (($i % $every -eq 0) -or ($i -eq $total)) { & $record $i }
         }
+        $metrics.soak_failed_drags = $failed.Count
+        $metrics.soak_retried_drags = $rig.Retries
+        if ($failed.Count -gt 0) { $notes.Add("error: soak: $($failed.Count) of $total drags did not start a resize; first: $($failed[0])") }
         $cpuAfter = Get-CpuMs $proc
         $statusAfter = Get-EngineStatus
     }
@@ -430,7 +443,7 @@ function Invoke-EngineRun([string]$name, [string]$exe, [int]$index, [bool]$warmu
             }
         }
         if (($Scenarios -contains 'soak') -and $desktopOk) {
-            try { foreach ($kv in (Measure-Soak $proc $SoakDrags $SoakPoints).GetEnumerator()) { $m[$kv.Key] = $kv.Value } }
+            try { foreach ($kv in (Measure-Soak $proc $SoakDrags $SoakPoints $rec.notes).GetEnumerator()) { $m[$kv.Key] = $kv.Value } }
             catch {
                 if (Test-RigError $_) { $rec.notes.Add("skipped: no interactive desktop (soak): $($_.Exception.GetBaseException().Message)") }
                 else { $rec.notes.Add("error: soak: $($_.Exception.Message)") }
@@ -499,6 +512,8 @@ function New-Catalog {
     Add-Row 'soak_gdi_per_1k' 'Soak: GDI objects per 1,000 drags' '' 2
     Add-Row 'soak_user_per_1k' 'Soak: USER objects per 1,000 drags' '' 2
     Add-Row 'soak_cpu_ms_per_drag' 'Soak: engine CPU per drag' 'ms' 1
+    Add-Row 'soak_retried_drags' 'Soak: drags that needed a second press' '' 0
+    Add-Row 'soak_failed_drags' 'Soak: drags that failed twice' '' 0
     Add-Row 'quit_ms' 'Quit on pipe command' 'ms' 0
     return , $c
 }

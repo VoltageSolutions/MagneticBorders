@@ -209,7 +209,10 @@ namespace MagneticBorders.Bench
     /// <summary>The outcome of one Magnetic attraction drag.</summary>
     public sealed class AttractResult
     {
-        /// <summary>The dragged edge ended where it should: on the line when held, under the mouse after a breakaway.</summary>
+        /// <summary>
+        /// The dragged edge ended where it should: on the line when held; after a breakaway, off the line and at the same
+        /// offset from the cursor as at the press (with the pointer hook, the cursor stays with the window, SNAP-073).
+        /// </summary>
         public bool Ok;
         /// <summary>Where the dragged edge ended, minus where it should have ended, in pixels.</summary>
         public int ErrorPx;
@@ -348,6 +351,24 @@ namespace MagneticBorders.Bench
         /// </summary>
         public DragResult Drag(int amplitudePx, int stepPx, int stepMs, int settleMs, bool recordLag)
         {
+            try
+            {
+                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag);
+            }
+            catch (RigException) when (!Simulated)
+            {
+                // One retry: a press that did not start a resize is reported only when it happens twice in a row.
+                Retries++;
+                Thread.Sleep(250);
+                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag);
+            }
+        }
+
+        /// <summary>Drags that needed a second press because the first one did not start a resize.</summary>
+        public int Retries { get; private set; }
+
+        private DragResult DragOnce(int amplitudePx, int stepPx, int stepMs, int settleMs, bool recordLag)
+        {
             Reset();
             Thread.Sleep(40);
             Native.POINT grab = new Native.POINT();
@@ -447,7 +468,7 @@ namespace MagneticBorders.Bench
         /// by the gap plus an overshoot, in relative steps of <paramref name="stepPx"/> every <paramref name="stepMs"/>
         /// milliseconds, then lets go. With <paramref name="hold"/> the overshoot stays inside the breakaway distance, so
         /// the edge must end on the line. Without it the overshoot is twice the breakaway distance, so the edge must end
-        /// under the mouse. Pointer acceleration is turned off and the pointer speed set to 1:1 for the drag (for this
+        /// off the line, under the cursor: at the offset from the cursor it had at the press. Pointer acceleration is turned off and the pointer speed set to 1:1 for the drag (for this
         /// session only), so each step moves the cursor by exactly <paramref name="stepPx"/>.
         /// </summary>
         public AttractResult Attract(string kind, bool hold, int pullInPx, int breakawayPx, int stepPx, int stepMs, int settleMs)
@@ -472,10 +493,10 @@ namespace MagneticBorders.Bench
             int start = SideOf(v, side);
             int gap = Math.Abs(line - start);
             int travel = gap + over;
-            int expected = hold ? line : start + (dir * travel);
             Native.RECT other = _windows.Count > 1 ? Visible(_windows[1]) : new Native.RECT();
 
             Native.POINT grab = Aim(!resize);
+            int grip = start - (vertical ? grab.Y : grab.X);
 
             int[] mouse = new int[3];
             int speed = 10;
@@ -546,8 +567,11 @@ namespace MagneticBorders.Bench
             {
                 throw new RigException("the dragged window did not follow the injected mouse input (" + kind + " drag)");
             }
+            Native.POINT cursor;
+            Native.GetCursorPos(out cursor);
+            int expected = hold ? line : (vertical ? cursor.Y : cursor.X) + grip;
             result.ErrorPx = end - expected;
-            result.Ok = Math.Abs(result.ErrorPx) <= 1;
+            result.Ok = Math.Abs(result.ErrorPx) <= 1 && (hold || Math.Abs(end - line) > 1);
             if (_windows.Count > 1)
             {
                 Native.RECT now = Visible(_windows[1]);
