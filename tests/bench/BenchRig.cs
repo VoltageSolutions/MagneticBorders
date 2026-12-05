@@ -1,6 +1,7 @@
 // Native helper for tests/bench/bench.ps1, compiled at run time with Add-Type. It has no dependencies beyond the
 // .NET runtime that PowerShell 7 ships with. It provides three things:
-//   Rig   - plain top-level windows at exact visible rects, scripted border drags with SendInput, and lag sampling.
+//   Rig   - plain top-level windows at exact visible rects, scripted border drags with SendInput, lag sampling, and
+//           Magnetic attraction drags (Attract).
 //   Pipe  - one request and one response line on the engine's named pipe.
 //   Proc  - GDI and USER object counts of a process.
 using System;
@@ -159,6 +160,21 @@ namespace MagneticBorders.Bench
         [DllImport("user32.dll")]
         internal static extern uint GetDpiForSystem();
 
+        [DllImport("user32.dll")]
+        internal static extern uint GetDpiForWindow(IntPtr hwnd);
+
+        [DllImport("user32.dll")]
+        internal static extern IntPtr MonitorFromPoint(POINT point, uint flags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool SystemParametersInfo(uint action, uint param, int[] value, uint flags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool SystemParametersInfo(uint action, uint param, out int value, uint flags);
+
+        [DllImport("user32.dll", SetLastError = true)]
+        internal static extern bool SystemParametersInfo(uint action, uint param, IntPtr value, uint flags);
+
         [DllImport("winmm.dll")]
         internal static extern uint timeBeginPeriod(uint ms);
 
@@ -187,12 +203,35 @@ namespace MagneticBorders.Bench
         public int[] Gaps = new int[0];
     }
 
+    /// <summary>The outcome of one Magnetic attraction drag.</summary>
+    public sealed class AttractResult
+    {
+        /// <summary>The dragged edge ended where it should: on the line when held, under the mouse after a breakaway.</summary>
+        public bool Ok;
+        /// <summary>Where the dragged edge ended, minus where it should have ended, in pixels.</summary>
+        public int ErrorPx;
+        /// <summary>A window that is not dragged moved, which means Magnetic coupling took the drag.</summary>
+        public bool OtherMoved;
+        /// <summary>Samples taken while the edge should be on the line (held drags only).</summary>
+        public int HoldSamples;
+        /// <summary>Of those, samples with the edge off the line.</summary>
+        public int HoldOff;
+        /// <summary>The largest distance of the edge from the line while it should be on it.</summary>
+        public int HoldMaxPx;
+        public double DurationMs;
+    }
+
     /// <summary>Open test windows at exact visible rects and drag the border between them.</summary>
     public sealed class Rig : IDisposable
     {
         private const uint WmQuit = 0x0012;
         private const uint WmNcHitTest = 0x0084;
         private const int HtRight = 11;
+        private const int HtCaption = 2;
+        private const uint SpiGetMouse = 0x0003;
+        private const uint SpiSetMouse = 0x0004;
+        private const uint SpiGetMouseSpeed = 0x0070;
+        private const uint SpiSetMouseSpeed = 0x0071;
         private const int DwmaExtendedFrameBounds = 9;
         private const uint SwpNoSize = 0x0001;
         private const uint SwpNoMove = 0x0002;
@@ -217,6 +256,8 @@ namespace MagneticBorders.Bench
         private bool _dwm = true;
         private int[] _members = new int[0];
         private bool[] _memberLeft = new bool[0];
+        private string _side = string.Empty;
+        private Native.RECT _work;
         private Thread _thread;
         private uint _threadId;
         private Exception _error;
@@ -240,6 +281,9 @@ namespace MagneticBorders.Bench
         /// <summary>The number of windows whose edge is on the dragged seam.</summary>
         public int MemberCount { get { return _members.Length; } }
 
+        /// <summary>For the edge layout: the side of the work area the window is dragged to (left, right, top, or bottom).</summary>
+        public string Side { get { return _side; } }
+
         /// <summary>Screen size and system DPI, for the report.</summary>
         public static string Describe()
         {
@@ -247,7 +291,7 @@ namespace MagneticBorders.Bench
             return Native.GetSystemMetrics(0) + "x" + Native.GetSystemMetrics(1) + " at " + Native.GetDpiForSystem() + " dpi";
         }
 
-        /// <summary>Creates the windows of a layout: pair, row3, or grid. Throws RigException when no window can be created.</summary>
+        /// <summary>Creates the windows of a layout: pair, row3, grid, apart, or edge. Throws RigException when no window can be created.</summary>
         public static Rig Open(string layout)
         {
             TrySetDpiAware();
@@ -398,6 +442,131 @@ namespace MagneticBorders.Bench
             return new DragResult { Steps = offsets.Count, DurationMs = durationMs, MaxTravelPx = maxTravel, Gaps = gaps.ToArray() };
         }
 
+        /// <summary>
+        /// One Magnetic attraction drag with real mouse input. <paramref name="kind"/> is "move" (the title bar of window 0) or
+        /// "resize" (its right border). In the apart layout the target line is the left edge of window 1, to the right;
+        /// in the edge layout it is the side of the work area named by <see cref="Side"/>. The mouse moves toward the line
+        /// by the gap plus an overshoot, in relative steps of <paramref name="stepPx"/> every <paramref name="stepMs"/>
+        /// milliseconds, then lets go. With <paramref name="hold"/> the overshoot stays inside the breakaway distance, so
+        /// the edge must end on the line. Without it the overshoot is twice the breakaway distance, so the edge must end
+        /// under the mouse. Pointer acceleration is turned off and the pointer speed set to 1:1 for the drag (for this
+        /// session only), so each step moves the cursor by exactly <paramref name="stepPx"/>.
+        /// </summary>
+        public AttractResult Attract(string kind, bool hold, int pullInPx, int breakawayPx, int stepPx, int stepMs, int settleMs)
+        {
+            if (Simulated) { throw new RigException("Magnetic attraction drags need real mouse input"); }
+            if (_layout != "apart" && _layout != "edge") { throw new InvalidOperationException("Attract needs the apart or edge layout"); }
+            bool resize = kind == "resize";
+            if (resize && _layout != "apart") { throw new InvalidOperationException("a resize drag needs the apart layout"); }
+            Reset();
+            Thread.Sleep(60);
+
+            double scale = Math.Max(1.0, Native.GetDpiForWindow(_windows[0]) / 96.0);
+            int breakaway = (int)Math.Round(Math.Max(breakawayPx, pullInPx) * scale);
+            int over = hold ? Math.Max(2, breakaway / 2) : 2 * breakaway;
+
+            // Which edge of window 0 is measured, which way the mouse goes, and where the line is.
+            Native.RECT v = Visible(_windows[0]);
+            string side = _layout == "apart" ? "right" : _side;
+            int dir = (side == "right" || side == "bottom") ? 1 : -1;
+            bool vertical = side == "top" || side == "bottom";
+            int line = _layout == "apart" ? Visible(_windows[1]).Left : SideOf(_work, side);
+            int start = SideOf(v, side);
+            int gap = Math.Abs(line - start);
+            int travel = gap + over;
+            int expected = hold ? line : start + (dir * travel);
+            Native.RECT other = _windows.Count > 1 ? Visible(_windows[1]) : new Native.RECT();
+
+            Native.POINT grab = resize ? FindGrabPoint() : FindCaptionPoint();
+            if (!Native.SetCursorPos(grab.X, grab.Y))
+            {
+                throw new RigException("SetCursorPos failed (error " + Marshal.GetLastWin32Error() + ")");
+            }
+            Thread.Sleep(15);
+
+            int[] mouse = new int[3];
+            int speed = 10;
+            bool saved = Native.SystemParametersInfo(SpiGetMouse, 0, mouse, 0) && Native.SystemParametersInfo(SpiGetMouseSpeed, 0, out speed, 0);
+            if (!saved) { throw new RigException("could not read the pointer settings (error " + Marshal.GetLastWin32Error() + ")"); }
+            var result = new AttractResult();
+            int commanded = 0;
+            bool sampling = false;
+            bool stop = false;
+            int holdSamples = 0, holdOff = 0, holdMax = 0;
+            var poller = new Thread(() =>
+            {
+                while (!Volatile.Read(ref stop))
+                {
+                    // From one step after the edge would reach the line, a held edge must be on it.
+                    if (hold && Volatile.Read(ref sampling) && Volatile.Read(ref commanded) >= gap + stepPx)
+                    {
+                        int d = Math.Abs(SideOf(Visible(_windows[0]), side) - line);
+                        holdSamples++;
+                        if (d != 0) { holdOff++; }
+                        if (d > holdMax) { holdMax = d; }
+                    }
+                    Thread.Sleep(1);
+                }
+            }) { IsBackground = true, Name = "MbBenchAttractPoller" };
+
+            var clock = Stopwatch.StartNew();
+            bool pressed = false;
+            try
+            {
+                Native.SystemParametersInfo(SpiSetMouse, 0, new[] { 0, 0, 0 }, 0);
+                Native.SystemParametersInfo(SpiSetMouseSpeed, 0, new IntPtr(10), 0);
+                poller.Start();
+                Button(MouseLeftDown);
+                pressed = true;
+                Thread.Sleep(30);
+                Volatile.Write(ref sampling, true);
+                double t0 = clock.Elapsed.TotalMilliseconds;
+                int done = 0;
+                for (int j = 1; done < travel; j++)
+                {
+                    double deadline = t0 + (j * (double)stepMs);
+                    while (clock.Elapsed.TotalMilliseconds < deadline)
+                    {
+                        if (deadline - clock.Elapsed.TotalMilliseconds > 1.0) { Thread.Sleep(1); } else { Thread.Yield(); }
+                    }
+                    int step = Math.Min(stepPx, travel - done);
+                    MoveBy(vertical ? 0 : dir * step, vertical ? dir * step : 0);
+                    done += step;
+                    Volatile.Write(ref commanded, done);
+                }
+                Thread.Sleep(Math.Max(stepMs, 40));
+            }
+            finally
+            {
+                Volatile.Write(ref sampling, false);
+                result.DurationMs = clock.Elapsed.TotalMilliseconds;
+                if (pressed) { Button(MouseLeftUp); }
+                Native.SystemParametersInfo(SpiSetMouse, 0, mouse, 0);
+                Native.SystemParametersInfo(SpiSetMouseSpeed, 0, new IntPtr(speed), 0);
+                Volatile.Write(ref stop, true);
+                if (poller.IsAlive) { poller.Join(2000); }
+            }
+            Thread.Sleep(settleMs);
+
+            int end = SideOf(Visible(_windows[0]), side);
+            if (end == start)
+            {
+                throw new RigException("the dragged window did not follow the injected mouse input (" + kind + " drag)");
+            }
+            result.ErrorPx = end - expected;
+            result.Ok = Math.Abs(result.ErrorPx) <= 1;
+            if (_windows.Count > 1)
+            {
+                Native.RECT now = Visible(_windows[1]);
+                result.OtherMoved = now.Left != other.Left || now.Top != other.Top || now.Right != other.Right || now.Bottom != other.Bottom;
+                if (result.OtherMoved) { result.Ok = false; }
+            }
+            result.HoldSamples = holdSamples;
+            result.HoldOff = holdOff;
+            result.HoldMaxPx = holdMax;
+            return result;
+        }
+
         /// <summary>Mean, percentiles, maximum, and the share of samples that are not 0 px.</summary>
         public static Lag Summarize(int[] gaps)
         {
@@ -478,6 +647,33 @@ namespace MagneticBorders.Bench
             throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered)");
         }
 
+        // Finds a point on the title bar of the first window that the system routes to that window.
+        private Native.POINT FindCaptionPoint()
+        {
+            IntPtr hwnd = _windows[0];
+            Native.RECT v = Visible(hwnd);
+            int x = (v.Left + v.Right) / 2;
+            for (int y = v.Top + 2; y <= v.Top + 60; y++)
+            {
+                var p = new Native.POINT { X = x, Y = y };
+                if (Native.WindowFromPoint(p) != hwnd) { continue; }
+                IntPtr lParam = new IntPtr((y << 16) | (x & 0xFFFF));
+                if (Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64() == HtCaption) { return p; }
+            }
+            throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered)");
+        }
+
+        private static int SideOf(Native.RECT r, string side)
+        {
+            switch (side)
+            {
+                case "left": return r.Left;
+                case "top": return r.Top;
+                case "right": return r.Right;
+                default: return r.Bottom;
+            }
+        }
+
         // What the desktop reports right after the button press, to explain a drag that did not start.
         private string Diagnose(Native.POINT grab)
         {
@@ -501,6 +697,15 @@ namespace MagneticBorders.Bench
             input.mi.dx = (int)Math.Round((x - vx) * 65535.0 / (vw - 1));
             input.mi.dy = (int)Math.Round((y - vy) * 65535.0 / (vh - 1));
             input.mi.dwFlags = MouseMove | MouseAbsolute | MouseVirtualDesk;
+            Send(input);
+        }
+
+        private static void MoveBy(int dx, int dy)
+        {
+            var input = new Native.INPUT { type = 0 };
+            input.mi.dx = dx;
+            input.mi.dy = dy;
+            input.mi.dwFlags = MouseMove;
             Send(input);
         }
 
@@ -609,8 +814,39 @@ namespace MagneticBorders.Bench
             }
             int x0 = work.Left + ((work.Right - work.Left - w) / 2);
             int y0 = work.Top + ((work.Bottom - work.Top - h) / 2);
+            _work = work;
+            int gap = 120;
             switch (_layout)
             {
+                case "apart":
+                    // Two windows with a gap wider than the coupling tolerance and the pull-in distance, kept well away
+                    // from the sides of the work area. Window 1 is shorter, so no horizontal line is shared.
+                    int aw = Math.Min(work.Right - work.Left - 400, 1200);
+                    int ah = Math.Min(work.Bottom - work.Top - 200, 640);
+                    if (aw < 600 || ah < 240)
+                    {
+                        throw new InvalidOperationException("the work area is too small for the test windows");
+                    }
+                    int ax = work.Left + ((work.Right - work.Left - aw) / 2);
+                    int ay = work.Top + ((work.Bottom - work.Top - ah) / 2);
+                    int left = (aw - gap) / 2;
+                    _targets = new[] { Box(ax, ay, ax + left, ay + ah), Box(ax + left + gap, ay + (ah / 4), ax + aw, ay + ah - (ah / 4)) };
+                    break;
+                case "edge":
+                    // One window, a gap away from a side of the work area that no other monitor shares.
+                    _side = FreeSide(work);
+                    int ew = w / 2;
+                    int eh = h / 2;
+                    int cx = work.Left + ((work.Right - work.Left - ew) / 2);
+                    int cy = work.Top + ((work.Bottom - work.Top - eh) / 2);
+                    switch (_side)
+                    {
+                        case "left": _targets = new[] { Box(work.Left + gap, cy, work.Left + gap + ew, cy + eh) }; break;
+                        case "right": _targets = new[] { Box(work.Right - gap - ew, cy, work.Right - gap, cy + eh) }; break;
+                        case "top": _targets = new[] { Box(cx, work.Top + gap, cx + ew, work.Top + gap + eh) }; break;
+                        default: _targets = new[] { Box(cx, work.Bottom - gap - eh, cx + ew, work.Bottom - gap) }; break;
+                    }
+                    break;
                 case "pair":
                     _targets = new[] { Box(x0, y0, x0 + (w / 2), y0 + h), Box(x0 + (w / 2), y0, x0 + w, y0 + h) };
                     _members = new[] { 1 };
@@ -630,8 +866,32 @@ namespace MagneticBorders.Bench
                     _memberLeft = new[] { true, false, true };
                     break;
                 default:
-                    throw new InvalidOperationException("unknown layout '" + _layout + "' (use pair, row3, or grid)");
+                    throw new InvalidOperationException("unknown layout '" + _layout + "' (use pair, row3, grid, apart, or edge)");
             }
+        }
+
+        // The first side of the work area, in the order left, right, bottom, top, with no other monitor beyond it.
+        // Magnetic attraction skips a side shared with another monitor (SNAP-030). The top comes last because a mouse that
+        // reaches the top of the screen during a move starts Windows' own snap layouts.
+        private static string FreeSide(Native.RECT work)
+        {
+            IntPtr own = Native.MonitorFromPoint(new Native.POINT { X = (work.Left + work.Right) / 2, Y = (work.Top + work.Bottom) / 2 }, 1);
+            int my = (work.Top + work.Bottom) / 2;
+            int mx = (work.Left + work.Right) / 2;
+            var probes = new[]
+            {
+                new KeyValuePair<string, Native.POINT>("left", new Native.POINT { X = work.Left - 8, Y = my }),
+                new KeyValuePair<string, Native.POINT>("right", new Native.POINT { X = work.Right + 8, Y = my }),
+                new KeyValuePair<string, Native.POINT>("bottom", new Native.POINT { X = mx, Y = work.Bottom + 8 }),
+                new KeyValuePair<string, Native.POINT>("top", new Native.POINT { X = mx, Y = work.Top - 8 }),
+            };
+            foreach (var probe in probes)
+            {
+                // Beyond a side is nothing, or the same monitor's taskbar.
+                IntPtr beyond = Native.MonitorFromPoint(probe.Value, 0);
+                if (beyond == IntPtr.Zero || beyond == own) { return probe.Key; }
+            }
+            throw new InvalidOperationException("every side of the primary work area touches another monitor");
         }
 
         private static Native.RECT Box(int l, int t, int r, int b)

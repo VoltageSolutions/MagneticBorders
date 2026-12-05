@@ -13,10 +13,16 @@
     drag     Scripted drags of the border between test windows with SendInput. Reports engine CPU per drag and the
              gap in pixels between the dragged edge and the edges that must follow it (mean, p50, p95, p99, max, and the
              share of samples with a gap).
+    attract  Magnetic attraction with real mouse input: a window moved to another window, a window moved to a side of the
+             screen, and a border resized to another window. Each drag either stays inside the breakaway distance, so
+             the edge must end on the line, or goes twice as far, so the edge must end under the mouse. Reports the
+             share of drags that ended right, how often and how far a held edge left the line, and engine CPU per drag.
+             A drag that ends wrong is an error. Pointer acceleration is off and the pointer speed 1:1 during each drag.
     soak     Many short drags; reports the slope of private bytes, handles, GDI, and USER objects per 1,000 drags.
     size     Exe and folder size on disk.
 
-  Drag and soak need an interactive, unlocked desktop to create windows. By default (-DragInput auto) the script first
+  Drag, attract, and soak need an interactive, unlocked desktop to create windows. Attract also needs real mouse input,
+  so it is skipped when drags are simulated. Close or minimize other windows first: their edges are targets too. By default (-DragInput auto) the script first
   tries real mouse input (SendInput). When Windows does not deliver it, as on some hosted CI runners, drags are
   simulated: the harness raises the same WinEvents Windows raises for a border drag and resizes the dragged window with
   SetWindowPos. The summary says which input was used. When the windows cannot be created at all, drag and soak report
@@ -34,6 +40,8 @@
   pwsh tests/bench/bench.ps1 -Runs 2 -IdleSeconds 20 -SoakDrags 100 -Drags 5
 .EXAMPLE
   pwsh tests/bench/bench.ps1 -Engines cpp,rust -Scenarios idle,size
+.EXAMPLE
+  pwsh tests/bench/bench.ps1 -Runs 1 -Warmups 0 -Scenarios attract -AttractDrags 5
 #>
 [CmdletBinding()]
 param(
@@ -43,7 +51,7 @@ param(
     [ValidateSet('x64', 'arm64')][string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }),
     [ValidateRange(1, 100)][int]$Runs = 5,
     [ValidateRange(0, 10)][int]$Warmups = 1,
-    [ValidateSet('startup', 'idle', 'drag', 'soak', 'size')][string[]]$Scenarios = @('startup', 'idle', 'drag', 'soak', 'size'),
+    [ValidateSet('startup', 'idle', 'drag', 'attract', 'soak', 'size')][string[]]$Scenarios = @('startup', 'idle', 'drag', 'attract', 'soak', 'size'),
     [int]$IdleSeconds = 300,
     [int]$Drags = 20,
     [ValidateSet('pair', 'row3', 'grid')][string[]]$Layouts = @('pair', 'grid'),
@@ -51,6 +59,7 @@ param(
     [int]$DragAmplitude = 120,
     [int]$StepPx = 4,
     [int]$StepMs = 8,
+    [int]$AttractDrags = 10,
     [int]$SoakDrags = 2000,
     [int]$SoakPoints = 20,
     [string]$OutDir,
@@ -260,6 +269,56 @@ function Measure-Drag($proc, [string]$layout, [int]$count) {
     return $metrics
 }
 
+# The pull-in and breakaway distances of the settings the script writes (attraction.distance_px and breakaway_px).
+$script:PullInPx = 16
+$script:BreakawayPx = 24
+$script:AttractSide = $null
+
+# Each case: a layout of BenchRig and the kind of drag (see Rig.Attract).
+$attractCases = @(
+    @{ Name = 'move_window'; Layout = 'apart'; Kind = 'move' }
+    @{ Name = 'move_screen'; Layout = 'edge'; Kind = 'move' }
+    @{ Name = 'resize_window'; Layout = 'apart'; Kind = 'resize' }
+)
+
+function Measure-Attract($proc, [int]$count, $notes) {
+    $metrics = [ordered]@{}
+    foreach ($case in $attractCases) {
+        $name = $case.Name
+        $rig = Open-Rig $case.Layout
+        try {
+            if ($case.Layout -eq 'edge') { $script:AttractSide = $rig.Side }
+            $cpuBefore = Get-CpuMs $proc
+            $held = [System.Collections.Generic.List[object]]::new()
+            $broke = [System.Collections.Generic.List[object]]::new()
+            for ($i = 0; $i -lt $count; $i++) {
+                $held.Add($rig.Attract($case.Kind, $true, $script:PullInPx, $script:BreakawayPx, $StepPx, $StepMs, 200))
+                $broke.Add($rig.Attract($case.Kind, $false, $script:PullInPx, $script:BreakawayPx, $StepPx, $StepMs, 200))
+            }
+            $cpuAfter = Get-CpuMs $proc
+        }
+        finally {
+            $rig.Dispose()
+        }
+        $metrics["attract_${name}_cpu_ms"] = ($cpuAfter - $cpuBefore) / (2 * $count)
+        $metrics["attract_${name}_hold_ok_pct"] = 100.0 * @($held | Where-Object { $_.Ok }).Count / $count
+        $metrics["attract_${name}_break_ok_pct"] = 100.0 * @($broke | Where-Object { $_.Ok }).Count / $count
+        $samples = ($held | Measure-Object -Property HoldSamples -Sum).Sum
+        if ($samples -gt 0) {
+            $metrics["attract_${name}_hold_off_pct"] = 100.0 * ($held | Measure-Object -Property HoldOff -Sum).Sum / $samples
+            $metrics["attract_${name}_hold_max_px"] = ($held | Measure-Object -Property HoldMaxPx -Maximum).Maximum
+        }
+        foreach ($pair in @(@{ Label = 'held'; Items = $held; Want = 'on the line' }, @{ Label = 'breakaway'; Items = $broke; Want = 'under the mouse' })) {
+            $bad = @($pair.Items | Where-Object { -not $_.Ok })
+            if ($bad.Count -gt 0) {
+                $detail = ($bad | ForEach-Object { if ($_.OtherMoved) { 'the other window moved' } else { "$($_.ErrorPx) px off" } }) -join ', '
+                $notes.Add("error: attract ${name}: $($bad.Count) of $count $($pair.Label) drags did not end $($pair.Want) ($detail)")
+            }
+        }
+    }
+    return $metrics
+}
+
 function Measure-Soak($proc, [int]$total, [int]$points) {
     $metrics = [ordered]@{}
     $rig = Open-Rig 'pair'
@@ -353,6 +412,18 @@ function Invoke-EngineRun([string]$name, [string]$exe, [int]$index, [bool]$warmu
                 }
             }
         }
+        if (($Scenarios -contains 'attract') -and $desktopOk) {
+            if ($script:InputMode -eq 'simulated') {
+                $rec.notes.Add('skipped: Magnetic attraction needs real mouse input (attract)')
+            }
+            else {
+                try { foreach ($kv in (Measure-Attract $proc $AttractDrags $rec.notes).GetEnumerator()) { $m[$kv.Key] = $kv.Value } }
+                catch {
+                    if (Test-RigError $_) { $rec.notes.Add("skipped: no interactive desktop or mouse input (attract): $($_.Exception.GetBaseException().Message)") }
+                    else { $rec.notes.Add("error: attract: $($_.Exception.Message)") }
+                }
+            }
+        }
         if (($Scenarios -contains 'soak') -and $desktopOk) {
             try { foreach ($kv in (Measure-Soak $proc $SoakDrags $SoakPoints).GetEnumerator()) { $m[$kv.Key] = $kv.Value } }
             catch {
@@ -408,6 +479,15 @@ function New-Catalog {
         Add-Row "drag_${l}_lag_max_px" "Drag ($l): gap max" 'px' 0
         Add-Row "drag_${l}_disagree_pct" "Drag ($l): samples with a gap" '%' 1
     }
+    foreach ($c in $attractCases) {
+        $n = $c.Name
+        $what = switch ($n) { 'move_window' { 'move to a window' } 'move_screen' { 'move to the screen edge' } default { 'resize to a window' } }
+        Add-Row "attract_${n}_hold_ok_pct" "Attract ($what): held drags on the line (higher is better)" '%' 0
+        Add-Row "attract_${n}_break_ok_pct" "Attract ($what): breakaways under the mouse (higher is better)" '%' 0
+        Add-Row "attract_${n}_hold_off_pct" "Attract ($what): held samples off the line" '%' 1
+        Add-Row "attract_${n}_hold_max_px" "Attract ($what): held edge farthest off the line" 'px' 0
+        Add-Row "attract_${n}_cpu_ms" "Attract ($what): engine CPU per drag" 'ms' 1
+    }
     Add-Row 'soak_private_kb_per_1k' 'Soak: private bytes per 1,000 drags' 'KB' 1
     Add-Row 'soak_ws_kb_per_1k' 'Soak: working set per 1,000 drags' 'KB' 1
     Add-Row 'soak_handles_per_1k' 'Soak: handles per 1,000 drags' '' 2
@@ -425,8 +505,9 @@ function New-Summary($records, $meta) {
     $null = $sb.AppendLine('## Magnetic Borders benchmark')
     $null = $sb.AppendLine()
     $null = $sb.AppendLine("$($meta.os), $($meta.arch), $($meta.cpu), $($meta.cores) logical processors, display $($meta.display).")
-    $null = $sb.AppendLine("$($meta.runs) measured runs per engine after $($meta.warmups) warm-up, engines interleaved. Each cell is the median with the range of runs in brackets. Lower is better for every row.")
-    $null = $sb.AppendLine("Idle $($meta.idle_seconds) s, $($meta.drags) drags per layout, soak $($meta.soak_drags) drags. Drag input: $($meta.drag_input).")
+    $null = $sb.AppendLine("$($meta.runs) measured runs per engine after $($meta.warmups) warm-up, engines interleaved. Each cell is the median with the range of runs in brackets. Lower is better unless a row says otherwise.")
+    $null = $sb.AppendLine("Idle $($meta.idle_seconds) s, $($meta.drags) drags per layout, $($meta.attract_drags) attraction drags of each kind, soak $($meta.soak_drags) drags. Drag input: $($meta.drag_input).")
+    if ($meta.attract_side) { $null = $sb.AppendLine("The screen edge for attraction is the $($meta.attract_side) side of the primary work area.") }
     $null = $sb.AppendLine()
     $null = $sb.AppendLine('| Metric | ' + (($names | ForEach-Object { $_ }) -join ' | ') + ' |')
     $null = $sb.AppendLine('|---|' + (($names | ForEach-Object { '---' }) -join '|') + '|')
@@ -490,6 +571,8 @@ $meta = [ordered]@{
     idle_seconds = $IdleSeconds
     drags        = $Drags
     layouts      = $Layouts
+    attract_drags = $AttractDrags
+    attract_side  = $null
     soak_drags   = $SoakDrags
     drag_input   = 'n/a'
     exes         = [ordered]@{}
@@ -500,7 +583,7 @@ foreach ($n in $Engines) { $meta.exes[$n] = $exes[$n] -replace $repoPattern, '.'
 $records = [System.Collections.Generic.List[object]]::new()
 [MagneticBorders.Bench.Proc]::BeginHighResolutionTimer()
 try {
-    if (($Scenarios -contains 'drag') -or ($Scenarios -contains 'soak')) {
+    if (($Scenarios -contains 'drag') -or ($Scenarios -contains 'attract') -or ($Scenarios -contains 'soak')) {
         Resolve-DragInput
         $meta.drag_input = $script:InputMode
         Write-Host "Drag input: $script:InputMode"
@@ -539,6 +622,7 @@ finally {
     }
 }
 
+$meta.attract_side = $script:AttractSide
 $summary = New-Summary $records $meta
 [System.IO.File]::WriteAllText((Join-Path $OutDir 'summary.md'), $summary, [System.Text.UTF8Encoding]::new($false))
 [ordered]@{ meta = $meta; runs = $records } | ConvertTo-Json -Depth 8 | Set-Content -LiteralPath (Join-Path $OutDir 'results.json') -Encoding utf8

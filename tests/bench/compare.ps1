@@ -17,10 +17,11 @@ param(
     [int]$Runs = 2,
     [int]$IdleSeconds = 20,
     [int]$Drags = 5,
+    [int]$AttractDrags = 3,
     [int]$SoakDrags = 100,
     [ValidateSet('cpp', 'rust')][string[]]$Engines = @('cpp', 'rust')
 )
 $ErrorActionPreference = 'Stop'
-$bench = Join-Path $PSScriptRoot 'bench/bench.ps1'
-& $bench -Runs $Runs -IdleSeconds $IdleSeconds -Drags $Drags -SoakDrags $SoakDrags -Engines $Engines
+$bench = Join-Path $PSScriptRoot 'bench.ps1'
+& $bench -Runs $Runs -IdleSeconds $IdleSeconds -Drags $Drags -AttractDrags $AttractDrags -SoakDrags $SoakDrags -Engines $Engines
 exit $LASTEXITCODE
