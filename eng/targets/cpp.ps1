@@ -4,8 +4,9 @@
 function Get-CppPreset($ctx) { if ($ctx.Arch -eq 'arm64') { 'release-arm64' } else { 'release' } }
 
 function Initialize-CppEnv($ctx) {
-    Assert-Tool cmake 'Run ./build.ps1 -Setup (Visual Studio CMake component).'
+    # Visual Studio's CMake and Ninja are on PATH only inside its developer environment.
     Enter-VsDevEnv $ctx.Arch
+    Assert-Tool cmake 'Run ./build.ps1 -Setup (Visual Studio CMake component).'
     Assert-Tool cl 'Run ./build.ps1 -Setup (Visual Studio C++ tools).'
 }
 
