@@ -9,8 +9,8 @@ Open an issue. For a bug, tell me what you did, what you expected, what happened
 ## What you need
 
 - Windows 11
-- Visual Studio 2026 with the Desktop development with C++ workload
-- The .NET 10 SDK
+- Visual Studio 2026 with the Desktop development with C++ workload, or the Visual Studio Build Tools 2026 with the C++ build tools
+- The .NET 10 SDK at the version in `global.json`
 - Rust through `rustup`, with the MSVC toolchain
 - PowerShell 7 for `build.ps1` and the build watcher
 
@@ -24,7 +24,7 @@ Close Visual Studio, open an elevated PowerShell 7 window, and run:
 pwsh ./build.ps1 -Setup
 ```
 
-It installs or checks everything below, so you do not have to do it by hand.
+It installs or checks everything below, so you do not have to do it by hand. On a PC without Visual Studio, it installs the Visual Studio Build Tools with the C++ components and a Windows SDK. Run it again if a step fails: it skips what is already there.
 
 ## Build everything
 
