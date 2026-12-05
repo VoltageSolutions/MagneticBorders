@@ -14,17 +14,17 @@ public class SettingsFileStoreTests
         var r = new SettingsStore(t.File).Read();
         Assert.Equal(SettingsFileState.Missing, r.State);
         Assert.Null(r.Error);
-        Assert.Equal(12, r.Settings.GlueTolerancePx);
+        Assert.Equal(12, r.Settings.CouplingTolerancePx);
     }
 
     [Fact]
     public void Read_ValidFile_IsReadable()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"schema\":1,\"glue\":{\"tolerance_px\":7}}");
+        File.WriteAllText(t.File, "{\"schema\":1,\"coupling\":{\"tolerance_px\":7}}");
         var r = new SettingsStore(t.File).Read();
         Assert.Equal(SettingsFileState.Readable, r.State);
-        Assert.Equal(7, r.Settings.GlueTolerancePx);
+        Assert.Equal(7, r.Settings.CouplingTolerancePx);
     }
 
     [Theory]
@@ -38,7 +38,7 @@ public class SettingsFileStoreTests
         var r = new SettingsStore(t.File).Read();
         Assert.Equal(SettingsFileState.Unreadable, r.State);
         Assert.False(string.IsNullOrEmpty(r.Error));
-        Assert.Equal(12, r.Settings.GlueTolerancePx);
+        Assert.Equal(12, r.Settings.CouplingTolerancePx);
     }
 
     [Fact]
@@ -54,20 +54,20 @@ public class SettingsFileStoreTests
     public void Read_HigherSchema_IsNewerAndStillRead()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"schema\":2,\"glue\":{\"tolerance_px\":9}}");
+        File.WriteAllText(t.File, "{\"schema\":2,\"coupling\":{\"tolerance_px\":9}}");
         var r = new SettingsStore(t.File).Read();
         Assert.Equal(SettingsFileState.Newer, r.State);
-        Assert.Equal(9, r.Settings.GlueTolerancePx);
+        Assert.Equal(9, r.Settings.CouplingTolerancePx);
     }
 
     [Fact]
     public void Save_NeverWritesOverAnUnreadableFile()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{ \"glue\": oops }");
+        File.WriteAllText(t.File, "{ \"coupling\": oops }");
         var store = new SettingsStore(t.File);
         Assert.Throws<SettingsUnreadableException>(() => store.Save(new AppSettings()));
-        Assert.Equal("{ \"glue\": oops }", File.ReadAllText(t.File));
+        Assert.Equal("{ \"coupling\": oops }", File.ReadAllText(t.File));
     }
 
     [Fact]
@@ -76,11 +76,11 @@ public class SettingsFileStoreTests
         using var t = new TempDir();
         File.WriteAllText(t.File, "{\"schema\":3,\"future\":true}");
         var store = new SettingsStore(t.File);
-        store.Save(new AppSettings { GlueTolerancePx = 4 });
+        store.Save(new AppSettings { CouplingTolerancePx = 4 });
         var root = JsonNode.Parse(File.ReadAllText(t.File))!.AsObject();
         Assert.Equal(3, root["schema"]!.GetValue<int>());
         Assert.True(root["future"]!.GetValue<bool>());
-        Assert.Equal(4, root["glue"]!["tolerance_px"]!.GetValue<int>());
+        Assert.Equal(4, root["coupling"]!["tolerance_px"]!.GetValue<int>());
     }
 
     [Fact]
@@ -103,7 +103,7 @@ public class SettingsFileStoreTests
         Assert.Equal("{ broken", File.ReadAllText(store.BackupPath));
         var r = store.Read();
         Assert.Equal(SettingsFileState.Readable, r.State);
-        Assert.Equal(12, r.Settings.GlueTolerancePx);
+        Assert.Equal(12, r.Settings.CouplingTolerancePx);
     }
 
     [Fact]
@@ -215,7 +215,7 @@ public class SettingsFileViewModelTests
         using var t = new TempDir();
         File.WriteAllText(t.File, "{ nope");
         using var vm = Make(new SettingsStore(t.File));
-        vm.GlueTolerance = 40;
+        vm.CouplingTolerance = 40;
         vm.NewApp = "game";
         vm.AddApp();
         vm.ExcludedApps.Add("x.exe");
@@ -232,12 +232,12 @@ public class SettingsFileViewModelTests
         File.WriteAllText(t.File, "{ nope");
         using var vm = Make(new SettingsStore(t.File));
         var before = File.GetLastWriteTimeUtc(t.File);
-        File.WriteAllText(t.File, "{\"glue\":{\"tolerance_px\":30}}");
+        File.WriteAllText(t.File, "{\"coupling\":{\"tolerance_px\":30}}");
         File.SetLastWriteTimeUtc(t.File, before);   // the poll must not depend on the write time
         await vm.RefreshAsync();
         Assert.False(vm.FileUnreadable);
         Assert.True(vm.Editable);
-        Assert.Equal(30, vm.GlueTolerance);
+        Assert.Equal(30, vm.CouplingTolerance);
         Assert.Null(vm.FileError);
     }
 
@@ -246,7 +246,7 @@ public class SettingsFileViewModelTests
     {
         using var t = new TempDir();
         using var vm = Make(new SettingsStore(t.File));
-        vm.GlueTolerance = 40;
+        vm.CouplingTolerance = 40;
         File.WriteAllText(t.File, "{ broken");
         vm.FlushSave();
         Assert.True(vm.FileUnreadable);
@@ -289,7 +289,7 @@ public class SettingsFileViewModelTests
         using var t = new TempDir();
         var store = new FlakyStore(t.File) { FailWith = new UnauthorizedAccessException("denied") };
         using var vm = Make(store);
-        vm.GlueTolerance = 21;
+        vm.CouplingTolerance = 21;
         vm.FlushSave();
         Assert.True(vm.SaveFailed);
         Assert.True(vm.SaveProblem);
@@ -304,7 +304,7 @@ public class SettingsFileViewModelTests
         await vm.RefreshAsync();
         Assert.False(vm.SaveFailed);
         Assert.False(vm.SaveProblem);
-        Assert.Equal(21, store.Read().Settings.GlueTolerancePx);
+        Assert.Equal(21, store.Read().Settings.CouplingTolerancePx);
     }
 
     [Fact]

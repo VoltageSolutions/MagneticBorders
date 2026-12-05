@@ -96,22 +96,22 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _enabled;
     /// <summary>Start at login, as Windows' startup entry has it (UI-070). Generates StartAtLogin.</summary>
     [ObservableProperty] private bool _startAtLogin;
-    /// <summary>Magnetic coupling on or off. Generates GlueEnabled.</summary>
-    [ObservableProperty] private bool _glueEnabled;
-    /// <summary>Coupling detection zone in pixels (double because it is bound to a Slider). Generates GlueTolerance.</summary>
-    [ObservableProperty] private double _glueTolerance;
-    /// <summary>Magnetic attraction on or off. Generates SnapEnabled.</summary>
-    [ObservableProperty] private bool _snapEnabled;
-    /// <summary>Pull-in distance in pixels (Slider-bound). Generates SnapDistance.</summary>
-    [ObservableProperty] private double _snapDistance;
-    /// <summary>Breakaway distance in pixels (Slider-bound). Generates SnapBreakaway.</summary>
-    [ObservableProperty] private double _snapBreakaway;
-    /// <summary>Snapping speed in pixels per second (Slider-bound). Generates SnapMaxSpeed.</summary>
-    [ObservableProperty] private double _snapMaxSpeed;
-    /// <summary>Snap to screen edges. Generates SnapScreenEdges.</summary>
-    [ObservableProperty] private bool _snapScreenEdges;
-    /// <summary>Snap to other windows. Generates SnapWindows.</summary>
-    [ObservableProperty] private bool _snapWindows;
+    /// <summary>Magnetic coupling on or off. Generates CouplingEnabled.</summary>
+    [ObservableProperty] private bool _couplingEnabled;
+    /// <summary>Coupling detection zone in pixels (double because it is bound to a Slider). Generates CouplingTolerance.</summary>
+    [ObservableProperty] private double _couplingTolerance;
+    /// <summary>Magnetic attraction on or off. Generates AttractionEnabled.</summary>
+    [ObservableProperty] private bool _attractionEnabled;
+    /// <summary>Pull-in distance in pixels (Slider-bound). Generates AttractionDistance.</summary>
+    [ObservableProperty] private double _attractionDistance;
+    /// <summary>Breakaway distance in pixels (Slider-bound). Generates AttractionBreakaway.</summary>
+    [ObservableProperty] private double _attractionBreakaway;
+    /// <summary>Snapping speed in pixels per second (Slider-bound). Generates AttractionMaxSpeed.</summary>
+    [ObservableProperty] private double _attractionMaxSpeed;
+    /// <summary>Snap to screen edges. Generates AttractionScreenEdges.</summary>
+    [ObservableProperty] private bool _attractionScreenEdges;
+    /// <summary>Snap to other windows. Generates AttractionWindows.</summary>
+    [ObservableProperty] private bool _attractionWindows;
     /// <summary>Detailed logging in Magnetic Borders (logging.verbose). Generates LoggingVerbose.</summary>
     [ObservableProperty] private bool _loggingVerbose;
     /// <summary>Whether the Fine-tune section of Magnetic attraction is open; not saved. Generates FineTuneExpanded.</summary>
@@ -151,10 +151,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     /// troubleshooting greys out when Enabled is off.
     /// </summary>
     public bool FeaturesEnabled => Editable && Enabled;
-    /// <summary>True when the coupling detection zone slider is usable: FeaturesEnabled and GlueEnabled.</summary>
-    public bool CouplingZoneEnabled => FeaturesEnabled && GlueEnabled;
-    /// <summary>True when the attraction sub-controls (edge and window toggles, distance and speed sliders) are usable: FeaturesEnabled and SnapEnabled.</summary>
-    public bool AttractionZoneEnabled => FeaturesEnabled && SnapEnabled;
+    /// <summary>True when the coupling detection zone slider is usable: FeaturesEnabled and CouplingEnabled.</summary>
+    public bool CouplingZoneEnabled => FeaturesEnabled && CouplingEnabled;
+    /// <summary>True when the attraction sub-controls (edge and window toggles, distance and speed sliders) are usable: FeaturesEnabled and AttractionEnabled.</summary>
+    public bool AttractionZoneEnabled => FeaturesEnabled && AttractionEnabled;
 
     /// <summary>
     /// The attraction style the Fine-tune values match (UI-067), as a ComboBox index: 0 Snap, 1 Stop at edges, 2 Custom.
@@ -171,14 +171,14 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>The Fine-tune values as whole numbers, rounded as when saved.</summary>
-    private AttractionTuning Tuning => new(Px(SnapDistance), Px(SnapBreakaway), Px(SnapMaxSpeed));
+    private AttractionTuning Tuning => new(Px(AttractionDistance), Px(AttractionBreakaway), Px(AttractionMaxSpeed));
 
     /// <summary>Sets the three Fine-tune values.</summary>
     private void SetTuning(AttractionTuning t)
     {
-        SnapDistance = t.DistancePx;
-        SnapBreakaway = t.BreakawayPx;
-        SnapMaxSpeed = t.MaxSpeed;
+        AttractionDistance = t.DistancePx;
+        AttractionBreakaway = t.BreakawayPx;
+        AttractionMaxSpeed = t.MaxSpeed;
     }
 
     /// <summary>Applies a style: a preset's values, or the remembered custom ones.</summary>
@@ -213,8 +213,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         if (!Editable) return;
         var d = new AppSettings();
-        SnapScreenEdges = d.SnapScreenEdges;
-        SnapWindows = d.SnapWindows;
+        AttractionScreenEdges = d.AttractionScreenEdges;
+        AttractionWindows = d.AttractionWindows;
         SelectStyle(AttractionStyle.Snap);
     }
 
@@ -267,23 +267,23 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
         ReadStartup();
     }
-    partial void OnGlueEnabledChanged(bool value)
+    partial void OnCouplingEnabledChanged(bool value)
     {
         OnPropertyChanged(nameof(CouplingZoneEnabled));
         Touch();
     }
-    partial void OnGlueToleranceChanged(double value) => Touch();
-    partial void OnSnapEnabledChanged(bool value)
+    partial void OnCouplingToleranceChanged(double value) => Touch();
+    partial void OnAttractionEnabledChanged(bool value)
     {
         OnPropertyChanged(nameof(AttractionZoneEnabled));
         Touch();
     }
     partial void OnFlyoutBackdropChanged(FlyoutBackdrop value) => Touch();
-    partial void OnSnapDistanceChanged(double value) => TuningChanged();
-    partial void OnSnapBreakawayChanged(double value) => TuningChanged();
-    partial void OnSnapMaxSpeedChanged(double value) => TuningChanged();
-    partial void OnSnapScreenEdgesChanged(bool value) => Touch();
-    partial void OnSnapWindowsChanged(bool value) => Touch();
+    partial void OnAttractionDistanceChanged(double value) => TuningChanged();
+    partial void OnAttractionBreakawayChanged(double value) => TuningChanged();
+    partial void OnAttractionMaxSpeedChanged(double value) => TuningChanged();
+    partial void OnAttractionScreenEdgesChanged(bool value) => Touch();
+    partial void OnAttractionWindowsChanged(bool value) => Touch();
     partial void OnLoggingVerboseChanged(bool value) => Touch();
 
     /// <summary>Re-reads settings.json into the view model without scheduling a save.</summary>
@@ -297,22 +297,22 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 var read = _store.Read();
                 _current = read.Settings;
                 _loadedWriteUtc = _store.LastWriteUtc;
-                _custom = _current.SnapCustom;
+                _custom = _current.AttractionCustom;
                 _customChosen = false;
                 FileState = read.State;
                 FileError = read.Error;
                 Enabled = _current.Enabled;
-                GlueEnabled = _current.GlueEnabled;
-                GlueTolerance = _current.GlueTolerancePx;
-                SnapEnabled = _current.SnapEnabled;
-                SnapDistance = _current.SnapDistancePx;
-                SnapBreakaway = _current.SnapBreakawayPx;
-                SnapMaxSpeed = _current.SnapMaxSpeed;
+                CouplingEnabled = _current.CouplingEnabled;
+                CouplingTolerance = _current.CouplingTolerancePx;
+                AttractionEnabled = _current.AttractionEnabled;
+                AttractionDistance = _current.AttractionDistancePx;
+                AttractionBreakaway = _current.AttractionBreakawayPx;
+                AttractionMaxSpeed = _current.AttractionMaxSpeed;
                 // Values set to no preset by hand count as the remembered custom ones when nothing else was saved.
-                var saved = new AttractionTuning(_current.SnapDistancePx, _current.SnapBreakawayPx, _current.SnapMaxSpeed);
+                var saved = new AttractionTuning(_current.AttractionDistancePx, _current.AttractionBreakawayPx, _current.AttractionMaxSpeed);
                 if (_custom is null && AttractionPresets.Match(saved) == AttractionStyle.Custom) _custom = saved;
-                SnapScreenEdges = _current.SnapScreenEdges;
-                SnapWindows = _current.SnapWindows;
+                AttractionScreenEdges = _current.AttractionScreenEdges;
+                AttractionWindows = _current.AttractionWindows;
                 FlyoutBackdrop = _current.FlyoutBackdrop;
                 LoggingVerbose = _current.LoggingVerbose;
                 ExcludedApps.Clear();
@@ -354,15 +354,15 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             }
             var s = read.Settings;
             s.Enabled = Enabled;
-            s.GlueEnabled = GlueEnabled;
-            s.GlueTolerancePx = AppSettings.ClampZone((int)Math.Round(GlueTolerance, MidpointRounding.AwayFromZero));
-            s.SnapEnabled = SnapEnabled;
-            s.SnapDistancePx = AppSettings.ClampZone((int)Math.Round(SnapDistance, MidpointRounding.AwayFromZero));
-            s.SnapBreakawayPx = AppSettings.ClampBreakaway((int)Math.Round(SnapBreakaway, MidpointRounding.AwayFromZero));
-            s.SnapMaxSpeed = AppSettings.ClampSpeed((int)Math.Round(SnapMaxSpeed, MidpointRounding.AwayFromZero));
-            s.SnapScreenEdges = SnapScreenEdges;
-            s.SnapWindows = SnapWindows;
-            s.SnapCustom = _custom;
+            s.CouplingEnabled = CouplingEnabled;
+            s.CouplingTolerancePx = AppSettings.ClampZone((int)Math.Round(CouplingTolerance, MidpointRounding.AwayFromZero));
+            s.AttractionEnabled = AttractionEnabled;
+            s.AttractionDistancePx = AppSettings.ClampZone((int)Math.Round(AttractionDistance, MidpointRounding.AwayFromZero));
+            s.AttractionBreakawayPx = AppSettings.ClampBreakaway((int)Math.Round(AttractionBreakaway, MidpointRounding.AwayFromZero));
+            s.AttractionMaxSpeed = AppSettings.ClampSpeed((int)Math.Round(AttractionMaxSpeed, MidpointRounding.AwayFromZero));
+            s.AttractionScreenEdges = AttractionScreenEdges;
+            s.AttractionWindows = AttractionWindows;
+            s.AttractionCustom = _custom;
             s.FlyoutBackdrop = FlyoutBackdrop;
             s.LoggingVerbose = LoggingVerbose;
             s.ExcludedApps = ExcludedApps.ToList();

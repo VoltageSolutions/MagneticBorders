@@ -4,7 +4,7 @@ Magnetic attraction snaps a window that is being moved against the edges of the 
 
 ## When it runs
 
-A drag starts with `EVENT_SYSTEM_MOVESIZESTART` (see [watching windows](watching-windows.md)). The first location change tells a move from a resize: when the width and height stay the same, the window is moving. Magnetic coupling ignores a move, and Magnetic attraction takes it. A resize goes to Magnetic coupling for its glued edges and to Magnetic attraction for the rest (see [Resizing](#resizing)). It runs only while `enabled` and `snap.enabled` are both on.
+A drag starts with `EVENT_SYSTEM_MOVESIZESTART` (see [watching windows](watching-windows.md)). The first location change tells a move from a resize: when the width and height stay the same, the window is moving. Magnetic coupling ignores a move, and Magnetic attraction takes it. A resize goes to Magnetic coupling for its coupled edges and to Magnetic attraction for the rest (see [Resizing](#resizing)). It runs only while `enabled` and `attraction.enabled` are both on.
 
 At the start of the move, MB takes the same snapshot as for a resize: the [visible frame](window-position.md) of every eligible window on the monitor, the monitor's work area, and the parts of each window's edges that no other window covers. A covered edge cannot attract, so a window behind another one does not pull at an edge that cannot be seen.
 
@@ -14,7 +14,7 @@ Each side of the moving window looks for a line to snap to.
 
 | Target | Line | Condition |
 |---|---|---|
-| Screen edge | The same side of the work area | `snap.screen_edges` is on. A side shared with another monitor is skipped, so a window can cross monitors. |
+| Screen edge | The same side of the work area | `attraction.screen_edges` is on. A side shared with another monitor is skipped, so a window can cross monitors. |
 | Edge to edge | The opposite side of another window, such as the moving window's right side against the other's left | The two windows overlap on the other axis, or nearly do. |
 | Aligned | The same side of another window, such as left against left | The two windows are stacked: the facing edges on the other axis are within the pull-in distance. |
 
@@ -33,9 +33,9 @@ Each axis is handled on its own, so a window can be held on a vertical line and 
 
 Three distances and a speed decide what happens. All of them are in effective pixels and are scaled to the monitor's DPI.
 
-1. A free edge starts being held when a line is within the **pull-in distance** (`snap.distance_px`, 16 by default) and the window moves at the **snapping speed** (`snap.max_speed`, 600 per second by default) or slower. The speed comes from the last 80 ms of the drag, so a quick flick passes an edge without snapping.
+1. A free edge starts being held when a line is within the **pull-in distance** (`attraction.distance_px`, 16 by default) and the window moves at the **snapping speed** (`attraction.max_speed`, 600 per second by default) or slower. The speed comes from the last 80 ms of the drag, so a quick flick passes an edge without snapping.
 1. A free edge also starts being held when it reaches a line: the position MB last showed had it on one side, and the new free position has it on the line or past it. This counts at any distance, so a quick step can't jump over a line, and with the pull-in distance at 0 it is the only way an edge holds. Windows then stop at edges instead of snapping onto them. An edge that sat on a line and moves off it has not reached it.
-1. A held edge stays held at any speed until the free position is more than the **breakaway distance** (`snap.breakaway_px`, 24 by default) from the line. Then it lets go.
+1. A held edge stays held at any speed until the free position is more than the **breakaway distance** (`attraction.breakaway_px`, 24 by default) from the line. Then it lets go.
 1. A line that just let go cannot catch the same edge again until the free position has moved more than the pull-in distance away from it. Nothing else is held on that axis in the same update.
 1. After a breakaway, no line may pull the window back against the direction it broke away in, until it has moved more than the pull-in distance on. Without this, a window that exactly fits between two others would let go of one side and land 1 px past the other side, which would pull it straight back. The window could never leave the slot, and the back-and-forth could set off the Windows shake gesture. A line ahead of the window may still catch it right away.
 

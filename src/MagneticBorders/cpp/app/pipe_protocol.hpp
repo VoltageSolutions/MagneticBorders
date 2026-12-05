@@ -22,8 +22,8 @@ struct EngineStatus {
     Settings settings;
     /// Resize drags seen.
     std::uint64_t drags{0};
-    /// Resize drags that were glued.
-    std::uint64_t glued_drags{0};
+    /// Resize drags that were coupled.
+    std::uint64_t coupled_drags{0};
     /// Seconds since the engine started.
     std::uint64_t uptime_s{0};
 };

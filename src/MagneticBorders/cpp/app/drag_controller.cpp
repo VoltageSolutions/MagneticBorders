@@ -58,9 +58,9 @@ void DragController::on_move_size_start(WindowId id) {
     attraction_.reset();
     last_held_.reset();
     drag_snaps_ = 0;
-    drag_glue_ = glue_active_;
-    drag_snap_ = snap_active_;
-    if (!drag_glue_ && !drag_snap_) {
+    drag_coupling_ = coupling_active_;
+    drag_attraction_ = attraction_active_;
+    if (!drag_coupling_ && !drag_attraction_) {
         state_ = State::Ignoring;
         return;
     }
@@ -81,7 +81,7 @@ void DragController::on_move_size_start(WindowId id) {
 }
 
 bool DragController::classify(const Rect& frame) {
-    if (drag_glue_) ++drags_;  // drags() counts resizes seen by Magnetic coupling
+    if (drag_coupling_) ++drags_;  // drags() counts resizes seen by Magnetic coupling
 
     std::vector<Edge> grabbed;
     if (frame.l != start_frame_.l)
@@ -93,14 +93,15 @@ bool DragController::classify(const Rect& frame) {
     else if (frame.b != start_frame_.b)
         grabbed.push_back(Edge::Bottom);
 
-    const Config cfg{static_cast<int>(std::lround(opts_.glue_tolerance_px * snapshot_.dpi_scale))};
+    const Config cfg{
+        static_cast<int>(std::lround(opts_.coupling_tolerance_px * snapshot_.dpi_scale))};
     std::string line = "resize start id=" + std::to_string(dragged_);
     std::vector<Edge> free_edges;
     for (const Edge e : grabbed) {
         // RESIZE-027: an edge without a seam is left to Windows, or to Magnetic attraction (SNAP-090).
         std::optional<Seam> seam =
-            drag_glue_ ? build_seam(snapshot_.windows, dragged_, e, snapshot_.work_area, cfg)
-                       : std::nullopt;
+            drag_coupling_ ? build_seam(snapshot_.windows, dragged_, e, snapshot_.work_area, cfg)
+                           : std::nullopt;
         if (!seam.has_value()) {
             free_edges.push_back(e);
             continue;
@@ -111,9 +112,9 @@ bool DragController::classify(const Rect& frame) {
             line += (i > 0 ? "," : "") + std::to_string(built.members[i].id);
         line += "]";
     }
-    if (drag_snap_ && !free_edges.empty()) begin_resize_attraction(free_edges);
+    if (drag_attraction_ && !free_edges.empty()) begin_resize_attraction(free_edges);
     if (seams_.empty() && !pointer_) return false;
-    if (!seams_.empty()) ++glued_drags_;
+    if (!seams_.empty()) ++coupled_drags_;
     if (pointer_) {
         line += " attract=";
         for (std::size_t i = 0; i < free_edges.size(); ++i)
@@ -125,7 +126,7 @@ bool DragController::classify(const Rect& frame) {
 
 AttractionConfig DragController::attraction_config() const {
     const double scale = snapshot_.dpi_scale;
-    const SnapOptions& o = opts_.snap;
+    const AttractionOptions& o = opts_.attraction;
     AttractionConfig cfg;
     cfg.pull_in = static_cast<int>(std::lround(o.distance_px * scale));
     cfg.breakaway = static_cast<int>(std::lround(o.breakaway_px * scale));
@@ -260,7 +261,7 @@ void DragController::on_location_change(WindowId id) {
 
     if (state_ == State::Classifying) {
         if (frame->width() == start_frame_.width() && frame->height() == start_frame_.height()) {
-            if (!drag_snap_) {
+            if (!drag_attraction_) {
                 state_ = State::Ignoring;
                 return;
             }

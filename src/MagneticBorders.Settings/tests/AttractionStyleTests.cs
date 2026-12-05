@@ -18,7 +18,7 @@ public class AttractionStyleTests
 
     private static SettingsViewModel Make(TempDir t) => new(new SettingsStore(t.File), new DownClient(), 60_000, "1.0.0");
 
-    private static JsonObject Snapped(TempDir t) => (JsonObject)JsonNode.Parse(File.ReadAllText(t.File))!["snap"]!;
+    private static JsonObject Snapped(TempDir t) => (JsonObject)JsonNode.Parse(File.ReadAllText(t.File))!["attraction"]!;
 
     [Fact]
     public void Presets_MatchTheirValues_AndSnapIsTheDefault()
@@ -28,7 +28,7 @@ public class AttractionStyleTests
         Assert.Equal(AttractionStyle.Custom, AttractionPresets.Match(new(0, 24, 600)));
         Assert.Equal(AttractionStyle.Custom, AttractionPresets.Match(new(16, 24, 900)));
         var d = new AppSettings();
-        Assert.Equal(new AttractionTuning(d.SnapDistancePx, d.SnapBreakawayPx, d.SnapMaxSpeed), AttractionPresets.Values(AttractionStyle.Snap));
+        Assert.Equal(new AttractionTuning(d.AttractionDistancePx, d.AttractionBreakawayPx, d.AttractionMaxSpeed), AttractionPresets.Values(AttractionStyle.Snap));
         Assert.Throws<ArgumentOutOfRangeException>(() => AttractionPresets.Values(AttractionStyle.Custom));
     }
 
@@ -47,8 +47,8 @@ public class AttractionStyleTests
         using var t = new TempDir();
         using var vm = Make(t);
         vm.AttractionStyleIndex = Stop;
-        Assert.Equal(0, vm.SnapDistance);
-        Assert.Equal(40, vm.SnapBreakaway);
+        Assert.Equal(0, vm.AttractionDistance);
+        Assert.Equal(40, vm.AttractionBreakaway);
         Assert.Equal(Stop, vm.AttractionStyleIndex);
         vm.FlushSave();
         Assert.Equal(0, (int)Snapped(t)["distance_px"]!);
@@ -56,7 +56,7 @@ public class AttractionStyleTests
         Assert.Null(Snapped(t)["custom"]);  // a preset is not remembered as custom
 
         vm.AttractionStyleIndex = Snap;
-        Assert.Equal((16.0, 24.0), (vm.SnapDistance, vm.SnapBreakaway));
+        Assert.Equal((16.0, 24.0), (vm.AttractionDistance, vm.AttractionBreakaway));
     }
 
     [Fact]
@@ -64,15 +64,15 @@ public class AttractionStyleTests
     {
         using var t = new TempDir();
         using var vm = Make(t);
-        vm.SnapDistance = 4;
-        vm.SnapBreakaway = 30;
+        vm.AttractionDistance = 4;
+        vm.AttractionBreakaway = 30;
         Assert.Equal(Custom, vm.AttractionStyleIndex);
 
         vm.AttractionStyleIndex = Stop;
-        Assert.Equal((0.0, 40.0), (vm.SnapDistance, vm.SnapBreakaway));
+        Assert.Equal((0.0, 40.0), (vm.AttractionDistance, vm.AttractionBreakaway));
 
         vm.AttractionStyleIndex = Custom;
-        Assert.Equal((4.0, 30.0), (vm.SnapDistance, vm.SnapBreakaway));
+        Assert.Equal((4.0, 30.0), (vm.AttractionDistance, vm.AttractionBreakaway));
         Assert.Equal(Custom, vm.AttractionStyleIndex);
         Assert.True(vm.FineTuneExpanded);
     }
@@ -82,14 +82,14 @@ public class AttractionStyleTests
     {
         using var t = new TempDir();
         using var vm = Make(t);
-        vm.SnapMaxSpeed = 1200;
+        vm.AttractionMaxSpeed = 1200;
         Assert.Equal(Custom, vm.AttractionStyleIndex);
 
         vm.AttractionStyleIndex = Stop;
-        Assert.Equal(600, vm.SnapMaxSpeed);  // a preset sets the speed too
+        Assert.Equal(600, vm.AttractionMaxSpeed);  // a preset sets the speed too
 
         vm.AttractionStyleIndex = Custom;
-        Assert.Equal((16.0, 24.0, 1200.0), (vm.SnapDistance, vm.SnapBreakaway, vm.SnapMaxSpeed));
+        Assert.Equal((16.0, 24.0, 1200.0), (vm.AttractionDistance, vm.AttractionBreakaway, vm.AttractionMaxSpeed));
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public class AttractionStyleTests
         using var t = new TempDir();
         using (var vm = Make(t))
         {
-            vm.SnapBreakaway = 36;  // 16, 36: custom
+            vm.AttractionBreakaway = 36;  // 16, 36: custom
             vm.AttractionStyleIndex = Snap;
             vm.FlushSave();
         }
@@ -109,7 +109,7 @@ public class AttractionStyleTests
         using var again = Make(t);
         Assert.Equal(Snap, again.AttractionStyleIndex);
         again.AttractionStyleIndex = Custom;
-        Assert.Equal((16.0, 36.0), (again.SnapDistance, again.SnapBreakaway));
+        Assert.Equal((16.0, 36.0), (again.AttractionDistance, again.AttractionBreakaway));
     }
 
     [Fact]
@@ -118,12 +118,12 @@ public class AttractionStyleTests
         using var t = new TempDir();
         using var vm = Make(t);
         vm.AttractionStyleIndex = Custom;
-        Assert.Equal((16.0, 24.0), (vm.SnapDistance, vm.SnapBreakaway));
+        Assert.Equal((16.0, 24.0), (vm.AttractionDistance, vm.AttractionBreakaway));
         Assert.Equal(Custom, vm.AttractionStyleIndex);
         Assert.True(vm.FineTuneExpanded);
         // Moving a slider then shows whatever the values match.
-        vm.SnapDistance = 0;
-        vm.SnapBreakaway = 40;
+        vm.AttractionDistance = 0;
+        vm.AttractionBreakaway = 40;
         Assert.Equal(Stop, vm.AttractionStyleIndex);
     }
 
@@ -131,12 +131,12 @@ public class AttractionStyleTests
     public void DistancesSetByHand_CountAsTheRememberedCustomOnes()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"snap\":{\"distance_px\":8,\"breakaway_px\":30}}");
+        File.WriteAllText(t.File, "{\"attraction\":{\"distance_px\":8,\"breakaway_px\":30}}");
         using var vm = Make(t);
         Assert.Equal(Custom, vm.AttractionStyleIndex);
         vm.AttractionStyleIndex = Snap;
         vm.AttractionStyleIndex = Custom;
-        Assert.Equal((8.0, 30.0), (vm.SnapDistance, vm.SnapBreakaway));
+        Assert.Equal((8.0, 30.0), (vm.AttractionDistance, vm.AttractionBreakaway));
     }
 
     [Fact]
@@ -144,19 +144,19 @@ public class AttractionStyleTests
     {
         using var t = new TempDir();
         using var vm = Make(t);
-        vm.SnapEnabled = true;
-        vm.SnapDistance = 5;
-        vm.SnapMaxSpeed = 2000;
-        vm.SnapScreenEdges = false;
-        vm.SnapWindows = false;
+        vm.AttractionEnabled = true;
+        vm.AttractionDistance = 5;
+        vm.AttractionMaxSpeed = 2000;
+        vm.AttractionScreenEdges = false;
+        vm.AttractionWindows = false;
         vm.RestoreAttractionDefaultsCommand.Execute(null);
         Assert.Equal(Snap, vm.AttractionStyleIndex);
-        Assert.Equal(600, vm.SnapMaxSpeed);
-        Assert.True(vm.SnapScreenEdges);
-        Assert.True(vm.SnapWindows);
-        Assert.True(vm.SnapEnabled);
+        Assert.Equal(600, vm.AttractionMaxSpeed);
+        Assert.True(vm.AttractionScreenEdges);
+        Assert.True(vm.AttractionWindows);
+        Assert.True(vm.AttractionEnabled);
         vm.AttractionStyleIndex = Custom;
-        Assert.Equal((5.0, 24.0, 2000.0), (vm.SnapDistance, vm.SnapBreakaway, vm.SnapMaxSpeed));
+        Assert.Equal((5.0, 24.0, 2000.0), (vm.AttractionDistance, vm.AttractionBreakaway, vm.AttractionMaxSpeed));
     }
 
     [Fact]
@@ -172,14 +172,14 @@ public class AttractionStyleTests
     [Fact]
     public void Custom_RoundTripsThroughJson_AndAPartialOneIsIgnored()
     {
-        var s = new AppSettings { SnapCustom = new(99, 200, 9000) };
-        var root = new JsonObject { ["snap"] = new JsonObject { ["other"] = 1 } };
+        var s = new AppSettings { AttractionCustom = new(99, 200, 9000) };
+        var root = new JsonObject { ["attraction"] = new JsonObject { ["other"] = 1 } };
         s.WriteTo(root);
-        Assert.Equal(1, (int)root["snap"]!["other"]!);
+        Assert.Equal(1, (int)root["attraction"]!["other"]!);
         var back = AppSettings.FromJson(root);
-        Assert.Equal(new AttractionTuning(AppSettings.MaxZone, AppSettings.MaxBreakaway, AppSettings.MaxSpeed), back.SnapCustom);
+        Assert.Equal(new AttractionTuning(AppSettings.MaxZone, AppSettings.MaxBreakaway, AppSettings.MaxSpeed), back.AttractionCustom);
 
-        var partial = AppSettings.FromJson((JsonObject)JsonNode.Parse("{\"snap\":{\"custom\":{\"distance_px\":3,\"breakaway_px\":30}}}")!);
-        Assert.Null(partial.SnapCustom);
+        var partial = AppSettings.FromJson((JsonObject)JsonNode.Parse("{\"attraction\":{\"custom\":{\"distance_px\":3,\"breakaway_px\":30}}}")!);
+        Assert.Null(partial.AttractionCustom);
     }
 }

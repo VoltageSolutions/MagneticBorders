@@ -24,8 +24,8 @@ A small borderless window of about 360 by 340 effective pixels.
 | UI-012 | The header must show the icon, "Magnetic Borders", and a status line such as "Running · 9 coupled drags", or "Not running". |
 | UI-013 | The **Enabled** toggle must save `enabled`. |
 | UI-014 | Retired. There is no pause button. |
-| UI-015 | The **Magnetic coupling** toggle must save `glue.enabled`. A second line of smaller, secondary text under the label must read "Resizes neighboring windows that share a border." |
-| UI-016 | The **Magnetic attraction** toggle must save `snap.enabled`. A second line of smaller, secondary text under the label must read "Snaps a moving window to a nearby window." Both description lines dim with their label when Enabled is off. |
+| UI-015 | The **Magnetic coupling** toggle must save `coupling.enabled`. A second line of smaller, secondary text under the label must read "Resizes neighboring windows that share a border." |
+| UI-016 | The **Magnetic attraction** toggle must save `attraction.enabled`. A second line of smaller, secondary text under the label must read "Snaps a moving window to a nearby window." Both description lines dim with their label when Enabled is off. |
 | UI-017 | The **Open settings** button must open the full window and close the flyout. |
 
 ## Full window (no arguments)
@@ -38,7 +38,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-021 | **General** must have a **Magnetic Borders** status expander showing the version and drag counts, with **Refresh** and **Quit Magnetic Borders** buttons. The Start at login description must read "Start Magnetic Borders when you sign in. Available when Magnetic Borders is installed." |
 | UI-022 | **Magnetic coupling** must have a toggle and a **Detection zone** slider from 0 to 64 px with a value label. |
 | UI-023 | The Magnetic coupling slider's helper text must read "How far apart two borders can be and still couple. 0 means they must touch." |
-| UI-024 | **Magnetic attraction** must have a toggle; **Snap to screen edges** and **Snap to other windows** toggles (`snap.screen_edges`, `snap.windows`); a **Style** drop-down (UI-067); and a collapsed **Fine-tune** section with a **Pull-in distance** slider from 0 to 64 px (`snap.distance_px`), labelled Stop at the low end and Snap at the high end; a **Breakaway distance** slider from 0 to 128 px (`snap.breakaway_px`); and a **Snapping speed** slider from 100 to 5000 px per second (`snap.max_speed`), labelled Slow at the low end and Fast at the high end, and a **Restore defaults** card (UI-069). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
+| UI-024 | **Magnetic attraction** must have a toggle; **Snap to screen edges** and **Snap to other windows** toggles (`attraction.screen_edges`, `attraction.windows`); a **Style** drop-down (UI-067); and a collapsed **Fine-tune** section with a **Pull-in distance** slider from 0 to 64 px (`attraction.distance_px`), labelled Stop at the low end and Snap at the high end; a **Breakaway distance** slider from 0 to 128 px (`attraction.breakaway_px`); and a **Snapping speed** slider from 100 to 5000 px per second (`attraction.max_speed`), labelled Slow at the low end and Fast at the high end, and a **Restore defaults** card (UI-069). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
 | UI-025 | **Excluded apps** must list executable names, each with a **Remove** button, and a text box with an **Add** button. |
 | UI-026 | **About** must show the icon, the version, and a link to the documentation. |
 | UI-027 | Every change must save immediately, debounced by 300 ms. |
@@ -69,7 +69,7 @@ The app classifies `settings.json` each time it reads it: missing, readable, unr
 | UI-065 | A save that fails must not end the app. The change must stay pending, the full window must show a warning banner with the reason, and the app must try again on every poll until a save succeeds, which removes the banner. |
 | UI-066 | While the file is unreadable or a save has failed, the flyout must show one line under its toggles that says settings cannot be saved and points to the settings window. |
 | UI-067 | The **Style** drop-down must offer **Snap (Recommended)** (pull-in 16 px, breakaway 24 px, speed 600 px per second), **Stop at edges** (pull-in 0 px, breakaway 40 px, speed 600 px per second), and **Custom**. Choosing a preset must set all three **Fine-tune** values at once and save like any other change (UI-027). The drop-down must show the preset the three values match, or **Custom** when they match none. The style is not saved; it follows from the values. |
-| UI-068 | The app must remember the last **Fine-tune** values that matched no preset, in `snap.custom`, so choosing a preset never loses them. Choosing **Custom** must restore them and open **Fine-tune**. With nothing remembered, choosing **Custom** must keep the current values, show **Custom**, and open **Fine-tune**. |
+| UI-068 | The app must remember the last **Fine-tune** values that matched no preset, in `attraction.custom`, so choosing a preset never loses them. Choosing **Custom** must restore them and open **Fine-tune**. With nothing remembered, choosing **Custom** must keep the current values, show **Custom**, and open **Fine-tune**. |
 | UI-069 | **Restore defaults** in Magnetic attraction must set the Snap style and both target toggles on. It must leave the Magnetic attraction toggle and the remembered custom values as they are. |
 
 ## Start at login

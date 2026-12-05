@@ -1,4 +1,4 @@
-# 40px gap is wider than the 12px tolerance: not glued
+# 40px gap is wider than the 12px tolerance: not coupled
 workarea 0,0 3440x1440
 win A 0,0 1700x1440
 win B 1740,0 1700x1440

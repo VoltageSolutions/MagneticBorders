@@ -15,7 +15,7 @@ pub struct Snapshot {
     /// Every visible, uncloaked, not minimized window that hides what is below it, in z-order from the top, on any
     /// monitor. Magnetic attraction uses it to find which parts of other windows can be seen (SNAP-038).
     pub stack: Vec<(u64, Rect)>,
-    /// Monitor dpi divided by 96; scales the glue tolerance and the snap distances.
+    /// Monitor dpi divided by 96; scales the coupling tolerance and the snap distances.
     pub dpi_scale: f64,
 }
 

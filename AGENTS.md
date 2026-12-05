@@ -4,7 +4,7 @@ Guidance for AI coding agents (Claude Code, Codex, Copilot, Cursor, Gemini CLI, 
 
 ## What this is
 
-Magnetic Borders is a Windows 10/11 utility that glues touching window edges together: drag the border between docked windows and every window on that border resizes with it, for any layout, including FancyZones. It never takes over window management and never reads modifier keys.
+Magnetic Borders is a Windows 10/11 utility that couples touching window edges: drag the border between docked windows and every window on that border resizes with it, for any layout, including FancyZones. It never takes over window management and never reads modifier keys.
 
 The same engine is built twice, in C++ and Rust, so the languages can be compared. One shared WinUI 3 app provides the tray flyout and the settings window. The layout follows PowerToys: a small native engine owns the tray icon and hooks, and a separate WinUI 3 app owns all UI.
 

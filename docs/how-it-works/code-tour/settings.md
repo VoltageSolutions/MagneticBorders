@@ -69,7 +69,7 @@ The UI is split the same way as in WPF.
 - **Bindings** use `{x:Bind ViewModel.Something, Mode=TwoWay}`. Each window has a `ViewModel` property that returns `App.ViewModel`, and `x:Bind` looks it up on the window itself.
 - **Properties** come from CommunityToolkit.Mvvm. A field such as `[ObservableProperty] private bool _enabled;` generates `Enabled` with change notification, and a `partial void OnEnabledChanged(bool value)` hook to schedule a save.
 - **Commands** come from `[RelayCommand]`. A method `RefreshAsync` generates `RefreshCommand`, and buttons bind with `Command="{x:Bind ViewModel.RefreshCommand}"`. The attribute also handles async methods.
-- **Function bindings** such as `{x:Bind local:Fmt.Px(ViewModel.GlueTolerance), Mode=OneWay}` replace WPF value converters. They are plain static methods, so there is no `IValueConverter` to write.
+- **Function bindings** such as `{x:Bind local:Fmt.Px(ViewModel.CouplingTolerance), Mode=OneWay}` replace WPF value converters. They are plain static methods, so there is no `IValueConverter` to write.
 
 How it differs from WPF:
 
@@ -117,7 +117,7 @@ Closing (`CloseSafe` guarantees a single `Close`):
 
 - `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, `FlushSave` runs on a thread-pool thread under a lock.
 - `FlushSave` reloads the file, applies the view model values (zones clamped to 0 through 64), and calls `SettingsStore.Save`.
-- `Save` reads the current JSON object, lets `AppSettings.WriteTo` overwrite only the keys the app knows (`schema`, `enabled`, `glue`, `snap`, `ui`, `excluded_apps`, and `logging`), and keeps everything else. Nested `glue`, `snap`, `ui`, and `logging` objects are merged, so unknown keys inside them survive too.
+- `Save` reads the current JSON object, lets `AppSettings.WriteTo` overwrite only the keys the app knows (`schema`, `enabled`, `coupling`, `attraction`, `ui`, `excluded_apps`, and `logging`), and keeps everything else. Nested `coupling`, `attraction`, `ui`, and `logging` objects are merged, so unknown keys inside them survive too.
 - The result goes to a temp file in the same folder, then `File.Replace` swaps it in (`File.Move` for the first save). Magnetic Borders never reads a half-written file.
 - `ReloadFromDisk` sets `_loading` so assigning properties does not trigger a save. `RefreshAsync` calls it when the file's write time changed and nothing is pending.
 - `Closed` on `MainWindow` and `Dispose` both call `FlushSave`, so a quick change is not lost.

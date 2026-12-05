@@ -1,4 +1,4 @@
-// Seam model and the two core operations: build_seam (find glued windows) and propagate (plan their moves).
+// Seam model and the two core operations: build_seam (find coupled windows) and propagate (plan their moves).
 #pragma once
 #include <optional>
 #include <span>
@@ -8,10 +8,10 @@
 
 namespace mb {
 
-/// Which edge of a glued window sits on the seam: its edge of the same kind as the dragged edge, or the facing one.
+/// Which edge of a coupled window sits on the seam: its edge of the same kind as the dragged edge, or the facing one.
 enum class Side { Same, Opposite };
 
-/// One window glued to the dragged edge.
+/// One window coupled to the dragged edge.
 struct SeamMember {
     /// Member window.
     WindowId id{};
@@ -36,7 +36,7 @@ struct Seam {
     Edge edge{};
     /// Coordinate of the dragged edge at drag start.
     int x{};  // coordinate of the dragged edge at drag start
-    /// Glued windows, including those reached through the stacking closure.
+    /// Coupled windows, including those reached through the stacking closure.
     std::vector<SeamMember> members;
 };
 
@@ -53,10 +53,10 @@ struct Plan {
     return m.side == Side::Same ? s.edge : opposite(s.edge);
 }
 
-/// Finds the windows glued to the given edge of the dragged window.
-/// A window is a candidate when its facing or same-kind edge is within cfg.glue_tolerance of the dragged edge;
+/// Finds the windows coupled to the given edge of the dragged window.
+/// A window is a candidate when its facing or same-kind edge is within cfg.coupling_tolerance of the dragged edge;
 /// candidates join the seam when they touch the growing perpendicular span. Returns nullopt when the dragged window
-/// is unknown, the edge is on the work-area border, or nothing is glued. Pure; called from DragController::classify.
+/// is unknown, the edge is on the work-area border, or nothing is coupled. Pure; called from DragController::classify.
 [[nodiscard]] std::optional<Seam> build_seam(std::span<const WinInfo> windows, WindowId dragged_id,
                                              Edge edge, const Rect& work_area, const Config& cfg);
 

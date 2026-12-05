@@ -20,7 +20,7 @@ The harness opens plain top-level windows at exact visible rects (the extended f
 
 When Windows does not deliver injected mouse input, as on some hosted CI runners, the harness simulates the drag instead (`-DragInput simulated` forces this). It raises the same two window events that Windows raises at the start and the end of a border drag (`EVENT_SYSTEM_MOVESIZESTART` and `EVENT_SYSTEM_MOVESIZEEND`) and resizes the dragged window with `SetWindowPos` in between. The engine sees the same event stream, but Windows' own resize loop does not run. The summary names the input that was used.
 
-The same drags are counted by the engine. The `glued_drags` field of the pipe status proves the engine engaged: the table shows the share of drags that it glued.
+The same drags are counted by the engine. The `coupled_drags` field of the pipe status proves the engine engaged: the table shows the share of drags that it coupled.
 
 The gap includes the time the window system needs to apply a move, which is the same for every engine. Compare engines to each other. Do not read the absolute gap as engine latency.
 
@@ -74,7 +74,7 @@ Hosted runners are shared virtual machines, so absolute numbers are noisy. Use t
 - Differences of a few percent in startup, memory, or CPU time are noise. Look for a factor of two.
 - A soak slope close to zero is healthy. A steady positive slope in handles, GDI objects, or USER objects is a leak, even a small one, because the engine runs for weeks.
 - A drag row with a gap of 0 at p95 and a maximum of a few pixels means the neighbors keep up. A large maximum with a small p95 is a single stall, such as a garbage collection or a busy window of another app.
-- `glued` below 100 percent means some drags were not coupled. Check the window layout and the engine log before trusting the lag numbers.
+- `coupled` below 100 percent means some drags were not coupled. Check the window layout and the engine log before trusting the lag numbers.
 
 ## Other factors in the decision
 

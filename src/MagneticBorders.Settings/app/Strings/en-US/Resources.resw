@@ -18,7 +18,7 @@
   </data>
   <data name="CouplingLabel.Text" xml:space="preserve">
     <value>Magnetic coupling</value>
-    <comment>Feature name. When two window borders touch, they act as one seam and resize together. (Settings key: glue.)</comment>
+    <comment>Feature name. When two window borders touch, they act as one seam and resize together. (Settings key: coupling.)</comment>
   </data>
   <data name="CouplingDescription.Text" xml:space="preserve">
     <value>Resizes neighboring windows that share a border.</value>
@@ -26,7 +26,7 @@
   </data>
   <data name="AttractionLabel.Text" xml:space="preserve">
     <value>Magnetic attraction</value>
-    <comment>Feature name. A window being moved or resized snaps against the screen edge or another window. (Settings key: snap.)</comment>
+    <comment>Feature name. A window being moved or resized snaps against the screen edge or another window. (Settings key: attraction.)</comment>
   </data>
   <data name="AttractionDescription.Text" xml:space="preserve">
     <value>Snaps a moving window to a nearby window.</value>
@@ -98,7 +98,7 @@
   </data>
   <data name="CouplingCard.Header" xml:space="preserve">
     <value>Magnetic coupling</value>
-    <comment>Settings card title. Touching window borders act as one seam. (Settings key: glue.)</comment>
+    <comment>Settings card title. Touching window borders act as one seam. (Settings key: coupling.)</comment>
   </data>
   <data name="CouplingCard.Description" xml:space="preserve">
     <value>Touching window borders become a seam that resizes together.</value>
@@ -122,7 +122,7 @@
   </data>
   <data name="AttractionCard.Header" xml:space="preserve">
     <value>Magnetic attraction</value>
-    <comment>Settings card title. A window being moved or resized snaps to an edge. (Settings key: snap.enabled.)</comment>
+    <comment>Settings card title. A window being moved or resized snaps to an edge. (Settings key: attraction.enabled.)</comment>
   </data>
   <data name="AttractionCard.Description" xml:space="preserve">
     <value>Snap a window against the edge of your screen or another window as you move or resize it.</value>
@@ -130,7 +130,7 @@
   </data>
   <data name="AttractionEdgesCard.Header" xml:space="preserve">
     <value>Snap to screen edges</value>
-    <comment>Settings card title. Windows snap to the edges of the screen. (Settings key: snap.screen_edges.)</comment>
+    <comment>Settings card title. Windows snap to the edges of the screen. (Settings key: attraction.screen_edges.)</comment>
   </data>
   <data name="AttractionEdgesCard.Description" xml:space="preserve">
     <value>Includes the taskbar.</value>
@@ -138,7 +138,7 @@
   </data>
   <data name="AttractionWindowsCard.Header" xml:space="preserve">
     <value>Snap to other windows</value>
-    <comment>Settings card title. Windows snap to the edges of other windows. (Settings key: snap.windows.)</comment>
+    <comment>Settings card title. Windows snap to the edges of other windows. (Settings key: attraction.windows.)</comment>
   </data>
   <data name="AttractionWindowsCard.Description" xml:space="preserve">
     <value>Line up with the edges of the windows around it.</value>
@@ -186,7 +186,7 @@
   </data>
   <data name="AttractionZoneCard.Header" xml:space="preserve">
     <value>Pull-in distance</value>
-    <comment>Settings card title. How near an edge must be before it is pulled onto a screen edge or window edge. (Settings key: snap.distance_px.)</comment>
+    <comment>Settings card title. How near an edge must be before it is pulled onto a screen edge or window edge. (Settings key: attraction.distance_px.)</comment>
   </data>
   <data name="AttractionZoneCard.Description" xml:space="preserve">
     <value>How close an edge must come before it snaps. At 0, a window doesn't jump: it stops when its edge reaches another edge.</value>
@@ -206,7 +206,7 @@
   </data>
   <data name="AttractionBreakawayCard.Header" xml:space="preserve">
     <value>Breakaway distance</value>
-    <comment>Settings card title. How far a window must be moved past a held edge to come free. (Settings key: snap.breakaway_px.)</comment>
+    <comment>Settings card title. How far a window must be moved past a held edge to come free. (Settings key: attraction.breakaway_px.)</comment>
   </data>
   <data name="AttractionBreakawayCard.Description" xml:space="preserve">
     <value>How far past an edge you must move to pull the window free. With a short pull-in distance, a longer breakaway keeps the same feel.</value>
@@ -218,7 +218,7 @@
   </data>
   <data name="AttractionSpeedCard.Header" xml:space="preserve">
     <value>Snapping speed</value>
-    <comment>Settings card title. The fastest a window can move and still snap. (Settings key: snap.max_speed.)</comment>
+    <comment>Settings card title. The fastest a window can move and still snap. (Settings key: attraction.max_speed.)</comment>
   </data>
   <data name="AttractionSpeedCard.Description" xml:space="preserve">
     <value>Windows moving faster than this pass edges without snapping.</value>

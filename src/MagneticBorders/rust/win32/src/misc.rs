@@ -56,7 +56,7 @@ pub fn set_dpi_awareness() {
     }
 }
 
-/// Whether "show window contents while dragging" is on; live gluing needs it.
+/// Whether "show window contents while dragging" is on; live coupling needs it.
 pub fn drag_full_windows_enabled() -> bool {
     let mut on = BOOL(1);
     unsafe {

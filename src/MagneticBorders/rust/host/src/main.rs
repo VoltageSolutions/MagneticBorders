@@ -42,10 +42,10 @@ mod app {
         /// Pushes current settings into the live knobs.
         fn apply(&mut self) {
             let s = &self.settings;
-            self.live.tolerance_px.set(s.glue_tolerance_px);
-            self.live.active.set(s.glue_active());
-            self.live.snap_active.set(s.snap_active());
-            self.live.snap.set(s.snap_options());
+            self.live.tolerance_px.set(s.coupling_tolerance_px);
+            self.live.active.set(s.coupling_active());
+            self.live.attraction_active.set(s.attraction_active());
+            self.live.attraction.set(s.attraction_options());
             self.shared.set_excluded(&s.excluded_apps);
             self.set_verbose(self.cli_verbose || self.settings.logging_verbose);
         }
@@ -72,10 +72,10 @@ mod app {
                 version: VERSION.into(),
                 pid: std::process::id(),
                 enabled: self.settings.enabled,
-                glue_enabled: self.settings.glue_enabled,
-                glue_tolerance_px: self.settings.glue_tolerance_px,
+                coupling_enabled: self.settings.coupling_enabled,
+                coupling_tolerance_px: self.settings.coupling_tolerance_px,
                 drags: self.live.drags.get(),
-                glued_drags: self.live.glued_drags.get(),
+                coupled_drags: self.live.coupled_drags.get(),
                 uptime_s: self.started.elapsed().as_secs(),
             }
         }
@@ -185,7 +185,7 @@ mod app {
         }
 
         let shared = Shared::default();
-        let live = Rc::new(Live::new(s.glue_active(), s.glue_tolerance_px));
+        let live = Rc::new(Live::new(s.coupling_active(), s.coupling_tolerance_px));
         let controller = DragController::new(
             Win32Inventory::new(shared.clone(), &s.excluded_apps).with_diagnostics(log.clone()),
             Win32Mover::with_diagnostics(shared.clone(), log.clone()),
@@ -193,7 +193,7 @@ mod app {
             Win32Timer,
             log.clone(),
             "rust",
-            s.glue_tolerance_px,
+            s.coupling_tolerance_px,
         )
         .with_live(live.clone())
         .with_pointer_hook(Box::new(Win32PointerHook::new()));

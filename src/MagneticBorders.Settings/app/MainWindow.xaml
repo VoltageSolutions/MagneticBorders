@@ -128,7 +128,7 @@
                     Margin="1,16,0,4"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <controls:SettingsCard x:Uid="CouplingCard" IsEnabled="{x:Bind ViewModel.FeaturesEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.GlueEnabled, Mode=TwoWay}" />
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.CouplingEnabled, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="CouplingZoneCard" IsEnabled="{x:Bind ViewModel.CouplingZoneEnabled, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
@@ -138,11 +138,11 @@
                             Maximum="64"
                             Minimum="0"
                             StepFrequency="1"
-                            Value="{x:Bind ViewModel.GlueTolerance, Mode=TwoWay}" />
+                            Value="{x:Bind ViewModel.CouplingTolerance, Mode=TwoWay}" />
                         <TextBlock
                             Width="48"
                             VerticalAlignment="Center"
-                            Text="{x:Bind local:Fmt.Px(ViewModel.GlueTolerance), Mode=OneWay}"
+                            Text="{x:Bind local:Fmt.Px(ViewModel.CouplingTolerance), Mode=OneWay}"
                             TextAlignment="Right" />
                     </StackPanel>
                 </controls:SettingsCard>
@@ -153,13 +153,13 @@
                     Margin="1,16,0,4"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <controls:SettingsCard x:Uid="AttractionCard" IsEnabled="{x:Bind ViewModel.FeaturesEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.SnapEnabled, Mode=TwoWay}" />
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.AttractionEnabled, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AttractionEdgesCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.SnapScreenEdges, Mode=TwoWay}" />
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.AttractionScreenEdges, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AttractionWindowsCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.SnapWindows, Mode=TwoWay}" />
+                    <ToggleSwitch IsOn="{x:Bind ViewModel.AttractionWindows, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AttractionStyleCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
                     <ComboBox MinWidth="200" SelectedIndex="{x:Bind ViewModel.AttractionStyleIndex, Mode=TwoWay}">
@@ -185,7 +185,7 @@
                                     Maximum="64"
                                     Minimum="0"
                                     StepFrequency="1"
-                                    Value="{x:Bind ViewModel.SnapDistance, Mode=TwoWay}" />
+                                    Value="{x:Bind ViewModel.AttractionDistance, Mode=TwoWay}" />
                                 <TextBlock
                                     x:Uid="AttractionZoneSnap"
                                     VerticalAlignment="Center"
@@ -193,7 +193,7 @@
                                 <TextBlock
                                     Width="48"
                                     VerticalAlignment="Center"
-                                    Text="{x:Bind local:Fmt.Px(ViewModel.SnapDistance), Mode=OneWay}"
+                                    Text="{x:Bind local:Fmt.Px(ViewModel.AttractionDistance), Mode=OneWay}"
                                     TextAlignment="Right" />
                             </StackPanel>
                         </controls:SettingsCard>
@@ -205,11 +205,11 @@
                                     Maximum="128"
                                     Minimum="0"
                                     StepFrequency="1"
-                                    Value="{x:Bind ViewModel.SnapBreakaway, Mode=TwoWay}" />
+                                    Value="{x:Bind ViewModel.AttractionBreakaway, Mode=TwoWay}" />
                                 <TextBlock
                                     Width="48"
                                     VerticalAlignment="Center"
-                                    Text="{x:Bind local:Fmt.Px(ViewModel.SnapBreakaway), Mode=OneWay}"
+                                    Text="{x:Bind local:Fmt.Px(ViewModel.AttractionBreakaway), Mode=OneWay}"
                                     TextAlignment="Right" />
                             </StackPanel>
                         </controls:SettingsCard>
@@ -225,7 +225,7 @@
                                     Maximum="5000"
                                     Minimum="100"
                                     StepFrequency="50"
-                                    Value="{x:Bind ViewModel.SnapMaxSpeed, Mode=TwoWay}" />
+                                    Value="{x:Bind ViewModel.AttractionMaxSpeed, Mode=TwoWay}" />
                                 <TextBlock
                                     x:Uid="AttractionSpeedFast"
                                     VerticalAlignment="Center"
@@ -233,7 +233,7 @@
                                 <TextBlock
                                     Width="72"
                                     VerticalAlignment="Center"
-                                    Text="{x:Bind local:Fmt.Speed(ViewModel.SnapMaxSpeed), Mode=OneWay}"
+                                    Text="{x:Bind local:Fmt.Speed(ViewModel.AttractionMaxSpeed), Mode=OneWay}"
                                     TextAlignment="Right" />
                             </StackPanel>
                         </controls:SettingsCard>

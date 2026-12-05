@@ -94,7 +94,7 @@ TEST_F(Fixture, ResizeAppliesNeighbourInOneBatch) {
 }
 
 TEST_F(Fixture, MoveIsIgnoredWithAttractionOff) {  // SNAP-001
-    ctl.set_snap_active(false);
+    ctl.set_attraction_active(false);
     ctl.on_move_size_start(1);
     inv.frames[1] = {50, 50, 1770, 1490};
     ctl.on_location_change(1);
@@ -235,12 +235,12 @@ TEST_F(Fixture, VerifyReappliesOverwrittenSnapBack) {
     EXPECT_EQ(it->frame, (Rect{0, 0, 1840, 1440}));
 }
 
-TEST_F(Fixture, CountersTrackResizeAndGluedDrags) {
+TEST_F(Fixture, CountersTrackResizeAndCoupledDrags) {
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     ctl.on_move_size_end(1);
     EXPECT_EQ(ctl.drags(), 1u);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
     ctl.on_move_size_start(1);
     inv.frames[1] = {50, 50, 1770, 1490};  // a move: not counted
     ctl.on_location_change(1);
@@ -248,14 +248,14 @@ TEST_F(Fixture, CountersTrackResizeAndGluedDrags) {
     EXPECT_EQ(ctl.drags(), 1u);
 }
 
-TEST_F(Fixture, InactiveGlueIgnoresDrags) {
-    ctl.set_glue_active(false);
+TEST_F(Fixture, InactiveCouplingIgnoresDrags) {
+    ctl.set_coupling_active(false);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     ctl.on_move_size_end(1);
     EXPECT_TRUE(mover.batches.empty());
     EXPECT_EQ(ctl.drags(), 0u);
-    ctl.set_glue_active(true);
+    ctl.set_coupling_active(true);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     EXPECT_EQ(mover.batches.size(), 1u);
@@ -263,15 +263,15 @@ TEST_F(Fixture, InactiveGlueIgnoresDrags) {
 
 TEST_F(Fixture, ToleranceChangeAppliesOnNextDrag) {
     inv.snap.windows[1].frame = {1740, 0, 3440, 1440};  // 20 px gap
-    ctl.set_glue_tolerance(12);
+    ctl.set_coupling_tolerance(12);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     ctl.on_move_size_end(1);
-    EXPECT_EQ(ctl.glued_drags(), 0u);
-    ctl.set_glue_tolerance(24);
+    EXPECT_EQ(ctl.coupled_drags(), 0u);
+    ctl.set_coupling_tolerance(24);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
 }
 
 namespace {
@@ -326,7 +326,7 @@ TEST_F(QuadFixture, CornerDragBuildsTwoSeamsAndMergesMovesPerWindow) {
         }
     }
     EXPECT_EQ(ctl.drags(), 1u);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
 }
 
 TEST_F(QuadFixture, VerboseLogsStartAndApply) {
@@ -395,7 +395,7 @@ TEST_F(QuadFixture, HighDpiScalesTolerance) {
     ctl.on_move_size_start(3);
     inv.frames[3] = {0, 720, 820, 1440};
     ctl.on_location_change(3);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
 }
 
 TEST_F(Fixture, UnknownDraggedFrameIsIgnored) {
@@ -428,7 +428,7 @@ TEST_F(Fixture, TimersWithoutDragDoNothing) {
 }
 
 TEST_F(Fixture, EndAfterIgnoredDragClearsState) {
-    ctl.set_glue_active(false);
+    ctl.set_coupling_active(false);
     ctl.on_move_size_start(1);
     ctl.on_move_size_end(1);
     EXPECT_FALSE(timer.is_armed(TimerKind::Verify));
@@ -663,7 +663,7 @@ TEST_F(MoveFixture, TheEndDoesNothingWhenNothingIsHeldOrTheFrameIsUnreadable) { 
 }
 
 TEST_F(MoveFixture, AttractionOffIgnoresMoves) {  // SNAP-001
-    ctl.set_snap_active(false);
+    ctl.set_attraction_active(false);
     ctl.on_move_size_start(1);
     move_to(kNear);
     ctl.on_move_size_end(1);
@@ -672,7 +672,7 @@ TEST_F(MoveFixture, AttractionOffIgnoresMoves) {  // SNAP-001
 }
 
 TEST_F(MoveFixture, AttractionStillHandlesMovesWhenCouplingIsOff) {
-    ctl.set_glue_active(false);
+    ctl.set_coupling_active(false);
     ctl.on_move_size_start(1);
     move_to(kNear);
     ASSERT_EQ(mover.batches.size(), 1u);
@@ -687,8 +687,8 @@ TEST_F(MoveFixture, AttractionStillHandlesMovesWhenCouplingIsOff) {
     EXPECT_EQ(mover.batches.size(), before);
 }
 
-TEST_F(MoveFixture, ResizesStayGluedWhenAttractionIsOff) {
-    ctl.set_snap_active(false);
+TEST_F(MoveFixture, ResizesStayCoupledWhenAttractionIsOff) {
+    ctl.set_attraction_active(false);
     inv.snap.windows = {{1, {0, 0, 500, 800}, 1, 1}, {2, {500, 0, 1000, 800}, 1, 1}};
     inv.frames[1] = {0, 0, 500, 800};
     ctl.on_move_size_start(1);
@@ -719,16 +719,16 @@ TEST_F(MoveFixture, DistancesAreScaledByTheDpi) {  // SNAP-010
 }
 
 TEST_F(MoveFixture, OptionsApplyOnTheNextDrag) {  // SNAP-032, SNAP-043
-    SnapOptions o;
+    AttractionOptions o;
     o.windows = false;
-    ctl.set_snap_options(o);
+    ctl.set_attraction_options(o);
     ctl.on_move_size_start(1);
     move_to(kNear);
     EXPECT_TRUE(mover.batches.empty());
     ctl.on_move_size_end(1);
     o.windows = true;
     o.distance_px = 0;
-    ctl.set_snap_options(o);
+    ctl.set_attraction_options(o);
     ctl.on_move_size_start(1);
     move_to(kNear);
     EXPECT_TRUE(mover.batches.empty());  // 5 px is out of a 0 px pull-in
@@ -1009,7 +1009,7 @@ TEST_F(PointerFixture, AResizeHoldsAFreeEdgeAtTheNextWindow) {  // SNAP-090, SNA
 }
 
 TEST_F(PointerFixture, AResizeAttractsWithCouplingOff) {  // SNAP-090
-    ctl.set_glue_active(false);
+    ctl.set_coupling_active(false);
     ctl.on_move_size_start(1);
     move_to({200, 250, 420, 450});
     EXPECT_EQ(hook.starts, 1);
@@ -1017,7 +1017,7 @@ TEST_F(PointerFixture, AResizeAttractsWithCouplingOff) {  // SNAP-090
 }
 
 TEST_F(PointerFixture, AResizeIsNotAttractedWithAttractionOff) {  // SNAP-001
-    ctl.set_snap_active(false);
+    ctl.set_attraction_active(false);
     ctl.on_move_size_start(1);
     move_to({200, 250, 420, 450});
     EXPECT_EQ(hook.starts, 0);
@@ -1027,7 +1027,7 @@ TEST_F(PointerFixture, AResizeIsNotAttractedWithAttractionOff) {  // SNAP-001
 TEST_F(PointerFixture, AnEdgeWithASeamIsLeftToCoupling) {  // SNAP-090, RESIZE-027
     inv.snap.windows[1].frame = {400, 200, 600, 400};      // window 2 touches window 1's right edge
     ctl.on_move_size_start(1);
-    move_to({200, 250, 420, 470});  // a corner drag: right (glued) and bottom (free)
+    move_to({200, 250, 420, 470});  // a corner drag: right (coupled) and bottom (free)
     EXPECT_TRUE(log.contains("resize start id=1 right=[2] attract=bottom"));
     EXPECT_FALSE(mover.batches.empty());  // coupling moved window 2
 }
