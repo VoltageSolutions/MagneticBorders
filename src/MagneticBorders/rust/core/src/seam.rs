@@ -11,7 +11,7 @@ pub enum Side {
     Opposite,
 }
 
-/// A window glued to the dragged edge.
+/// A window coupled to the dragged edge.
 #[derive(Clone, Debug)]
 pub struct Member {
     /// Window id.
@@ -35,7 +35,7 @@ pub struct Seam {
     pub edge: Edge,
     /// Seam position (coordinate of that edge) when built.
     pub x: i32,
-    /// Windows glued to the seam, in discovery order.
+    /// Windows coupled to the seam, in discovery order.
     pub members: Vec<Member>,
 }
 
@@ -67,11 +67,11 @@ fn gap((a0, a1): (i32, i32), (b0, b1): (i32, i32)) -> i32 {
     (a0.max(b0) - a1.min(b1)).max(0)
 }
 
-/// Finds the windows glued to `dragged_id`'s `edge`, or `None` when the edge is on the work-area border
-/// or nothing touches it. Members within `glue_tolerance` of the seam are chained transitively along it.
+/// Finds the windows coupled to `dragged_id`'s `edge`, or `None` when the edge is on the work-area border
+/// or nothing touches it. Members within `coupling_tolerance` of the seam are chained transitively along it.
 /// Called by `DragController` at classification and by the fixture runner.
 pub fn build_seam(windows: &[WinInfo], dragged_id: u64, edge: Edge, work_area: Rect, cfg: Config) -> Option<Seam> {
-    let tol = cfg.glue_tolerance;
+    let tol = cfg.coupling_tolerance;
     let dragged = windows.iter().find(|w| w.id == dragged_id)?;
     let x = dragged.frame.get(edge);
     if (x - work_area.get(edge)).abs() <= tol {
@@ -135,9 +135,9 @@ mod tests {
     const WA: Rect = Rect { l: 0, t: 0, r: 3440, b: 1440 };
 
     #[test]
-    fn glues_neighbour_and_keeps_gap() {
+    fn couples_neighbour_and_keeps_gap() {
         let ws = [w(1, 0, 0, 1700, 1440), w(2, 1720, 0, 1720, 1440)];
-        let s = build_seam(&ws, 1, Edge::Right, WA, Config { glue_tolerance: 24 }).unwrap();
+        let s = build_seam(&ws, 1, Edge::Right, WA, Config { coupling_tolerance: 24 }).unwrap();
         let p = propagate(&s, 1800);
         assert_eq!(p.moves, vec![(2, Rect::from_xywh(1820, 0, 1620, 1440))]);
     }
@@ -149,7 +149,7 @@ mod tests {
     }
 
     #[test]
-    fn wide_gap_not_glued() {
+    fn wide_gap_not_coupled() {
         let ws = [w(1, 0, 0, 1700, 1440), w(2, 1740, 0, 1700, 1440)];
         assert!(build_seam(&ws, 1, Edge::Right, WA, Config::default()).is_none());
     }

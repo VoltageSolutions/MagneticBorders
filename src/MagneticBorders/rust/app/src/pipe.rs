@@ -14,13 +14,13 @@ pub struct EngineState {
     /// Master switch from settings.
     pub enabled: bool,
     /// Magnetic coupling switch from settings.
-    pub glue_enabled: bool,
+    pub coupling_enabled: bool,
     /// Magnetic coupling tolerance in pixels.
-    pub glue_tolerance_px: i32,
+    pub coupling_tolerance_px: i32,
     /// Drags that changed window size.
     pub drags: u64,
     /// Drags that found a seam.
-    pub glued_drags: u64,
+    pub coupled_drags: u64,
     /// Seconds since start.
     pub uptime_s: u64,
 }
@@ -46,7 +46,7 @@ pub struct Reply {
 }
 
 #[derive(Serialize)]
-struct Glue {
+struct Coupling {
     enabled: bool,
     tolerance_px: i32,
 }
@@ -58,9 +58,9 @@ struct Status<'a> {
     version: &'a str,
     pid: u32,
     enabled: bool,
-    glue: Glue,
+    coupling: Coupling,
     drags: u64,
-    glued_drags: u64,
+    coupled_drags: u64,
     uptime_s: u64,
 }
 
@@ -82,9 +82,9 @@ pub fn handle_request(line: &str, st: &EngineState) -> Reply {
                 version: &st.version,
                 pid: st.pid,
                 enabled: st.enabled,
-                glue: Glue { enabled: st.glue_enabled, tolerance_px: st.glue_tolerance_px },
+                coupling: Coupling { enabled: st.coupling_enabled, tolerance_px: st.coupling_tolerance_px },
                 drags: st.drags,
-                glued_drags: st.glued_drags,
+                coupled_drags: st.coupled_drags,
                 uptime_s: st.uptime_s,
             };
             Reply { line: serde_json::to_string(&s).unwrap_or_default(), action: Action::None }
@@ -105,10 +105,10 @@ mod tests {
             version: crate::VERSION.into(),
             pid: 1234,
             enabled: true,
-            glue_enabled: true,
-            glue_tolerance_px: 12,
+            coupling_enabled: true,
+            coupling_tolerance_px: 12,
             drags: 17,
-            glued_drags: 9,
+            coupled_drags: 9,
             uptime_s: 360,
         }
     }
@@ -126,9 +126,9 @@ mod tests {
         assert_eq!(v["engine"], "rust");
         assert_eq!(v["version"], crate::VERSION);
         assert_eq!(v["pid"], 1234);
-        assert_eq!(v["glue"]["tolerance_px"], 12);
+        assert_eq!(v["coupling"]["tolerance_px"], 12);
         assert_eq!(v["drags"], 17);
-        assert_eq!(v["glued_drags"], 9);
+        assert_eq!(v["coupled_drags"], 9);
         assert_eq!(v["uptime_s"], 360);
         assert!(v.get("paused").is_none());
     }

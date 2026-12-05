@@ -244,8 +244,8 @@ function Measure-Drag($proc, [string]$layout, [int]$count) {
         $rig.Dispose()
     }
     $metrics["drag_${layout}_cpu_ms"] = ($cpuAfter - $cpuBefore) / $count
-    if ($statusBefore -and $statusAfter -and ($null -ne $statusAfter.PSObject.Properties['glued_drags'])) {
-        $metrics["drag_${layout}_glued_pct"] = 100.0 * ([int]$statusAfter.glued_drags - [int]$statusBefore.glued_drags) / $count
+    if ($statusBefore -and $statusAfter -and ($null -ne $statusAfter.PSObject.Properties['coupled_drags'])) {
+        $metrics["drag_${layout}_coupled_pct"] = 100.0 * ([int]$statusAfter.coupled_drags - [int]$statusBefore.coupled_drags) / $count
     }
     if ($pooled.Count -gt 0) {
         $lag = [MagneticBorders.Bench.Rig]::Summarize($pooled.ToArray())
@@ -297,8 +297,8 @@ function Measure-Soak($proc, [int]$total, [int]$points) {
     $metrics.soak_gdi_per_1k = (Get-Slope $xa $series.gdi.ToArray()) * 1000
     $metrics.soak_user_per_1k = (Get-Slope $xa $series.user.ToArray()) * 1000
     $metrics.soak_cpu_ms_per_drag = ($cpuAfter - $cpuBefore) / $total
-    if ($statusBefore -and $statusAfter -and ($null -ne $statusAfter.PSObject.Properties['glued_drags'])) {
-        $metrics.soak_glued_pct = 100.0 * ([int]$statusAfter.glued_drags - [int]$statusBefore.glued_drags) / $total
+    if ($statusBefore -and $statusAfter -and ($null -ne $statusAfter.PSObject.Properties['coupled_drags'])) {
+        $metrics.soak_coupled_pct = 100.0 * ([int]$statusAfter.coupled_drags - [int]$statusBefore.coupled_drags) / $total
     }
     return $metrics
 }
@@ -400,7 +400,7 @@ function New-Catalog {
     Add-Row 'idle_user' 'Idle USER objects (max)' '' 0
     foreach ($l in $Layouts) {
         Add-Row "drag_${l}_cpu_ms" "Drag ($l): engine CPU per drag" 'ms' 1
-        Add-Row "drag_${l}_glued_pct" "Drag ($l): drags the engine glued" '%' 0
+        Add-Row "drag_${l}_coupled_pct" "Drag ($l): drags the engine coupled" '%' 0
         Add-Row "drag_${l}_lag_mean_px" "Drag ($l): gap mean" 'px' 2
         Add-Row "drag_${l}_lag_p50_px" "Drag ($l): gap p50" 'px' 1
         Add-Row "drag_${l}_lag_p95_px" "Drag ($l): gap p95" 'px' 1
@@ -472,7 +472,7 @@ $originalSettings = $null
 if (-not $KeepSettings) {
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
     if (Test-Path -LiteralPath $settingsFile) { $originalSettings = [System.IO.File]::ReadAllBytes($settingsFile) }
-    $defaults = '{"schema":1,"enabled":true,"glue":{"enabled":true,"tolerance_px":12},"snap":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"excluded_apps":[],"start_at_login":false}'
+    $defaults = '{"schema":1,"enabled":true,"coupling":{"enabled":true,"tolerance_px":12},"attraction":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"excluded_apps":[]}'
     [System.IO.File]::WriteAllText($settingsFile, $defaults, [System.Text.UTF8Encoding]::new($false))
 }
 

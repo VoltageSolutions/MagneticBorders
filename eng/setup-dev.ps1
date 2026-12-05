@@ -72,5 +72,9 @@ Write-Host 'Docs' -ForegroundColor White
 Step 'Python 3.12+' { (Has python) -and ((python -c "import sys;print(sys.version_info>=(3,12))") -eq 'True') } { winget install --id Python.Python.3.12 -e --accept-source-agreements --accept-package-agreements }
 Step 'zensical' { python -m zensical --version *> $null; $LASTEXITCODE -eq 0 } { python -m pip install --user -r (Join-Path $Root 'docs\requirements.txt') }
 
+Write-Host 'Installer' -ForegroundColor White
+. (Join-Path $PSScriptRoot 'installer\inno.ps1')
+Step "Inno Setup $InnoVersion" { [bool](Find-Iscc) } { Install-InnoSetup }
+
 if ($missing.Count) { Write-Host "`nStill missing: $($missing -join ', ')" -ForegroundColor Yellow; exit 1 }
 Write-Host "`nAll tools present." -ForegroundColor Green

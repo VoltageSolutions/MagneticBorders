@@ -58,9 +58,9 @@ void DragController::on_move_size_start(WindowId id) {
     attraction_.reset();
     last_held_.reset();
     drag_snaps_ = 0;
-    drag_glue_ = glue_active_;
-    drag_snap_ = snap_active_;
-    if (!drag_glue_ && !drag_snap_) {
+    drag_coupling_ = coupling_active_;
+    drag_attraction_ = attraction_active_;
+    if (!drag_coupling_ && !drag_attraction_) {
         state_ = State::Ignoring;
         return;
     }
@@ -81,8 +81,7 @@ void DragController::on_move_size_start(WindowId id) {
 }
 
 bool DragController::classify(const Rect& frame) {
-    if (!drag_glue_) return false;  // a resize needs magnetic coupling
-    ++drags_;
+    if (drag_coupling_) ++drags_;  // drags() counts resizes seen by Magnetic coupling
 
     std::vector<Edge> grabbed;
     if (frame.l != start_frame_.l)
@@ -94,20 +93,81 @@ bool DragController::classify(const Rect& frame) {
     else if (frame.b != start_frame_.b)
         grabbed.push_back(Edge::Bottom);
 
-    const Config cfg{static_cast<int>(std::lround(opts_.glue_tolerance_px * snapshot_.dpi_scale))};
+    const Config cfg{
+        static_cast<int>(std::lround(opts_.coupling_tolerance_px * snapshot_.dpi_scale))};
     std::string line = "resize start id=" + std::to_string(dragged_);
+    std::vector<Edge> free_edges;
     for (const Edge e : grabbed) {
-        auto seam = build_seam(snapshot_.windows, dragged_, e, snapshot_.work_area, cfg);
-        if (!seam) return false;
-        line += std::string(" ") + edge_name(e) + "->[";
-        for (const auto& m : seam->members) line += std::to_string(m.id) + " ";
+        // RESIZE-027: an edge without a seam is left to Windows, or to Magnetic attraction (SNAP-090).
+        std::optional<Seam> seam =
+            drag_coupling_ ? build_seam(snapshot_.windows, dragged_, e, snapshot_.work_area, cfg)
+                           : std::nullopt;
+        if (!seam.has_value()) {
+            free_edges.push_back(e);
+            continue;
+        }
+        Seam& built = seams_.emplace_back(std::move(*seam));
+        line += std::string(" ") + edge_name(e) + "=[";
+        for (std::size_t i = 0; i < built.members.size(); ++i)
+            line += (i > 0 ? "," : "") + std::to_string(built.members[i].id);
         line += "]";
-        seams_.push_back(std::move(*seam));
     }
-    if (seams_.empty()) return false;
-    ++glued_drags_;
+    if (drag_attraction_ && !free_edges.empty()) begin_resize_attraction(free_edges);
+    if (seams_.empty() && !pointer_) return false;
+    if (!seams_.empty()) ++coupled_drags_;
+    if (pointer_) {
+        line += " attract=";
+        for (std::size_t i = 0; i < free_edges.size(); ++i)
+            line += std::string(i > 0 ? "," : "") + edge_name(free_edges[i]);
+    }
     say(line);
     return true;
+}
+
+AttractionConfig DragController::attraction_config() const {
+    const double scale = snapshot_.dpi_scale;
+    const AttractionOptions& o = opts_.attraction;
+    AttractionConfig cfg;
+    cfg.pull_in = static_cast<int>(std::lround(o.distance_px * scale));
+    cfg.breakaway = static_cast<int>(std::lround(o.breakaway_px * scale));
+    cfg.max_speed = o.max_speed * scale;
+    cfg.screen_edges = o.screen_edges;
+    cfg.windows = o.windows;
+    return cfg;
+}
+
+std::vector<TargetWindow> DragController::attraction_targets() const {
+    std::vector<TargetWindow> others;
+    for (const auto& w : snapshot_.windows) {
+        if (w.id == dragged_) continue;
+        // SNAP-038: only the parts of w that the windows above it leave visible attract. The dragged window moves,
+        // so it never counts as covering anything.
+        std::vector<Rect> above;
+        for (const auto& [id, frame] : snapshot_.stack) {
+            if (id == w.id) break;
+            if (id != dragged_) above.push_back(frame);
+        }
+        others.push_back(make_target(w.frame, above));
+    }
+    return others;
+}
+
+void DragController::begin_resize_attraction(const std::vector<Edge>& edges) {
+    if (hook_ == nullptr) return;  // SNAP-094: a resize is only attracted with the pointer hook
+    AttractionConfig cfg = attraction_config();
+    cfg.edges = {false, false, false, false};
+    for (const Edge e : edges) cfg.edges.at(static_cast<std::size_t>(e)) = true;
+    // SNAP-093: never hold the window below its minimum size, including minimums learned earlier.
+    if (const auto it = std::ranges::find(snapshot_.windows, dragged_, &WinInfo::id);
+        it != snapshot_.windows.end()) {
+        cfg.min_w = it->min_w;
+        cfg.min_h = it->min_h;
+    }
+    const SideTargets sides = screen_side_targets(snapshot_.work_area, snapshot_.work_areas);
+    attraction_.emplace(cfg, attraction_targets(), snapshot_.work_area, sides);
+    attraction_->block_start(start_frame_);  // SNAP-092
+    start_pointer();
+    attraction_.reset();  // without the hook there is no attraction for a resize
 }
 
 DragController::Planned DragController::plan_for(const Rect& frame) const {
@@ -156,7 +216,6 @@ void DragController::learn_minimums(const std::vector<Move>& requested,
 void DragController::apply(const std::vector<Move>& moves) {
     if (moves.empty()) return;
     const auto applied = mover_.apply(moves);
-    last_apply_ms_ = clock_.now_ms();
     pending_ = false;
     for (const auto& m : moves)
         if (m.id != dragged_) requested_[m.id] = m.frame;
@@ -164,11 +223,18 @@ void DragController::apply(const std::vector<Move>& moves) {
 }
 
 void DragController::apply_frame(const Rect& frame) {
+    // RESIZE-040: the throttle window starts when the batch starts, so a slow batch does not delay the next one.
+    last_apply_ms_ = clock_.now_ms();
     const Planned planned = plan_for(frame);
     if (opts_.verbose && !seams_.empty()) {
-        say("apply pos=" + std::to_string(edge_coord(frame, seams_[0].edge)) +
-            " clamp=" + std::to_string(planned.clamped[0]) +
-            " members=" + std::to_string(planned.moves.size()));
+        std::string line = "apply";
+        for (std::size_t i = 0; i < seams_.size(); ++i) {
+            line += std::string(" ") + edge_name(seams_[i].edge) + "=" +
+                    std::to_string(edge_coord(frame, seams_[i].edge)) +
+                    " clamp=" + std::to_string(planned.clamped[i]) +
+                    " members=" + std::to_string(seams_[i].members.size());
+        }
+        say(line);
     }
     apply(planned.moves);
 }
@@ -191,10 +257,11 @@ void DragController::on_location_change(WindowId id) {
         return;
     }
     last_frame_ = *frame;
+    if (state_ == State::Resizing && pointer_) observe_pointer(*frame);  // SNAP-077, SNAP-078
 
     if (state_ == State::Classifying) {
         if (frame->width() == start_frame_.width() && frame->height() == start_frame_.height()) {
-            if (!drag_snap_) {
+            if (!drag_attraction_) {
                 state_ = State::Ignoring;
                 return;
             }
@@ -209,6 +276,10 @@ void DragController::on_location_change(WindowId id) {
             return;
         }
         state_ = State::Resizing;
+    }
+    if (seams_.empty()) {
+        timer_.arm(TimerKind::Settle, kPointerQuietMs);  // SNAP-078: only attraction runs
+        return;
     }
 
     timer_.arm(TimerKind::Settle, kSettleMs);
@@ -227,28 +298,8 @@ void DragController::on_location_change(WindowId id) {
 
 void DragController::begin_move() {
     ++move_drags_;
-    const double scale = snapshot_.dpi_scale;
-    const SnapOptions& o = opts_.snap;
-    AttractionConfig cfg;
-    cfg.pull_in = static_cast<int>(std::lround(o.distance_px * scale));
-    cfg.breakaway = static_cast<int>(std::lround(o.breakaway_px * scale));
-    cfg.max_speed = o.max_speed * scale;
-    cfg.screen_edges = o.screen_edges;
-    cfg.windows = o.windows;
-    std::vector<TargetWindow> others;
-    for (const auto& w : snapshot_.windows) {
-        if (w.id == dragged_) continue;
-        // SNAP-038: only the parts of w that the windows above it leave visible attract. The dragged window moves,
-        // so it never counts as covering anything.
-        std::vector<Rect> above;
-        for (const auto& [id, frame] : snapshot_.stack) {
-            if (id == w.id) break;
-            if (id != dragged_) above.push_back(frame);
-        }
-        others.push_back(make_target(w.frame, above));
-    }
     const SideTargets sides = screen_side_targets(snapshot_.work_area, snapshot_.work_areas);
-    attraction_.emplace(cfg, std::move(others), snapshot_.work_area, sides);
+    attraction_.emplace(attraction_config(), attraction_targets(), snapshot_.work_area, sides);
     start_pointer();
     last_free_ = start_frame_;
     say("move start id=" + std::to_string(dragged_) + (pointer_ ? " pointer" : ""));
@@ -295,7 +346,7 @@ Attraction* DragController::active_attraction() {
 }
 
 std::optional<Point> DragController::on_pointer_move(const Point& proposed) {
-    if (!pointer_ || state_ != State::Moving) return std::nullopt;
+    if (!pointer_ || (state_ != State::Moving && state_ != State::Resizing)) return std::nullopt;
     const Point out = pointer_->move(proposed, clock_.now_ms());
     const Rect window = pointer_->window();
     log_snap_events();
@@ -408,10 +459,23 @@ void DragController::on_move_size_end(WindowId id) {
         seams_.clear();
         return;
     }
+    // SNAP-075: Windows already sized the window to where the cursor is, so the attraction applies nothing.
+    const bool attracted = pointer_.has_value();
+    const std::string snaps = attracted ? " snaps=" + std::to_string(drag_snaps_) : "";
+    stop_pointer();
+    if (seams_.empty()) {
+        say("resize end id=" + std::to_string(id) + " ok" + snaps);
+        return;
+    }
     const Rect frame = inventory_.frame_of(id).value_or(last_frame_);
     bool snapped = false;
     apply(final_moves(frame, snapped));
-    say(std::string("resize end id=") + std::to_string(id) + (snapped ? " snapped-back" : " ok"));
+    // Minimums learned from that batch may tighten the clamp (RESIZE-037).
+    const Rect first = final_frame_;
+    auto tightened = final_moves(frame, snapped);
+    if (final_frame_ != first) apply(tightened);
+    say(std::string("resize end id=") + std::to_string(id) + (snapped ? " snapped-back" : " ok") +
+        snaps);
     verify_pending_ = true;  // seams are kept for Verify
     timer_.arm(TimerKind::Verify, kVerifyMs);
 }
@@ -419,7 +483,9 @@ void DragController::on_move_size_end(WindowId id) {
 std::string DragController::find_mismatches() {
     std::string details;
     std::vector<Move> req, got;
-    for (const auto& [id, want] : requested_) {
+    std::vector<std::pair<WindowId, Rect>> sorted(requested_.begin(), requested_.end());
+    std::ranges::sort(sorted, {}, &std::pair<WindowId, Rect>::first);
+    for (const auto& [id, want] : sorted) {
         const auto actual = inventory_.frame_of(id);
         if (!actual) continue;
         if (actual->width() == want.width() && actual->height() == want.height()) continue;
@@ -446,9 +512,9 @@ void DragController::on_flush() {
 }
 
 void DragController::on_settle() {
-    if (state_ == State::Moving && pointer_) {
+    if ((state_ == State::Moving || state_ == State::Resizing) && pointer_) {
         if (const auto frame = inventory_.frame_of(dragged_)) observe_pointer(*frame);
-        return;
+        if (state_ == State::Moving) return;
     }
     if (state_ != State::Resizing || seams_.empty()) return;
     const std::string details = find_mismatches();
@@ -456,10 +522,14 @@ void DragController::on_settle() {
     last_frame_ = frame;
     const Planned planned = plan_for(frame);
     if (!details.empty()) apply(planned.moves);
-    const int pos = edge_coord(frame, seams_[0].edge);
-    say("settled +" + std::to_string(since_start()) + " " + edge_name(seams_[0].edge) + "=" +
-        std::to_string(pos) + " clamp=" + std::to_string(planned.clamped[0]) +
-        " gap=" + std::to_string(pos - planned.clamped[0]) + details);
+    std::string line = "settled +" + std::to_string(since_start());
+    for (std::size_t i = 0; i < seams_.size(); ++i) {
+        const int pos = edge_coord(frame, seams_[i].edge);
+        line += std::string(" ") + edge_name(seams_[i].edge) + "=" + std::to_string(pos) +
+                " clamp=" + std::to_string(planned.clamped[i]) +
+                " gap=" + std::to_string(pos - planned.clamped[i]);
+    }
+    say(line + details);
 }
 
 void DragController::on_verify() {

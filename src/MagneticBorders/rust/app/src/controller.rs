@@ -17,15 +17,15 @@ const SETTLE_MS: u64 = 150;
 const POINTER_QUIET_MS: u64 = 50;
 const VERIFY_MS: u64 = 60;
 
-/// Drag seen at start, not yet classified as a resize or a move. `glue_on` and `snap_on` are the switches as they
+/// Drag seen at start, not yet classified as a resize or a move. `coupling_on` and `attraction_on` are the switches as they
 /// were at drag start.
 struct Drag {
     id: u64,
     start: Rect,
     snap: Snapshot,
     t0: u64,
-    glue_on: bool,
-    snap_on: bool,
+    coupling_on: bool,
+    attraction_on: bool,
 }
 
 /// How a move drag holds the window: by moving it back after Windows moves it, or by holding the cursor (SNAP-070).
@@ -48,7 +48,7 @@ struct Moving {
     t0: u64,
 }
 
-/// An active glued resize: the seams, throttle bookkeeping, and the frames last requested per member.
+/// An active resize: the seams, throttle bookkeeping, and the frames last requested per member.
 struct Resize {
     id: u64,
     seams: Vec<Seam>,
@@ -57,13 +57,16 @@ struct Resize {
     pending: Option<Rect>,
     requested: HashMap<u64, Rect>,
     t0: u64,
+    /// The cursor hold of the attracted edges without a seam (SNAP-090), when there are any.
+    pointer: Option<Box<PointerDrag>>,
+    /// Edges held during this resize.
+    snaps: u64,
 }
 
 /// Data kept after drag end so the Verify timer can check and repair the final frames.
 struct Verify {
     id: u64,
     seams: Vec<Seam>,
-    clamps: Vec<i32>,
     requested: HashMap<u64, Rect>,
     snapped: Rect,
     t0: u64,
@@ -78,7 +81,7 @@ enum State {
     Ignoring,
 }
 
-/// Turns drag events into glued member moves and held positions of moved windows. Generic over its ports: `I` inventory, `M` mover, `C` clock,
+/// Turns drag events into coupled member moves and held positions of moved windows. Generic over its ports: `I` inventory, `M` mover, `C` clock,
 /// `T` timer, `L` log. Not `Send`; it lives on the UI thread, owned by the event source's thread-local slot
 /// as a `Box<dyn DragEvents>` once installed.
 pub struct DragController<I, M, C, T, L> {
@@ -111,7 +114,15 @@ fn kind_name(k: TargetKind) -> &'static str {
 
 impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragController<I, M, C, T, L> {
     /// Creates an idle controller. `build_name` prefixes log lines; the tolerance is in 96-dpi pixels.
-    pub fn new(inventory: I, mover: M, clock: C, timer: T, log: L, build_name: &str, glue_tolerance_px: i32) -> Self {
+    pub fn new(
+        inventory: I,
+        mover: M,
+        clock: C,
+        timer: T,
+        log: L,
+        build_name: &str,
+        coupling_tolerance_px: i32,
+    ) -> Self {
         Self {
             inventory,
             mover,
@@ -119,7 +130,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             timer,
             log,
             name: build_name.to_string(),
-            live: Rc::new(crate::Live::new(true, glue_tolerance_px)),
+            live: Rc::new(crate::Live::new(true, coupling_tolerance_px)),
             learned: HashMap::new(),
             state: State::Idle,
             verify: None,
@@ -145,12 +156,12 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
 
     fn info_at(&self, t0: u64, msg: &str) {
         let ms = self.clock.now_ms().saturating_sub(t0);
-        self.log.info(&format!("[{} +{}] {}", self.name, ms, msg));
+        self.log.info(&format!("[{} +{}ms] {}", self.name, ms, msg));
     }
 
     fn debug_at(&self, t0: u64, msg: &str) {
         let ms = self.clock.now_ms().saturating_sub(t0);
-        self.log.debug(&format!("[{} +{}] {}", self.name, ms, msg));
+        self.log.debug(&format!("[{} +{}ms] {}", self.name, ms, msg));
     }
 
     /// Plans for all seams at the dragged frame: merged moves + clamped positions.
@@ -172,27 +183,44 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         (moves, clamps)
     }
 
+    /// Learns a member's minimum when Windows made it wider or taller than requested (RESIZE-037). Both axes are
+    /// learned, and every seam the member belongs to uses the new minimum.
     fn learn(&mut self, seams: &mut [Seam], id: u64, want: Rect, got: Rect) {
-        for s in seams.iter_mut() {
-            let vertical = s.edge.is_vertical();
-            if let Some(m) = s.members.iter_mut().find(|m| m.id == id) {
-                let entry = self.learned.entry(id).or_insert((m.min_w, m.min_h));
-                if vertical && got.width() > want.width() {
-                    m.min_w = got.width();
-                    entry.0 = got.width();
-                } else if !vertical && got.height() > want.height() {
-                    m.min_h = got.height();
-                    entry.1 = got.height();
-                }
-            }
+        let wider = got.width() > want.width();
+        let taller = got.height() > want.height();
+        if !wider && !taller {
+            return;
+        }
+        let entry = self.learned.entry(id).or_insert((1, 1));
+        if wider {
+            entry.0 = entry.0.max(got.width());
+        }
+        if taller {
+            entry.1 = entry.1.max(got.height());
+        }
+        let (min_w, min_h) = *entry;
+        for m in seams.iter_mut().flat_map(|s| s.members.iter_mut()).filter(|m| m.id == id) {
+            m.min_w = m.min_w.max(min_w);
+            m.min_h = m.min_h.max(min_h);
         }
     }
 
-    /// Plan, record requests, apply in one batch, learn minimums. Returns clamps.
-    fn apply_plan(&mut self, seams: &mut [Seam], requested: &mut HashMap<u64, Rect>, frame: Rect) -> Vec<i32> {
-        let (moves, clamps) = Self::plan_all(seams, frame);
+    /// Plans for `frame`, records the requests, and applies the plan in one batch, with the dragged window's frame
+    /// added when `dragged` is set. Learns minimums from the result. Returns the clamps.
+    fn apply_plan(
+        &mut self,
+        seams: &mut [Seam],
+        requested: &mut HashMap<u64, Rect>,
+        frame: Rect,
+        dragged: Option<(u64, Rect)>,
+    ) -> Vec<i32> {
+        let (mut moves, clamps) = Self::plan_all(seams, frame);
         for (id, r) in &moves {
             requested.insert(*id, *r);
+        }
+        moves.extend(dragged);
+        if moves.is_empty() {
+            return clamps;
         }
         let applied = self.mover.apply(&moves);
         for (id, got) in applied {
@@ -203,27 +231,42 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         clamps
     }
 
-    /// Members whose current size differs from what was last requested.
-    fn mismatches(&mut self, seams: &[Seam], requested: &HashMap<u64, Rect>) -> Vec<(u64, Rect, Rect)> {
+    /// Members whose current size differs from what was last requested, sorted by id.
+    fn mismatches(&mut self, requested: &HashMap<u64, Rect>) -> Vec<(u64, Rect, Rect)> {
+        let mut ids: Vec<u64> = requested.keys().copied().collect();
+        ids.sort_unstable();
         let mut out: Vec<(u64, Rect, Rect)> = Vec::new();
-        for s in seams {
-            for m in &s.members {
-                if out.iter().any(|o| o.0 == m.id) {
-                    continue;
-                }
-                let (Some(&want), Some(got)) = (requested.get(&m.id), self.inventory.frame_of(m.id)) else { continue };
-                if got.width() != want.width() || got.height() != want.height() {
-                    out.push((m.id, want, got));
-                }
+        for id in ids {
+            let want = requested[&id];
+            let Some(got) = self.inventory.frame_of(id) else { continue };
+            if got.width() != want.width() || got.height() != want.height() {
+                out.push((id, want, got));
             }
         }
         out
     }
 
+    /// The ` id<id> req=WxH got=WxH` details of the mismatches (ENG-094, ENG-096).
+    fn mismatch_details(mm: &[(u64, Rect, Rect)]) -> String {
+        let mut out = String::new();
+        for (id, want, got) in mm {
+            let _ =
+                write!(out, " id{} req={}x{} got={}x{}", id, want.width(), want.height(), got.width(), got.height());
+        }
+        out
+    }
+
+    /// The frame with every seam's edge moved to its clamp.
+    fn clamped_frame(seams: &[Seam], clamps: &[i32], frame: Rect) -> Rect {
+        seams.iter().zip(clamps).fold(frame, |f, (s, &c)| f.with(s.edge, c))
+    }
+
+    /// Applies a throttled batch. `now` is read before the batch, so the throttle window starts when the batch starts
+    /// (RESIZE-040).
     fn do_apply(&mut self, r: &mut Resize, frame: Rect, now: u64) {
-        let clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame);
         r.last_apply = Some(now);
         r.pending = None;
+        let clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame, None);
         let msg = r
             .seams
             .iter()
@@ -246,14 +289,13 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     fn classify(&mut self, d: &Drag, frame: Rect) -> State {
         if frame.width() == d.start.width() && frame.height() == d.start.height() {
             // a move (SNAP-002)
-            return if d.snap_on { self.begin_move(d) } else { State::Ignoring };
+            return if d.attraction_on { self.begin_move(d) } else { State::Ignoring };
         }
-        if !d.glue_on {
-            return State::Ignoring; // a resize needs magnetic coupling
+        if d.coupling_on {
+            self.live.drags.set(self.live.drags.get() + 1); // drags counts resizes seen by Magnetic coupling
         }
-        self.live.drags.set(self.live.drags.get() + 1);
         let tol = (f64::from(self.live.tolerance_px.get()) * d.snap.dpi_scale).round() as i32;
-        let cfg = Config { glue_tolerance: tol };
+        let cfg = Config { coupling_tolerance: tol };
         let mut windows = d.snap.windows.clone();
         for w in &mut windows {
             if let Some(&(mw, mh)) = self.learned.get(&w.id) {
@@ -261,18 +303,39 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
                 w.min_h = w.min_h.max(mh);
             }
         }
-        let seams: Vec<Seam> = Edge::ALL
-            .iter()
-            .filter(|&&e| frame.get(e) != d.start.get(e))
-            .filter_map(|&e| build_seam(&windows, d.id, e, d.snap.work_area, cfg))
-            .collect();
-        if seams.is_empty() {
+        // RESIZE-017: at most one grabbed edge per axis. RESIZE-027: an edge without a seam is left to Windows, or to
+        // Magnetic attraction (SNAP-090).
+        let changed = |pair: [Edge; 2]| pair.into_iter().find(|&e| frame.get(e) != d.start.get(e));
+        let mut seams = Vec::new();
+        let mut free = Vec::new();
+        for e in [changed([Edge::Left, Edge::Right]), changed([Edge::Top, Edge::Bottom])].into_iter().flatten() {
+            match d.coupling_on.then(|| build_seam(&windows, d.id, e, d.snap.work_area, cfg)).flatten() {
+                Some(seam) => seams.push(seam),
+                None => free.push(e),
+            }
+        }
+        let pointer = if d.attraction_on && !free.is_empty() {
+            let min = windows.iter().find(|w| w.id == d.id).map_or((0, 0), |w| (w.min_w, w.min_h));
+            self.begin_resize_attraction(d, &free, min)
+        } else {
+            None
+        };
+        if seams.is_empty() && pointer.is_none() {
             return State::Ignoring;
         }
-        self.live.glued_drags.set(self.live.glued_drags.get() + 1);
-        for s in &seams {
-            self.info_at(d.t0, &format!("seam {} x={} members={:?}", ename(s.edge), s.x, s.ids()));
+        if !seams.is_empty() {
+            self.live.coupled_drags.set(self.live.coupled_drags.get() + 1);
         }
+        let mut line = format!("resize start id={}", d.id);
+        for s in &seams {
+            let ids: Vec<String> = s.ids().iter().map(u64::to_string).collect();
+            let _ = write!(line, " {}=[{}]", ename(s.edge), ids.join(","));
+        }
+        if pointer.is_some() {
+            let names: Vec<String> = free.iter().map(|&e| ename(e)).collect();
+            let _ = write!(line, " attract={}", names.join(","));
+        }
+        self.info_at(d.t0, &line);
         State::Resizing(Resize {
             id: d.id,
             seams,
@@ -281,21 +344,27 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             pending: None,
             requested: HashMap::new(),
             t0: d.t0,
+            pointer,
+            snaps: 0,
         })
     }
 
-    /// Builds the attraction of a move drag and starts holding the cursor when a hook is available.
-    fn begin_move(&mut self, d: &Drag) -> State {
-        self.live.move_drags.set(self.live.move_drags.get() + 1);
+    /// The attraction tunables of this drag, scaled to physical pixels.
+    fn attraction_config(&self, d: &Drag) -> AttractionConfig {
         let scale = d.snap.dpi_scale;
-        let o = self.live.snap.get();
-        let cfg = AttractionConfig {
+        let o = self.live.attraction.get();
+        AttractionConfig {
             pull_in: (f64::from(o.distance_px) * scale).round() as i32,
             breakaway: (f64::from(o.breakaway_px) * scale).round() as i32,
             max_speed: f64::from(o.max_speed) * scale,
             screen_edges: o.screen_edges,
             windows: o.windows,
-        };
+            ..AttractionConfig::default()
+        }
+    }
+
+    /// The attraction of the drag: the other windows as targets and the work area (SNAP-030 to SNAP-038).
+    fn attraction(d: &Drag, cfg: AttractionConfig) -> Attraction {
         let others = d
             .snap
             .windows
@@ -316,7 +385,28 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             })
             .collect();
         let sides = screen_side_targets(&d.snap.work_area, &d.snap.work_areas);
-        let attraction = Attraction::new(cfg, others, d.snap.work_area, sides);
+        Attraction::new(cfg, others, d.snap.work_area, sides)
+    }
+
+    /// Starts the attraction of a resize on the grabbed `edges` without a seam and holds the cursor (SNAP-090,
+    /// SNAP-091). `min` is the window's minimum size (SNAP-093). `None` without the pointer hook (SNAP-094).
+    fn begin_resize_attraction(&mut self, d: &Drag, edges: &[Edge], min: (i32, i32)) -> Option<Box<PointerDrag>> {
+        let mut cfg = self.attraction_config(d);
+        cfg.edges = [false; 4];
+        for &e in edges {
+            cfg.edges[e as usize] = true;
+        }
+        (cfg.min_w, cfg.min_h) = min;
+        let mut attraction = Self::attraction(d, cfg);
+        attraction.block_start(&d.start); // SNAP-092
+        let (frame, cursor) = self.start_hook(d.id)?;
+        Some(Box::new(PointerDrag::new(attraction, frame, cursor)))
+    }
+
+    /// Builds the attraction of a move drag and starts holding the cursor when a hook is available.
+    fn begin_move(&mut self, d: &Drag) -> State {
+        self.live.move_drags.set(self.live.move_drags.get() + 1);
+        let attraction = Self::attraction(d, self.attraction_config(d));
         let mode = self.start_pointer(attraction, d.id);
         let pointer = if matches!(mode, Mode::Pointer(_)) { " pointer" } else { "" };
         self.info_at(d.t0, &format!("move start id={}{pointer}", d.id));
@@ -334,22 +424,36 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     /// Starts the pointer hook and hands the attraction to a `PointerDrag`. Falls back to frame mode when there is
     /// no hook, it cannot start, or the cursor cannot be read (SNAP-076).
     fn start_pointer(&mut self, attraction: Attraction, id: u64) -> Mode {
-        let frame = self.inventory.frame_of(id);
-        let (Some(hook), Some(frame)) = (self.hook.as_mut(), frame) else { return Mode::Frame(attraction) };
+        match self.start_hook(id) {
+            Some((frame, cursor)) => Mode::Pointer(PointerDrag::new(attraction, frame, cursor)),
+            None => Mode::Frame(attraction),
+        }
+    }
+
+    /// Starts the pointer hook and returns the window's frame and the cursor at that moment. `None` when there is no
+    /// hook, it cannot start, or the cursor cannot be read.
+    fn start_hook(&mut self, id: u64) -> Option<(Rect, Point)> {
+        let frame = self.inventory.frame_of(id)?;
+        let hook = self.hook.as_mut()?;
         if !hook.start() {
-            return Mode::Frame(attraction);
+            return None;
         }
         let Some(cursor) = hook.cursor() else {
             hook.stop();
-            return Mode::Frame(attraction);
+            return None;
         };
         self.hook_live = true;
-        Mode::Pointer(PointerDrag::new(attraction, frame, cursor))
+        Some((frame, cursor))
     }
 
-    /// Stops the pointer hook when the current move holds the cursor (SNAP-075).
+    /// Stops the pointer hook when the current move or resize holds the cursor (SNAP-075).
     fn stop_pointer(&mut self) {
-        if matches!(&self.state, State::Moving(m) if matches!(m.mode, Mode::Pointer(_))) {
+        let holds = match &self.state {
+            State::Moving(m) => matches!(m.mode, Mode::Pointer(_)),
+            State::Resizing(r) => r.pointer.is_some(),
+            _ => false,
+        };
+        if holds {
             if let Some(hook) = self.hook.as_mut() {
                 hook.stop();
             }
@@ -359,8 +463,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
 
     /// Learns the grip from where Windows put the window (SNAP-077) and, when a held axis landed off its target, moves
     /// the cursor so Windows moves the window onto it (SNAP-078). Does nothing after the button release.
-    fn observe_pointer(&mut self, m: &mut Moving, frame: Rect) {
-        let Mode::Pointer(p) = &mut m.mode else { return };
+    fn observe_pointer(&mut self, p: &mut PointerDrag, frame: Rect) {
         if !self.hook_live {
             return;
         }
@@ -386,20 +489,17 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     }
 
     /// Counts and logs the engage and release events of the attraction (SNAP-060).
-    fn log_snap_events(&self, m: &mut Moving, events: &[AttractionEvent]) {
+    fn log_snap_events(&self, snaps: &mut u64, t0: u64, events: &[AttractionEvent]) {
         for ev in events {
             let edge = ename(ev.edge);
             if ev.engaged {
                 self.live.snaps.set(self.live.snaps.get() + 1);
-                m.snaps += 1;
+                *snaps += 1;
                 let speed = ev.speed.round() as i64;
-                self.info_at(
-                    m.t0,
-                    &format!("snap hold {edge}={} target={} speed={speed}", ev.line, kind_name(ev.kind)),
-                );
+                self.info_at(t0, &format!("snap hold {edge}={} target={} speed={speed}", ev.line, kind_name(ev.kind)));
             } else {
                 let reason = if ev.reason == Some(ReleaseReason::Breakaway) { "breakaway" } else { "target-gone" };
-                self.info_at(m.t0, &format!("snap release {edge}={} reason={reason}", ev.line));
+                self.info_at(t0, &format!("snap release {edge}={} reason={reason}", ev.line));
             }
         }
     }
@@ -414,7 +514,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         m.last_free = frame;
         let held = attraction.update(&frame, now);
         let events = attraction.take_events();
-        self.log_snap_events(m, &events);
+        self.log_snap_events(&mut m.snaps, m.t0, &events);
         if held == frame {
             m.last_held = None;
             return;
@@ -469,24 +569,34 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     fn on_settle(&mut self) {
         if matches!(&self.state, State::Moving(m) if matches!(m.mode, Mode::Pointer(_))) {
             if let Some(mut m) = self.take_moving() {
-                if let Some(frame) = self.inventory.frame_of(m.id) {
-                    self.observe_pointer(&mut m, frame);
+                if let (Some(frame), Mode::Pointer(p)) = (self.inventory.frame_of(m.id), &mut m.mode) {
+                    self.observe_pointer(p, frame);
                 }
                 self.state = State::Moving(Box::new(m));
             }
             return;
         }
         let Some(mut r) = self.take_resizing() else { return };
-        let mm = self.mismatches(&r.seams, &r.requested);
+        if let Some(mut p) = r.pointer.take() {
+            if let Some(frame) = self.inventory.frame_of(r.id) {
+                self.observe_pointer(&mut p, frame); // SNAP-078
+            }
+            r.pointer = Some(p);
+        }
+        if r.seams.is_empty() {
+            self.state = State::Resizing(r);
+            return;
+        }
+        let mm = self.mismatches(&r.requested);
         for &(id, want, got) in &mm {
             self.learn(&mut r.seams, id, want, got);
         }
         let frame = self.inventory.frame_of(r.id).unwrap_or(r.latest);
-        let (_, clamps) = if mm.is_empty() {
-            Self::plan_all(&r.seams, frame)
+        r.latest = frame;
+        let clamps = if mm.is_empty() {
+            Self::plan_all(&r.seams, frame).1
         } else {
-            let c = self.apply_plan(&mut r.seams, &mut r.requested, frame);
-            (Vec::new(), c)
+            self.apply_plan(&mut r.seams, &mut r.requested, frame, None)
         };
         let ms = self.clock.now_ms().saturating_sub(r.t0);
         let mut msg = format!("settled +{ms}");
@@ -494,36 +604,36 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             let pos = frame.get(s.edge);
             let _ = write!(msg, " {}={} clamp={} gap={}", ename(s.edge), pos, c, pos - c);
         }
-        for (id, want, got) in &mm {
-            let _ =
-                write!(msg, " id{} req={}x{} got={}x{}", id, want.width(), want.height(), got.width(), got.height());
-        }
+        msg.push_str(&Self::mismatch_details(&mm));
         self.info_at(r.t0, &msg);
         self.state = State::Resizing(r);
     }
 
     fn on_verify(&mut self) {
         let Some(mut v) = self.verify.take() else { return };
-        let frame = self.inventory.frame_of(v.id);
-        let dragged_bad = frame.is_some_and(|f| v.seams.iter().zip(&v.clamps).any(|(s, &c)| f.get(s.edge) != c));
-        let mm = self.mismatches(&v.seams, &v.requested);
-        let ms = self.clock.now_ms().saturating_sub(v.t0);
-        if !dragged_bad && mm.is_empty() {
-            self.info_at(v.t0, &format!("end +{ms} ok"));
-            return;
-        }
+        let mm = self.mismatches(&v.requested);
         for &(id, want, got) in &mm {
             self.learn(&mut v.seams, id, want, got);
         }
-        let mut target = frame.unwrap_or(v.snapped);
-        let (_, clamps) = Self::plan_all(&v.seams, target);
-        for (s, &c) in v.seams.iter().zip(&clamps) {
-            target = target.with(s.edge, c);
+        let mut details = Self::mismatch_details(&mm);
+        if let Some(f) = self.inventory.frame_of(v.id) {
+            for s in &v.seams {
+                if f.get(s.edge) != v.snapped.get(s.edge) {
+                    let _ =
+                        write!(details, " dragged {}={} want={}", ename(s.edge), f.get(s.edge), v.snapped.get(s.edge));
+                }
+            }
         }
-        self.apply_plan(&mut v.seams, &mut v.requested, target);
-        self.mover.apply(&[(v.id, target)]);
-        let ids: Vec<u64> = mm.iter().map(|m| m.0).collect();
-        self.info_at(v.t0, &format!("end +{ms} fixed dragged_overwritten={dragged_bad} members={ids:?}"));
+        let ms = self.clock.now_ms().saturating_sub(v.t0);
+        if details.is_empty() {
+            self.info_at(v.t0, &format!("end +{ms} ok"));
+            return;
+        }
+        // RESIZE-047: one batch puts the members and the dragged edge back.
+        let clamps = Self::plan_all(&v.seams, v.snapped).1;
+        let target = Self::clamped_frame(&v.seams, &clamps, v.snapped);
+        self.apply_plan(&mut v.seams, &mut v.requested, target, Some((v.id, target)));
+        self.info_at(v.t0, &format!("end +{ms} fixed{details}"));
     }
 }
 
@@ -532,9 +642,9 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         self.timer.cancel_all();
         self.verify = None;
         self.stop_pointer(); // SNAP-075: a hook left running by the previous drag
-        let glue_on = self.live.active.get();
-        let snap_on = self.live.snap_active.get();
-        if !glue_on && !snap_on {
+        let coupling_on = self.live.active.get();
+        let attraction_on = self.live.attraction_active.get();
+        if !coupling_on && !attraction_on {
             self.state = State::Ignoring;
             return;
         }
@@ -543,7 +653,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         self.state = match snap.windows.iter().find(|w| w.id == id) {
             Some(w) => {
                 let start = w.frame;
-                State::Classifying(Drag { id, start, snap, t0, glue_on, snap_on })
+                State::Classifying(Drag { id, start, snap, t0, coupling_on, attraction_on })
             }
             None => State::Ignoring,
         };
@@ -558,8 +668,8 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         }
         if matches!(&self.state, State::Moving(m) if m.id == id) {
             if let Some(mut m) = self.take_moving() {
-                if matches!(m.mode, Mode::Pointer(_)) {
-                    self.observe_pointer(&mut m, frame);
+                if let Mode::Pointer(p) = &mut m.mode {
+                    self.observe_pointer(p, frame);
                     // SNAP-078: when the reports stop, read the window position once more, so a window that landed
                     // off its target and then stood still is still seen twice.
                     self.timer.arm(TimerKind::Settle, POINTER_QUIET_MS);
@@ -574,6 +684,15 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         }
         let Some(mut r) = self.take_resizing() else { return };
         r.latest = frame;
+        if let Some(mut p) = r.pointer.take() {
+            self.observe_pointer(&mut p, frame); // SNAP-077, SNAP-078
+            r.pointer = Some(p);
+        }
+        if r.seams.is_empty() {
+            self.timer.arm(TimerKind::Settle, POINTER_QUIET_MS); // only attraction runs
+            self.state = State::Resizing(r);
+            return;
+        }
         let now = self.clock.now_ms();
         match r.last_apply {
             Some(t) if now.saturating_sub(t) < THROTTLE_MS => {
@@ -615,32 +734,59 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         if r.id != id {
             return;
         }
-        let frame = self.inventory.frame_of(id).unwrap_or(r.latest);
-        let mut clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame);
-        // learned minimums may have tightened the clamp
-        let (_, c2) = Self::plan_all(&r.seams, frame);
-        if c2 != clamps {
-            clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame);
-        }
-        let mut snapped = frame;
-        for (s, &c) in r.seams.iter().zip(&clamps) {
-            if c != frame.get(s.edge) {
-                snapped = snapped.with(s.edge, c);
+        // SNAP-075: Windows already sized the window to where the cursor is, so the attraction applies nothing.
+        let snaps = if r.pointer.take().is_some() {
+            if let Some(hook) = self.hook.as_mut() {
+                hook.stop();
             }
+            self.hook_live = false;
+            format!(" snaps={}", r.snaps)
+        } else {
+            String::new()
+        };
+        if r.seams.is_empty() {
+            self.info_at(r.t0, &format!("resize end id={id} ok{snaps}"));
+            return;
         }
-        if snapped != frame {
-            self.mover.apply(&[(id, snapped)]);
+        let frame = self.inventory.frame_of(id).unwrap_or(r.latest);
+        // RESIZE-045: one batch moves the members and puts the dragged edge on the clamp.
+        let mut clamps = Self::plan_all(&r.seams, frame).1;
+        let mut snapped = Self::clamped_frame(&r.seams, &clamps, frame);
+        let dragged = (snapped != frame).then_some((id, snapped));
+        self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged);
+        // Minimums learned from that batch may tighten the clamp (RESIZE-037).
+        let tightened = Self::plan_all(&r.seams, frame).1;
+        if tightened != clamps {
+            clamps = tightened;
+            snapped = Self::clamped_frame(&r.seams, &clamps, frame);
+            let dragged = (snapped != frame).then_some((id, snapped));
+            self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged);
         }
-        self.info_at(r.t0, &format!("end id={} seams={} snap_back={}", id, r.seams.len(), snapped != frame));
-        self.verify = Some(Verify { id, seams: r.seams, clamps, requested: r.requested, snapped, t0: r.t0 });
+        let result = if snapped == frame { "ok" } else { "snapped-back" };
+        self.info_at(r.t0, &format!("resize end id={id} {result}{snaps}"));
+        self.verify = Some(Verify { id, seams: r.seams, requested: r.requested, snapped, t0: r.t0 });
         self.timer.arm(TimerKind::Verify, VERIFY_MS);
     }
 }
 
 impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> PointerEvents for DragController<I, M, C, T, L> {
-    /// During a move with the pointer hook, returns where the cursor must go so the window lands on its held
-    /// position (SNAP-070 to SNAP-074). Otherwise lets the movement through.
+    /// During a move or a resize with the pointer hook, returns where the cursor must go so the window lands on its
+    /// held position (SNAP-070 to SNAP-074, SNAP-090). Otherwise lets the movement through.
     fn on_pointer_move(&mut self, proposed: Point) -> Option<Point> {
+        if matches!(&self.state, State::Resizing(r) if r.pointer.is_some()) {
+            let mut r = self.take_resizing()?;
+            let mut p = r.pointer.take()?;
+            let to = p.move_cursor(proposed, self.clock.now_ms());
+            let events = p.attraction().take_events();
+            self.log_snap_events(&mut r.snaps, r.t0, &events);
+            let out = (to != proposed).then_some(to);
+            if let Some(to) = out {
+                self.log.debug(&pointer_hold_line(proposed, to, p.window()));
+            }
+            r.pointer = Some(p);
+            self.state = State::Resizing(r);
+            return out;
+        }
         if !matches!(&self.state, State::Moving(m) if matches!(m.mode, Mode::Pointer(_))) {
             return None;
         }
@@ -652,7 +798,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> PointerEven
             let events = p.attraction().take_events();
             out = (to != proposed).then_some(to);
             let window = p.window();
-            self.log_snap_events(&mut m, &events);
+            self.log_snap_events(&mut m.snaps, m.t0, &events);
             if let Some(to) = out {
                 self.log.debug(&pointer_hold_line(proposed, to, window));
             }
@@ -664,10 +810,16 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> PointerEven
     /// Stops the pointer hook as soon as the mouse button is released at `cursor`, so the cursor can never stay held
     /// after a move (SNAP-075).
     fn on_pointer_release(&mut self, cursor: Point) {
-        if let State::Moving(m) = &self.state {
-            if let Mode::Pointer(p) = &m.mode {
-                self.log.debug(&pointer_release_line(cursor, p.cursor()));
-            }
+        let held = match &self.state {
+            State::Moving(m) => match &m.mode {
+                Mode::Pointer(p) => Some(p.cursor()),
+                Mode::Frame(_) => None,
+            },
+            State::Resizing(r) => r.pointer.as_deref().map(PointerDrag::cursor),
+            _ => None,
+        };
+        if let Some(expected) = held {
+            self.log.debug(&pointer_release_line(cursor, expected));
         }
         self.stop_pointer();
     }
@@ -676,7 +828,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> PointerEven
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::SnapOptions;
+    use crate::AttractionOptions;
     use mb_core::WinInfo;
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
@@ -710,10 +862,14 @@ mod tests {
         floor_w: Option<(u64, i32)>,
         /// Frames the system reports back instead of the requested one.
         force: Frames,
+        /// The test clock, advanced by `cost` milliseconds per batch.
+        clock: Rc<Cell<u64>>,
+        cost: Rc<Cell<u64>>,
     }
     impl WindowMover for Mov {
         fn apply(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
             self.batches.borrow_mut().push(moves.to_vec());
+            self.clock.set(self.clock.get() + self.cost.get());
             moves
                 .iter()
                 .map(|&(id, r)| match self.floor_w {
@@ -798,6 +954,7 @@ mod tests {
         lines: Lines,
         hook: Hook,
         results: Results,
+        cost: Rc<Cell<u64>>,
     }
 
     impl Rig {
@@ -832,9 +989,16 @@ mod tests {
         let hook: Hook =
             Rc::new(RefCell::new(HookState { at: Some(Point { x: 300, y: 260 }), ..HookState::default() }));
         let results: Results = Rc::default();
+        let cost: Rc<Cell<u64>> = Rc::default();
         let mut c = DragController::new(
             Inv { snap: snap.clone(), frames: frames.clone(), results: results.clone() },
-            Mov { batches: batches.clone(), floor_w: floor, force: force.clone() },
+            Mov {
+                batches: batches.clone(),
+                floor_w: floor,
+                force: force.clone(),
+                clock: time.clone(),
+                cost: cost.clone(),
+            },
             Clk(time.clone()),
             Tmr(armed.clone()),
             Rec(lines.clone()),
@@ -844,7 +1008,7 @@ mod tests {
         if with_hook {
             c = c.with_pointer_hook(Box::new(Fake(hook.clone())));
         }
-        Rig { c, snap, frames, batches, time, armed, force, lines, hook, results }
+        Rig { c, snap, frames, batches, time, armed, force, lines, hook, results, cost }
     }
 
     fn win(id: u64, x: i32, w: i32, min_w: i32) -> WinInfo {
@@ -868,7 +1032,7 @@ mod tests {
     fn a_move_is_ignored_with_attraction_off() {
         // SNAP-001
         let mut r = rig(two(), None);
-        r.c.live.snap_active.set(false);
+        r.c.live.attraction_active.set(false);
         r.c.on_move_size_start(1);
         r.set(1, Rect::from_xywh(50, 0, 1720, 1440));
         r.c.on_location_change(1);
@@ -892,6 +1056,89 @@ mod tests {
         r.c.on_timer(TimerKind::Flush); // mouse is still: no drag end
         assert_eq!(r.batches.borrow().len(), 2);
         assert_eq!(r.batches.borrow()[1], vec![(2, Rect::from_xywh(1810, 0, 1630, 1440))]);
+    }
+
+    #[test]
+    fn the_throttle_window_starts_when_the_batch_starts() {
+        // RESIZE-040: a slow batch does not delay the next one
+        let mut r = rig(two(), None);
+        r.cost.set(6);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 1800, 1440));
+        r.c.on_location_change(1);
+        assert_eq!(r.time.get(), 1006);
+        r.time.set(1009);
+        r.set(1, Rect::from_xywh(0, 0, 1810, 1440));
+        r.c.on_location_change(1);
+        assert_eq!(r.batches.borrow().len(), 2, "9 ms after the first batch started");
+    }
+
+    #[test]
+    fn a_corner_drag_keeps_the_edge_that_has_a_seam() {
+        // RESIZE-027, RESIZE-028: the bottom edge has no neighbour, the right edge does
+        let mut r =
+            rig(vec![win(1, 0, 1720, 1), WinInfo { frame: Rect::new(1720, 0, 3440, 1000), ..win(2, 0, 0, 1) }], None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::new(0, 0, 1820, 1340));
+        r.c.on_location_change(1);
+        assert!(r.logged("resize start id=1 right=[2]"), "{:?}", r.lines.borrow());
+        assert_eq!(r.batches.borrow()[0], vec![(2, Rect::new(1820, 0, 3440, 1000))]);
+    }
+
+    #[test]
+    fn a_corner_drag_builds_one_seam_per_edge() {
+        // RESIZE-028: quadrants; dragging the top-left window's bottom-right corner
+        let q = |id, l, t| WinInfo { id, frame: Rect::from_xywh(l, t, 1720, 720), min_w: 1, min_h: 1 };
+        let mut r = rig(vec![q(1, 0, 0), q(2, 1720, 0), q(3, 0, 720), q(4, 1720, 720)], None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::new(0, 0, 1820, 770));
+        r.c.on_location_change(1);
+        assert!(r.logged("resize start id=1 right=[2,3,4] bottom=[2,3,4]"), "{:?}", r.lines.borrow());
+        let b = r.batches.borrow();
+        let got = |id| b[0].iter().find(|m| m.0 == id).map(|m| m.1);
+        assert_eq!(got(2), Some(Rect::new(1820, 0, 3440, 770)));
+        assert_eq!(got(3), Some(Rect::new(0, 770, 1820, 1440)));
+        assert_eq!(got(4), Some(Rect::new(1820, 770, 3440, 1440)));
+    }
+
+    #[test]
+    fn only_one_edge_per_axis_is_grabbed() {
+        // RESIZE-017: left wins over right; the left edge is on the screen border, so the drag is ignored
+        let mut r = rig(two(), None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::new(10, 0, 1800, 1440));
+        r.c.on_location_change(1);
+        assert!(r.batches.borrow().is_empty());
+        assert_eq!(r.c.live.coupled_drags.get(), 0);
+    }
+
+    #[test]
+    fn a_member_learns_both_axes() {
+        // RESIZE-037
+        let mut r = rig(two(), None);
+        r.force.borrow_mut().insert(2, Rect::new(1820, 0, 3520, 1500));
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 1820, 1440));
+        r.c.on_location_change(1);
+        assert_eq!(r.c.learned.get(&2), Some(&(1700, 1500)));
+    }
+
+    #[test]
+    fn the_resize_lines_name_the_result() {
+        // ENG-092 to ENG-096
+        let mut wins = two();
+        wins[1].min_w = 1600;
+        let mut r = rig(wins, None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
+        r.c.on_location_change(1);
+        r.c.on_move_size_end(1);
+        assert!(r.logged("[test +0ms] resize start id=1 right=[2]"));
+        assert!(r.logged("resize end id=1 snapped-back"));
+        r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
+        r.set(2, Rect::from_xywh(1840, 0, 1600, 1440));
+        r.c.on_timer(TimerKind::Verify);
+        assert!(r.logged("end +0 fixed dragged right=2020 want=1840"), "{:?}", r.lines.borrow());
     }
 
     #[test]
@@ -920,7 +1167,7 @@ mod tests {
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
         let snap = Rect::from_xywh(0, 0, 1840, 1440);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, snap)]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, snap)));
         assert!(r.armed.borrow().contains(&(TimerKind::Verify, 60)));
         // the system's end-of-drag handling overwrote the snap-back
         r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
@@ -928,7 +1175,7 @@ mod tests {
         let n = r.batches.borrow().len();
         r.c.on_timer(TimerKind::Verify);
         assert!(r.batches.borrow().len() > n);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, snap)]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, snap)));
         // once only
         let n = r.batches.borrow().len();
         r.c.on_timer(TimerKind::Verify);
@@ -944,7 +1191,7 @@ mod tests {
         r.set(1, Rect::from_xywh(0, 0, 2020, 1440));
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, Rect::from_xywh(0, 0, 1840, 1440))]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, Rect::from_xywh(0, 0, 1840, 1440))));
     }
 
     #[test]
@@ -954,7 +1201,7 @@ mod tests {
         r.set(1, Rect::from_xywh(0, 0, 2000, 1440));
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, Rect::from_xywh(0, 0, 1940, 1440))]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, Rect::from_xywh(0, 0, 1940, 1440))));
     }
 
     #[test]
@@ -1000,12 +1247,12 @@ mod tests {
         r.c.on_move_size_start(1);
         r.set(1, Rect::from_xywh(0, 0, 1820, 1440));
         r.c.on_location_change(1);
-        assert_eq!((r.c.live.drags.get(), r.c.live.glued_drags.get()), (1, 1));
+        assert_eq!((r.c.live.drags.get(), r.c.live.coupled_drags.get()), (1, 1));
         // a resize on a screen border finds no seam
         r.c.on_move_size_start(2);
         r.set(2, Rect::new(1720, 0, 3500, 1440));
         r.c.on_location_change(2);
-        assert_eq!((r.c.live.drags.get(), r.c.live.glued_drags.get()), (2, 1));
+        assert_eq!((r.c.live.drags.get(), r.c.live.coupled_drags.get()), (2, 1));
     }
 
     #[test]
@@ -1078,7 +1325,7 @@ mod tests {
         r.set(1, Rect::from_xywh(0, 0, 2100, 1440));
         r.c.on_location_change(1);
         r.c.on_move_size_end(1);
-        assert_eq!(r.batches.borrow().last().unwrap(), &vec![(1, Rect::from_xywh(0, 0, 1940, 1440))]);
+        assert_eq!(r.batches.borrow().last().unwrap().last(), Some(&(1, Rect::from_xywh(0, 0, 1940, 1440))));
     }
 
     // ---- magnetic attraction (moves) ----
@@ -1310,9 +1557,9 @@ mod tests {
     }
 
     #[test]
-    fn resizes_stay_glued_when_attraction_is_off() {
+    fn resizes_stay_coupled_when_attraction_is_off() {
         let mut r = move_rig(false);
-        r.c.live.snap_active.set(false);
+        r.c.live.attraction_active.set(false);
         r.snap.borrow_mut().windows = vec![
             WinInfo { id: 1, frame: Rect::new(0, 0, 500, 800), min_w: 1, min_h: 1 },
             WinInfo { id: 2, frame: Rect::new(500, 0, 1000, 800), min_w: 1, min_h: 1 },
@@ -1352,13 +1599,13 @@ mod tests {
     fn options_apply_on_the_next_drag() {
         // SNAP-032, SNAP-043
         let mut r = move_rig(false);
-        let o = SnapOptions { windows: false, ..SnapOptions::default() };
-        r.c.live.snap.set(o);
+        let o = AttractionOptions { windows: false, ..AttractionOptions::default() };
+        r.c.live.attraction.set(o);
         r.c.on_move_size_start(1);
         r.move_to(NEAR);
         assert!(r.batches.borrow().is_empty());
         r.c.on_move_size_end(1);
-        r.c.live.snap.set(SnapOptions { windows: true, distance_px: 0, ..o });
+        r.c.live.attraction.set(AttractionOptions { windows: true, distance_px: 0, ..o });
         r.c.on_move_size_start(1);
         r.move_to(NEAR);
         assert!(r.batches.borrow().is_empty()); // 5 px is out of a 0 px pull-in
@@ -1605,13 +1852,86 @@ mod tests {
     }
 
     #[test]
-    fn a_resize_never_starts_the_hook() {
-        // SNAP-002
+    fn a_resize_holds_a_free_edge_at_the_next_window() {
+        // SNAP-090, SNAP-091: the right edge was grabbed and has no seam
         let mut r = move_rig(true);
+        r.c.on_move_size_start(1);
+        r.move_to(Rect::new(200, 250, 420, 450));
+        assert_eq!(r.hook.borrow().starts, 1);
+        assert!(r.logged("resize start id=1 attract=right"), "{:?}", r.lines.borrow());
+        // The cursor at (300, 260) belongs to the right edge at 420. Moving it 75 px puts the edge 5 px short of
+        // window 2 (at 500): the cursor goes 5 px further, so Windows sizes the window up to the line.
+        assert_eq!(r.pointer(375, 260), Some(Point { x: 380, y: 260 }));
+        assert!(r.logged("snap hold right=500 target=edge-to-edge"));
+        // Sideways movement goes through: the top and bottom edges do not follow this drag.
+        assert_eq!(r.pointer(370, 300), Some(Point { x: 380, y: 300 }));
+        assert!(r.batches.borrow().is_empty());
+        r.c.on_move_size_end(1);
+        assert_eq!(r.hook.borrow().stops, 1);
+        assert!(r.logged("resize end id=1 ok snaps=1"));
+    }
+
+    #[test]
+    fn a_resize_attracts_with_coupling_off() {
+        // SNAP-090
+        let mut r = move_rig(true);
+        r.c.live.active.set(false);
+        r.c.on_move_size_start(1);
+        r.move_to(Rect::new(200, 250, 420, 450));
+        assert_eq!(r.hook.borrow().starts, 1);
+        assert_eq!(r.pointer(375, 260), Some(Point { x: 380, y: 260 }));
+    }
+
+    #[test]
+    fn a_resize_is_not_attracted_with_attraction_off() {
+        // SNAP-001
+        let mut r = move_rig(true);
+        r.c.live.attraction_active.set(false);
         r.c.on_move_size_start(1);
         r.move_to(Rect::new(200, 250, 420, 450));
         assert_eq!(r.hook.borrow().starts, 0);
         assert_eq!(r.c.on_pointer_move(Point { x: 1, y: 1 }), None);
+    }
+
+    #[test]
+    fn an_edge_with_a_seam_is_left_to_coupling() {
+        // SNAP-090, RESIZE-027: window 2 touches window 1's right edge; a corner drag grabs right and bottom
+        let mut r = move_rig(true);
+        r.snap.borrow_mut().windows[1].frame = Rect::new(400, 200, 600, 400);
+        r.c.on_move_size_start(1);
+        r.move_to(Rect::new(200, 250, 420, 470));
+        assert!(r.logged("resize start id=1 right=[2] attract=bottom"), "{:?}", r.lines.borrow());
+        assert!(!r.batches.borrow().is_empty()); // coupling moved window 2
+    }
+
+    #[test]
+    fn an_edge_leaves_the_line_it_starts_on() {
+        // SNAP-092: the bottom edge sits on the screen edge and moves up
+        let mut r = move_rig(true);
+        r.snap.borrow_mut().windows[0].frame = Rect::new(200, 250, 400, 800);
+        r.set(1, Rect::new(200, 250, 400, 800));
+        r.c.on_move_size_start(1);
+        r.move_to(Rect::new(200, 250, 400, 795));
+        assert_eq!(r.hook.borrow().starts, 1);
+        assert_eq!(r.pointer(300, 250), None); // 15 px up: free, no pull back to the screen edge
+        assert!(!r.logged("snap hold"));
+    }
+
+    #[test]
+    fn a_resize_is_not_held_below_the_minimum_size() {
+        // SNAP-093: window 3 sits just below window 1 and ends at x = 380, so window 1's right edge may align with it
+        let mut r = move_rig(true);
+        r.snap.borrow_mut().windows.push(WinInfo { id: 3, frame: Rect::new(0, 460, 380, 700), min_w: 1, min_h: 1 });
+        for min_w in [170, 190] {
+            r.snap.borrow_mut().windows[0].min_w = min_w;
+            r.lines.borrow_mut().clear();
+            r.c.on_move_size_start(1);
+            r.move_to(Rect::new(200, 250, 398, 450)); // the right edge was grabbed and moves left
+            let _ = r.pointer(286, 260); // the free right edge reaches 384, 4 px from the line
+                                         // Holding at 380 leaves window 1 180 px wide: allowed above a 170 px minimum, refused below 190.
+            assert_eq!(r.logged("snap hold right=380"), min_w == 170, "min {min_w}");
+            r.c.on_move_size_end(1);
+        }
     }
 
     #[test]

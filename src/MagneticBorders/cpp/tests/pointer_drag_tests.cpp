@@ -1,6 +1,7 @@
 // GoogleTest cases for PointerDrag (SNAP-070 to SNAP-078 without the OS).
 #include <gtest/gtest.h>
 
+#include <utility>
 #include <vector>
 
 #include "core/pointer_drag.hpp"
@@ -163,4 +164,69 @@ TEST(PointerDrag, ReportsFromBeforeACorrectionAreIgnored) {  // SNAP-078
     const Observation seen = r.d.observe({2, 400, 102, 500});
     ASSERT_TRUE(seen.cursor);
     EXPECT_EQ(*seen.cursor, (Point{43, 410}));
+}
+
+namespace {
+/// Returns two windows with a slot between them exactly as wide as the dragged window: A ends at x = 100 and B starts at
+/// x = 200 (the snap trap, SNAP-044).
+std::vector<Rect> slot() { return {{0, 300, 100, 600}, {200, 300, 300, 600}}; }
+
+/// Pushes the mouse `steps` times by `dx` and returns the window's left edge after each push.
+std::vector<int> push_x(PointerDrag& d, Point& cursor, std::uint64_t& t, int dx, int steps) {
+    std::vector<int> lefts;
+    for (int i = 0; i < steps; ++i) {
+        t += 16;
+        cursor = d.move({cursor.x + dx, cursor.y}, t);
+        lefts.push_back(d.window().l);
+    }
+    return lefts;
+}
+}  // namespace
+
+TEST(PointerDrag, AWindowThatFitsASlotCanBeDraggedOut) {  // SNAP-044, SNAP-045
+    for (const auto& [dx, pull_in] :
+         {std::pair{1, 16}, std::pair{-1, 16}, std::pair{1, 0}, std::pair{-1, 0}}) {
+        AttractionConfig cfg;
+        cfg.pull_in = pull_in;
+        PointerDrag d(Attraction(cfg, slot(), kWork, {}), kFrame, kGrab);
+        Point cursor = kGrab;
+        std::uint64_t t = 0;
+        const std::vector<int> lefts = push_x(d, cursor, t, dx, 120);
+        // The window never moves against the mouse, and it ends well outside the slot.
+        for (std::size_t i = 1; i < lefts.size(); ++i) {
+            if (dx > 0)
+                EXPECT_GE(lefts[i], lefts[i - 1]) << "step " << i;
+            else
+                EXPECT_LE(lefts[i], lefts[i - 1]) << "step " << i;
+        }
+        EXPECT_GT(std::abs(lefts.back() - kFrame.l), 40) << "dx " << dx << " pull-in " << pull_in;
+    }
+}
+
+TEST(PointerDrag, AWindowSlightlyNarrowerThanASlotCanBeDraggedOut) {  // SNAP-044
+    const Rect narrow{100, 400, 190, 500};                            // a 10 px gap to B
+    PointerDrag d(Attraction({}, slot(), kWork, {}), narrow, kGrab);
+    Point cursor = kGrab;
+    std::uint64_t t = 0;
+    const std::vector<int> lefts = push_x(d, cursor, t, 1, 120);
+    for (std::size_t i = 1; i < lefts.size(); ++i)
+        EXPECT_GE(lefts[i], lefts[i - 1]) << "step " << i;
+    EXPECT_GT(lefts.back(), 160);
+}
+
+TEST(PointerDrag, AResizeMovesOnlyTheGrabbedEdgeAndLearnsItsGrip) {  // SNAP-090, SNAP-091
+    AttractionConfig cfg;
+    cfg.edges = {false, false, true, false};  // only the right edge follows the cursor
+    // The cursor at (190, 450) holds the right edge at 200, 10 px left of it.
+    PointerDrag d(Attraction(cfg, std::vector<Rect>{}, kWork, {}), kFrame, {190, 450});
+    EXPECT_EQ(d.grip(), (Point{-10, 50}));
+    EXPECT_EQ(d.move({240, 470}, 100), (Point{240, 470}));
+    EXPECT_EQ(d.window(), (Rect{100, 400, 250, 500}));  // wider, nothing else moved
+    // Windows really keeps the right edge 12 px right of the cursor: two reports teach that grip.
+    (void)d.observe({100, 400, 252, 500});
+    (void)d.observe({100, 400, 252, 500});
+    EXPECT_EQ(d.grip().x, -12);
+    // Pulled to the screen edge at 1000: the cursor goes where Windows puts the edge on the line.
+    EXPECT_EQ(d.move({980, 470}, 200).x, 988);
+    EXPECT_EQ(d.window().r, 1000);
 }

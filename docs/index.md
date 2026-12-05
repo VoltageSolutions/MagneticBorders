@@ -13,7 +13,12 @@ I built Magnetic Borders to stay out of your way. It doesn't use the modifier ke
 
 ## Run it
 
-Download the latest release from [GitHub](https://github.com/VoltageSolutions/MagneticBorders/releases). It is a portable build: run the app where it is, or move it to a folder of your choice.
+Download the latest release from [GitHub](https://github.com/VoltageSolutions/MagneticBorders/releases) and pick one of two ways to run it:
+
+- **Installer** (`MagneticBorders-<version>-x64-setup.exe`, or `arm64` on Windows on Arm). It installs for your user account without an administrator prompt, adds Start menu entries, and can start Magnetic Borders when you sign in. Uninstall it from **Apps & features**. Your settings and logs stay unless you choose to remove them.
+- **Portable zip** (`MagneticBorders-<version>-x64.zip`). Run the app where it is, or move it to a folder of your choice.
+
+The installers are not signed yet, so Windows SmartScreen may ask before an installer starts.
 
 ## Configure it
 

@@ -1,5 +1,6 @@
 using System.Globalization;
 using MagneticBorders.Settings.Core;
+using Microsoft.UI.Xaml;
 using Microsoft.Windows.ApplicationModel.Resources;
 
 namespace MagneticBorders.Settings;
@@ -26,11 +27,17 @@ public static class Fmt
     /// <summary>Formats a slider value as whole pixels per second, for example "600 px/s".</summary>
     public static string Speed(double v) => F("SpeedFormat", (int)Math.Round(v));
     /// <summary>Drag counters as text, or the placeholder when Magnetic Borders is not running.</summary>
-    public static string Drags(EngineStatus? s) => s is null ? Get("NoValue") : F("DragsFormat", s.Drags, s.GluedDrags);
+    public static string Drags(EngineStatus? s) => s is null ? Get("NoValue") : F("DragsFormat", s.Drags, s.CoupledDrags);
     /// <summary>One-line status of the flyout header: "Running · N coupled drags" or "Not running".</summary>
-    public static string StatusLine(EngineStatus? s) => s is null ? Get("StatusNotRunning") : F("StatusRunning", s.GluedDrags);
+    public static string StatusLine(EngineStatus? s) => s is null ? Get("StatusNotRunning") : F("StatusRunning", s.CoupledDrags);
     /// <summary>Description of the status card: "Version x.y.z" or "Not running".</summary>
     public static string Summary(EngineStatus? s) => s is null ? Get("StatusNotRunning") : Version(s.Version);
+    /// <summary>Message of the banner shown while settings.json cannot be read, with the reason.</summary>
+    public static string FileUnreadable(string? reason) => F("FileUnreadableFormat", reason ?? "");
+    /// <summary>Message of the banner shown while saves fail, with the reason.</summary>
+    public static string SaveFailed(string? reason) => F("SaveFailedFormat", reason ?? "");
+    /// <summary>Visible when true, collapsed when false.</summary>
+    public static Visibility Show(bool visible) => visible ? Visibility.Visible : Visibility.Collapsed;
     /// <summary>"Version x.y.z" line of the About card.</summary>
     public static string Version(string version) => F("VersionFormat", version);
 }

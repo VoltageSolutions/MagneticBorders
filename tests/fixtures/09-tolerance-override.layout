@@ -1,4 +1,4 @@
-# Wider tolerance glues a 20px gap and preserves it
+# Wider tolerance couples a 20px gap and preserves it
 tolerance 24
 workarea 0,0 3440x1440
 win A 0,0 1700x1440

@@ -131,12 +131,12 @@ pub struct WinInfo {
 #[derive(Clone, Copy, Debug)]
 pub struct Config {
     /// Largest gap, in pixels, at which two edges still count as touching.
-    pub glue_tolerance: i32,
+    pub coupling_tolerance: i32,
 }
 
 impl Default for Config {
     fn default() -> Self {
-        Config { glue_tolerance: 12 }
+        Config { coupling_tolerance: 12 }
     }
 }
 
@@ -190,7 +190,7 @@ mod tests {
     }
 
     #[test]
-    fn default_glue_tolerance_is_12_pixels() {
-        assert_eq!(Config::default().glue_tolerance, 12);
+    fn default_coupling_tolerance_is_12_pixels() {
+        assert_eq!(Config::default().coupling_tolerance, 12);
     }
 }

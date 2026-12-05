@@ -6,7 +6,8 @@
 
 .DESCRIPTION
   Output: <OutDir>/MagneticBorders-<version>-<x64|arm64>.zip (the C++ build, the primary product),
-  <OutDir>/MagneticBorders-<version>-rust-<x64|arm64>.zip (the comparison build) and <OutDir>/SHA256SUMS.txt.
+  <OutDir>/MagneticBorders-<version>-rust-<x64|arm64>.zip (the comparison build) and <OutDir>/SHA256SUMS.txt,
+  which also lists the MagneticBorders-<version>-<arch>-setup.exe installers that installer.ps1 left in <OutDir>.
   Each zip holds:
     MagneticBorders.exe     the app, whichever build it is (it finds the settings app in settings\)
     settings/               the settings app folder (no .pdb files)
@@ -90,8 +91,8 @@ foreach ($a in $Arch) {
 Remove-Item -Recurse -Force $stageRoot
 if ($Folders) { return }
 
-# Sums for every zip in the folder, so a partial run never drops earlier files.
-$sums = Get-ChildItem -LiteralPath $OutDir -Filter 'MagneticBorders-*.zip' -File | Sort-Object Name | ForEach-Object {
+# Sums for every zip and installer in the folder, so a partial run never drops earlier files.
+$sums = Get-ChildItem -LiteralPath $OutDir -Filter 'MagneticBorders-*' -File | Where-Object { $_.Extension -in '.zip', '.exe' } | Sort-Object Name | ForEach-Object {
     '{0}  {1}' -f (Get-FileHash -LiteralPath $_.FullName -Algorithm SHA256).Hash.ToLowerInvariant(), $_.Name
 }
 [IO.File]::WriteAllText((Join-Path $OutDir 'SHA256SUMS.txt'), (($sums -join "`n") + "`n"), [Text.ASCIIEncoding]::new())

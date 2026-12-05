@@ -21,7 +21,6 @@
 #include "win32/paths.hpp"
 #include "win32/pipe_server.hpp"
 #include "win32/pointer_hook.hpp"
-#include "win32/run_key.hpp"
 #include "win32/settings_watcher.hpp"
 #include "win32/system_adapters.hpp"
 #include "win32/system_diagnostics.hpp"
@@ -176,17 +175,18 @@ private:
     }
 
     /// Pushes magnetic coupling activity and tolerance from settings into the controller.
-    void refresh_glue() {
-        controller_.set_glue_active(settings_.glue_active());
-        controller_.set_glue_tolerance(settings_.glue_tolerance_px);
+    void refresh_coupling() {
+        controller_.set_coupling_active(settings_.coupling_active());
+        controller_.set_coupling_tolerance(settings_.coupling_tolerance_px);
     }
 
     /// Pushes magnetic attraction activity and tunables from settings into the controller.
-    void refresh_snap() {
-        controller_.set_snap_active(settings_.snap_active());
-        controller_.set_snap_options({settings_.snap_distance_px, settings_.snap_breakaway_px,
-                                      settings_.snap_max_speed, settings_.snap_screen_edges,
-                                      settings_.snap_windows});
+    void refresh_attraction() {
+        controller_.set_attraction_active(settings_.attraction_active());
+        controller_.set_attraction_options(
+            {settings_.attraction_distance_px, settings_.attraction_breakaway_px,
+             settings_.attraction_max_speed, settings_.attraction_screen_edges,
+             settings_.attraction_windows});
     }
 
     /// Flips the saved master switch (`enabled`) in settings.json, keeping every other key. The settings watcher
@@ -203,29 +203,25 @@ private:
                   " from the tray menu");
     }
 
-    /// Applies new settings: exclusions, controller, start-at-login, and logging.
+    /// Applies new settings: exclusions, controller, and logging.
     void apply_settings(const Settings& s, bool initial) {
         const Settings prev = settings_;
         settings_ = s;
         registry_.set_excluded(widen_all(s.excluded_apps));
-        refresh_glue();
-        refresh_snap();
+        refresh_coupling();
+        refresh_attraction();
         if (tray_) tray_->set_tooltip(tooltip());
         set_verbose(cli_verbose_ || s.logging_verbose, initial);
-        if (initial || s.start_at_login != prev.start_at_login) {
-            win32::set_start_at_login(s.start_at_login, win32::exe_path());
-            log_.info(std::string("start_at_login=") + (s.start_at_login ? "true" : "false"));
-        }
         if (initial || s != prev) {
             log_.info(std::string("settings: enabled=") + (s.enabled ? "true" : "false") +
-                      " magnetic_coupling=" + (s.glue_enabled ? "on" : "off") +
-                      " tolerance_px=" + std::to_string(s.glue_tolerance_px) +
-                      " magnetic_attraction=" + (s.snap_enabled ? "on" : "off") +
-                      " snap_distance_px=" + std::to_string(s.snap_distance_px) +
-                      " snap_breakaway_px=" + std::to_string(s.snap_breakaway_px) +
-                      " snap_max_speed=" + std::to_string(s.snap_max_speed) +
-                      " snap_screen_edges=" + (s.snap_screen_edges ? "on" : "off") +
-                      " snap_windows=" + (s.snap_windows ? "on" : "off") +
+                      " magnetic_coupling=" + (s.coupling_enabled ? "on" : "off") +
+                      " tolerance_px=" + std::to_string(s.coupling_tolerance_px) +
+                      " magnetic_attraction=" + (s.attraction_enabled ? "on" : "off") +
+                      " attraction_distance_px=" + std::to_string(s.attraction_distance_px) +
+                      " attraction_breakaway_px=" + std::to_string(s.attraction_breakaway_px) +
+                      " attraction_max_speed=" + std::to_string(s.attraction_max_speed) +
+                      " attraction_screen_edges=" + (s.attraction_screen_edges ? "on" : "off") +
+                      " attraction_windows=" + (s.attraction_windows ? "on" : "off") +
                       " excluded_apps=" + std::to_string(s.excluded_apps.size()) +
                       " verbose_logging=" + (s.logging_verbose ? "on" : "off"));
         }
@@ -271,7 +267,7 @@ private:
         st.pid = GetCurrentProcessId();
         st.settings = settings_;
         st.drags = controller_.drags();
-        st.glued_drags = controller_.glued_drags();
+        st.coupled_drags = controller_.coupled_drags();
         st.uptime_s = static_cast<std::uint64_t>(std::chrono::duration_cast<std::chrono::seconds>(
                                                      std::chrono::steady_clock::now() - started_)
                                                      .count());

@@ -199,12 +199,13 @@ TEST(Attraction, ASlideOffTheEndOfAWindowReleasesAndBlocksTheLineUntilFarAway) {
     Rig r({kW}, only(false, true));
     EXPECT_EQ(r.step(box(505, 320)), box(500, 320));  // left edge on the right side of kW
     EXPECT_EQ(r.step(box(505, 330)), box(500, 330));  // sliding along the line
-    // Slide until the vertical gap to kW exceeds the pull-in distance.
-    EXPECT_EQ(r.step(box(505, 530)), box(505, 530));
+    // Slide until the vertical gap to kW exceeds the pull-in distance. On the way the top edge crosses kW's bottom
+    // and stops on it (SNAP-045).
+    EXPECT_EQ(r.step(box(505, 530)), box(505, 500));
     auto events = r.a.take_events();
-    ASSERT_FALSE(events.empty());
-    EXPECT_FALSE(events.back().engaged);
-    EXPECT_EQ(events.back().reason, ReleaseReason::TargetGone);
+    EXPECT_TRUE(std::ranges::any_of(events, [](const AttractionEvent& e) {
+        return !e.engaged && e.edge == Edge::Left && e.reason == ReleaseReason::TargetGone;
+    }));
     // Back in range with the edge still near the line: the line stays blocked.
     const Rect again = r.step(box(505, 510));
     EXPECT_EQ(again.l, 505);
@@ -455,4 +456,98 @@ TEST(Attraction, AlignedNeedsTheFacingEdgeVisible) {  // SNAP-034, SNAP-038
     const std::vector<Rect> cover{{250, 450, 550, 520}};
     Attraction hidden(only(false, true), {make_target(kW, cover)}, kWork, {});
     EXPECT_EQ(hidden.update(free, 100).l, 305);
+}
+
+namespace {
+/// A ends at x = 100 and B starts at x = 200 + gap: the slot between them is a 100 px window plus the gap.
+std::vector<Rect> slot(int gap) { return {{0, 300, 100, 600}, {200 + gap, 300, 300 + gap, 600}}; }
+}  // namespace
+
+TEST(Attraction, ABreakawayNeverHoldsALineBackAgainstIt) {  // SNAP-044
+    // Without the pointer hold the window jumps to the free position on release. It must not jump back either.
+    Rig r(slot(0));
+    int last = 100;
+    for (int l = 101; l <= 300; ++l) {
+        const Rect out = r.step(box(l, 400));
+        EXPECT_GE(out.l, last) << "free left " << l;
+        last = out.l;
+    }
+    EXPECT_EQ(last, 300);
+}
+
+TEST(Attraction, ALineAheadMayHoldRightAfterABreakaway) {  // SNAP-044
+    Rig r(slot(40));
+    (void)r.step(box(101, 400));              // held on A at 100
+    EXPECT_EQ(r.step(box(125, 400)).l, 125);  // broke away
+    EXPECT_EQ(r.step(box(126, 400)),
+              box(140, 400));  // B at 240 is 14 px ahead: the right edge holds it
+    EXPECT_TRUE(r.a.held_x());
+}
+
+TEST(Attraction, TheBreakawayGuardEndsAfterThePullInDistance) {  // SNAP-044
+    Rig r(slot(80));
+    (void)r.step(box(101, 400));  // held on A at 100
+    (void)r.step(box(125, 400));  // broke away to the right
+    (void)r.step(box(126, 400));  // the guard starts at 126
+    (void)r.step(
+        box(143, 400));  // 17 px on: the guard ends, and A (43 px away) is no longer blocked
+    EXPECT_EQ(r.step(box(110, 400)).l, 100);  // coming back, A holds again
+}
+
+TEST(Attraction, TheGuardWorksOnEachAxis) {  // SNAP-021, SNAP-044
+    Rig r({{300, 0, 600, 100},
+           {300, 200, 600, 300}});  // a 100 px tall slot between y = 100 and y = 200
+    int last = 100;
+    for (int t = 101; t <= 300; ++t) {
+        const Rect out = r.step(box(400, t));
+        EXPECT_GE(out.t, last) << "free top " << t;
+        last = out.t;
+    }
+}
+
+TEST(Attraction, AtPullInZeroAnEdgeStopsWhereItReachesALine) {  // SNAP-010, SNAP-045
+    AttractionConfig cfg;
+    cfg.pull_in = 0;
+    Rig r({}, cfg);
+    EXPECT_EQ(r.step(box(880, 400)).r, 980);          // 20 px from the screen edge: nothing happens
+    EXPECT_EQ(r.step(box(898, 400)).r, 998);          // 2 px short: still free, no pull
+    EXPECT_EQ(r.step(box(905, 400)), box(900, 400));  // crossed the screen edge: stops on it
+    EXPECT_TRUE(r.a.held_x());
+    EXPECT_EQ(r.step(box(924, 400)).r, 1000);  // held until the breakaway distance
+    EXPECT_EQ(r.step(box(925, 400)).r, 1025);  // 25 px past: free
+}
+
+TEST(Attraction, AnEdgeThatReachesALineExactlyStops) {  // SNAP-045
+    AttractionConfig cfg;
+    cfg.pull_in = 0;
+    Rig r({}, cfg);
+    (void)r.step(box(890, 400));
+    (void)r.step(box(900, 400));  // the right edge lands on 1000
+    EXPECT_TRUE(r.a.held_x());
+}
+
+TEST(Attraction, ACrossingFartherThanThePullInDistanceStops) {  // SNAP-045
+    Rig r;
+    (void)r.step(box(860, 400));                      // 40 px from the screen edge
+    EXPECT_EQ(r.step(box(930, 400)), box(900, 400));  // one step jumps 30 px past it: stops on it
+}
+
+TEST(Attraction, LeavingALineIsNotReachingIt) {  // SNAP-045, SNAP-092
+    AttractionConfig cfg;
+    cfg.pull_in = 0;
+    Rig r({kW}, cfg);
+    // The left edge starts on kW's right side, and that line is blocked as at the start of a resize.
+    r.a.block_start(box(500, 320));
+    EXPECT_EQ(r.step(box(500, 320)).l, 500);  // on the line, blocked
+    EXPECT_EQ(r.step(box(501, 320)).l, 501);  // leaves it: not a crossing
+    EXPECT_EQ(r.step(box(510, 320)).l, 510);
+    EXPECT_FALSE(r.a.held());
+}
+
+TEST(Attraction, AFastCrossingPassesTheLine) {  // SNAP-012, SNAP-045
+    Attraction a({}, std::vector<Rect>{}, kWork, {});
+    (void)a.update(box(800, 400), 0);
+    (void)a.update(box(850, 400), 20);  // 2500 px/s
+    EXPECT_EQ(a.update(box(930, 400), 40), box(930, 400));
+    EXPECT_FALSE(a.held());
 }

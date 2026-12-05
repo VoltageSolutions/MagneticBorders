@@ -19,16 +19,15 @@ public class SettingsStoreTests
         using var t = new TempDir();
         var s = new SettingsStore(t.File).Load();
         Assert.True(s.Enabled);
-        Assert.True(s.GlueEnabled);
-        Assert.Equal(12, s.GlueTolerancePx);
-        Assert.True(s.SnapEnabled);
-        Assert.Equal(16, s.SnapDistancePx);
-        Assert.Equal(24, s.SnapBreakawayPx);
-        Assert.Equal(600, s.SnapMaxSpeed);
-        Assert.True(s.SnapScreenEdges);
-        Assert.True(s.SnapWindows);
+        Assert.True(s.CouplingEnabled);
+        Assert.Equal(12, s.CouplingTolerancePx);
+        Assert.True(s.AttractionEnabled);
+        Assert.Equal(16, s.AttractionDistancePx);
+        Assert.Equal(24, s.AttractionBreakawayPx);
+        Assert.Equal(600, s.AttractionMaxSpeed);
+        Assert.True(s.AttractionScreenEdges);
+        Assert.True(s.AttractionWindows);
         Assert.Empty(s.ExcludedApps);
-        Assert.False(s.StartAtLogin);
         Assert.Equal(FlyoutBackdrop.Translucent, s.FlyoutBackdrop);
     }
 
@@ -36,10 +35,10 @@ public class SettingsStoreTests
     public void PartialFile_FillsMissingKeysWithDefaults()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"glue\":{\"tolerance_px\":40},\"excluded_apps\":[]}");
+        File.WriteAllText(t.File, "{\"coupling\":{\"tolerance_px\":40},\"excluded_apps\":[]}");
         var s = new SettingsStore(t.File).Load();
-        Assert.Equal(40, s.GlueTolerancePx);
-        Assert.True(s.GlueEnabled);
+        Assert.Equal(40, s.CouplingTolerancePx);
+        Assert.True(s.CouplingEnabled);
         Assert.True(s.Enabled);
         Assert.Empty(s.ExcludedApps);
     }
@@ -49,25 +48,25 @@ public class SettingsStoreTests
     {
         using var t = new TempDir();
         File.WriteAllText(t.File, "{ not json");
-        Assert.Equal(12, new SettingsStore(t.File).Load().GlueTolerancePx);
-        File.WriteAllText(t.File, "{\"glue\":{\"tolerance_px\":999}}");
-        Assert.Equal(64, new SettingsStore(t.File).Load().GlueTolerancePx);
+        Assert.Equal(12, new SettingsStore(t.File).Load().CouplingTolerancePx);
+        File.WriteAllText(t.File, "{\"coupling\":{\"tolerance_px\":999}}");
+        Assert.Equal(64, new SettingsStore(t.File).Load().CouplingTolerancePx);
     }
 
     [Fact]
     public void Save_PreservesUnknownKeys_AtAllLevels()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"schema\":1,\"future\":{\"a\":1},\"glue\":{\"enabled\":true,\"tolerance_px\":5,\"mode\":\"x\"}}");
+        File.WriteAllText(t.File, "{\"schema\":1,\"future\":{\"a\":1},\"coupling\":{\"enabled\":true,\"tolerance_px\":5,\"mode\":\"x\"}}");
         var store = new SettingsStore(t.File);
         var s = store.Load();
-        s.GlueTolerancePx = 30;
+        s.CouplingTolerancePx = 30;
         s.ExcludedApps.Add("game.exe");
         store.Save(s);
         var root = JsonNode.Parse(File.ReadAllText(t.File))!.AsObject();
         Assert.Equal(1, root["future"]!["a"]!.GetValue<int>());
-        Assert.Equal("x", root["glue"]!["mode"]!.GetValue<string>());
-        Assert.Equal(30, root["glue"]!["tolerance_px"]!.GetValue<int>());
+        Assert.Equal("x", root["coupling"]!["mode"]!.GetValue<string>());
+        Assert.Equal(30, root["coupling"]!["tolerance_px"]!.GetValue<int>());
         Assert.Contains("game.exe", store.Load().ExcludedApps);
     }
 
@@ -108,12 +107,12 @@ public class SettingsStoreTests
         for (var i = 0; i < 20; i++)
         {
             var s = store.Load();
-            s.GlueTolerancePx = i;
+            s.CouplingTolerancePx = i;
             store.Save(s);
             Assert.NotNull(JsonNode.Parse(File.ReadAllText(t.File)));
         }
         Assert.Equal(new[] { t.File }, Directory.GetFiles(t.Dir));
-        Assert.Equal(19, store.Load().GlueTolerancePx);
+        Assert.Equal(19, store.Load().CouplingTolerancePx);
     }
 
     [Fact]
@@ -134,20 +133,20 @@ public class PipeResponseTests
     public void ParsesStatus()
     {
         var r = PipeResponse.Parse("{\"ok\":true,\"engine\":\"cpp\",\"version\":\"" + AppVersion + "\",\"pid\":1234,\"enabled\":true," +
-            "\"glue\":{\"enabled\":true,\"tolerance_px\":12},\"drags\":17,\"glued_drags\":9,\"uptime_s\":360}");
+            "\"coupling\":{\"enabled\":true,\"tolerance_px\":12},\"drags\":17,\"coupled_drags\":9,\"uptime_s\":360}");
         Assert.True(r.Ok);
         var s = r.Status!;
         Assert.Equal("cpp", s.Engine);
         Assert.Equal(AppVersion, s.Version);
         Assert.Equal(1234, s.Pid);
-        Assert.Equal(9, s.GluedDrags);
+        Assert.Equal(9, s.CoupledDrags);
         Assert.Equal(360, s.UptimeSeconds);
     }
 
     [Fact]
     public void StatusWithoutPausedField_Parses()
     {
-        var r = PipeResponse.Parse("{\"ok\":true,\"engine\":\"rust\",\"version\":\"1\",\"pid\":2,\"enabled\":true,\"drags\":1,\"glued_drags\":1,\"uptime_s\":1}");
+        var r = PipeResponse.Parse("{\"ok\":true,\"engine\":\"rust\",\"version\":\"1\",\"pid\":2,\"enabled\":true,\"drags\":1,\"coupled_drags\":1,\"uptime_s\":1}");
         Assert.True(r.Ok);
         Assert.Equal("rust", r.Status!.Engine);
     }
@@ -182,7 +181,7 @@ public class ViewModelTests
             Sent.Add(cmd);
             return Task.FromResult(PipeResponse.Parse(
                 "{\"ok\":true,\"engine\":\"rust\",\"version\":\"" + AppVersion + "\",\"pid\":1,\"enabled\":true," +
-                "\"glue\":{\"enabled\":true,\"tolerance_px\":12},\"drags\":3,\"glued_drags\":2,\"uptime_s\":5}"));
+                "\"coupling\":{\"enabled\":true,\"tolerance_px\":12},\"drags\":3,\"coupled_drags\":2,\"uptime_s\":5}"));
         }
     }
 
@@ -193,12 +192,12 @@ public class ViewModelTests
         var store = new SettingsStore(t.File);
         using var vm = new SettingsViewModel(store, new FakeClient(), debounceMs: 10_000);
         Assert.False(File.Exists(t.File));
-        vm.GlueTolerance = 40;
+        vm.CouplingTolerance = 40;
         vm.NewApp = "foo";
         vm.AddAppCommand.Execute(null);
         vm.FlushSave();
         var s = store.Load();
-        Assert.Equal(40, s.GlueTolerancePx);
+        Assert.Equal(40, s.CouplingTolerancePx);
         Assert.Contains("foo.exe", s.ExcludedApps);
     }
 
@@ -210,7 +209,7 @@ public class ViewModelTests
         using var vm = new SettingsViewModel(new SettingsStore(t.File), c);
         await vm.RefreshAsync();
         Assert.True(vm.EngineRunning);
-        Assert.Equal(2, vm.Status!.GluedDrags);
+        Assert.Equal(2, vm.Status!.CoupledDrags);
         Assert.Equal(new[] { "status" }, c.Sent);
     }
 
@@ -240,10 +239,10 @@ public class ViewModelTests
         Assert.Contains(nameof(vm.CouplingZoneEnabled), raised);
         Assert.Contains(nameof(vm.AttractionZoneEnabled), raised);
         vm.Enabled = true;
-        vm.GlueEnabled = false;
+        vm.CouplingEnabled = false;
         Assert.False(vm.CouplingZoneEnabled);
         Assert.True(vm.AttractionZoneEnabled);
-        vm.SnapEnabled = false;
+        vm.AttractionEnabled = false;
         Assert.False(vm.AttractionZoneEnabled);
     }
 

@@ -27,3 +27,15 @@ Run `./build.ps1 -Setup` once to install the tools these steps need.
 Also here: `build-watcher.ps1` (the local build loop), `setup-dev.ps1` (behind `-Setup`), and `stage-local.ps1` (behind `-Stage`).
 
 Scripts that only the workflows run are in `.github/scripts/`. Test and benchmark scripts are in `tests/`: `parity/`, `smoke/`, and `bench/`.
+
+## Installers
+
+`pwsh ./build.ps1 -Setup` installs Inno Setup 7 for your user (`eng/installer/inno.ps1`). To build an installer, publish the apps for an architecture, then run the installer script:
+
+```powershell
+./build.ps1 -Target cpp -Steps publish -Arch x64
+./build.ps1 -Target settings -Steps publish -Arch x64
+pwsh .github/scripts/installer.ps1 -Arch x64     # writes artifacts/release/MagneticBorders-<version>-x64-setup.exe
+```
+
+`pwsh tests/installer/installer-smoke.ps1 -InstallerPath <setup.exe> -Force` installs, upgrades, and removes it for your user. It needs a machine without Magnetic Borders settings.

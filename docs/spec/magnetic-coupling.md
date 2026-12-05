@@ -2,7 +2,7 @@
 
 When a window is resized by its edge, every window with an edge on the same line resizes with it. Magnetic coupling is detected from geometry only, uses visual frames in physical pixels, clamps at learned minimum sizes, and snaps the dragged window back on release if it went past the clamp.
 
-The rule IDs keep the `RESIZE` prefix so that old references stay valid. The settings keys keep the `glue` name too.
+The rule IDs use the `RESIZE` prefix, and the settings keys are under `coupling`.
 
 ## Which windows take part
 
@@ -28,7 +28,7 @@ A window is eligible when all of these hold.
 | RESIZE-011 | Rects must be `{left, top, right, bottom}` with right and bottom exclusive. |
 | RESIZE-012 | The mover must convert a frame to a window rect with the border offsets cached at snapshot time. |
 | RESIZE-013 | The process must be Per-Monitor DPI aware V2. |
-| RESIZE-014 | The tolerance must be `round(glue.tolerance_px * dpi / 96)` for the dragged window's monitor. |
+| RESIZE-014 | The tolerance must be `round(coupling.tolerance_px * dpi / 96)` for the dragged window's monitor. |
 
 ## Classifying a drag
 
@@ -38,7 +38,7 @@ A window is eligible when all of these hold.
 | RESIZE-016 | A drag whose first location change leaves width and height unchanged must be treated as a move and ignored. |
 | RESIZE-017 | For a resize, the grabbed edges must be the sides whose coordinate changed: at most one horizontal and one vertical edge. |
 | RESIZE-018 | A drag of an ineligible window must be ignored. |
-| RESIZE-019 | When Magnetic coupling is not active, no drag may be handled. It is active only when `enabled` is true and `glue.enabled` is true. |
+| RESIZE-019 | When Magnetic coupling is not active, no drag may be handled. It is active only when `enabled` is true and `coupling.enabled` is true. |
 
 ## Seams
 
@@ -51,7 +51,7 @@ A window is eligible when all of these hold.
 | RESIZE-024 | A candidate must join when the gap between its perpendicular span and the seam span is at most the tolerance. Overlap counts as gap 0. |
 | RESIZE-025 | The seam span must grow to include each joined member, and joining must repeat until nothing changes. |
 | RESIZE-026 | Each member must store its signed offset from the dragged edge, and the offset must be kept during propagation. |
-| RESIZE-027 | A seam with no members must not exist, and the drag must be ignored. |
+| RESIZE-027 | A seam with no members must not exist. A grabbed edge without a seam is left to Windows, or to Magnetic attraction (SNAP-090), and a drag where no grabbed edge has a seam must be ignored by Magnetic coupling. |
 | RESIZE-028 | A corner drag must build one independent seam per grabbed edge. |
 | RESIZE-029 | Seams must be built from the frames at drag start. |
 
@@ -72,12 +72,12 @@ A window is eligible when all of these hold.
 
 | ID | Rule |
 |---|---|
-| RESIZE-040 | The controller must apply at most one batch per 8 ms. |
+| RESIZE-040 | The controller must apply at most one batch per 8 ms, measured from the start of the previous batch, so a slow batch does not delay the next one. |
 | RESIZE-041 | An update skipped by the throttle must be kept as pending and applied by the Flush timer when the throttle window ends. |
 | RESIZE-042 | A pending frame must never stay unapplied while the mouse is still. |
 | RESIZE-043 | After each location change in Resizing, the Settle timer must be armed at 150 ms. |
 | RESIZE-044 | When Settle fires, the controller must re-read every member, learn minimums for members whose size differs from the last request, re-plan with the dragged window's current frame, and apply the plan only when a member's size differed. |
-| RESIZE-045 | On `MOVESIZEEND` in Resizing, the controller must cancel the timers, apply the final frame, and move the dragged edge to the clamp if it passed it. |
+| RESIZE-045 | On `MOVESIZEEND` in Resizing, the controller must cancel the timers, apply the final frame, and move the dragged edge to the clamp if it passed it. When that batch teaches a minimum that tightens the clamp (RESIZE-037), the controller must apply once more with the new clamp. |
 | RESIZE-046 | After the final apply, the Verify timer must be armed at 60 ms. |
 | RESIZE-047 | When Verify fires, the controller must re-apply once if the dragged edge is not at the clamp or a member's frame mismatches, then drop the seams. |
 

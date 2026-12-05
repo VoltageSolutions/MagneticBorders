@@ -21,8 +21,8 @@ struct Observation {
     std::optional<Point> cursor;
 };
 
-/// Runs an Attraction from mouse movement instead of from window positions. Windows keeps the window at a fixed
-/// offset from the cursor during a move, so holding the window means holding the cursor: on a held axis the cursor
+/// Runs an Attraction from mouse movement instead of from window positions. Windows keeps the window, or the grabbed
+/// edges of a resize, at a fixed offset from the cursor, so holding the window means holding the cursor: on a held axis the cursor
 /// stays put while the mouse's movement builds up in the free position, and on a free axis the cursor goes where
 /// the mouse sends it. Windows then moves the window to the held position itself; when the grip turns out wrong, the
 /// cursor is moved once more (SNAP-078). Single-threaded and pure: the caller supplies the clock.
@@ -41,9 +41,11 @@ public:
     /// off its target, and the result then names the cursor position that puts the window on the target. After such a
     /// correction the axis waits until a report shows the window on the target before it corrects again.
     Observation observe(const Rect& frame);
-    /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner.
+    /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner
+    /// for a move, or from the grabbed edges for a resize (SNAP-091).
     [[nodiscard]] Point grip() const noexcept {
-        return {cursor0_.x - frame0_.l, cursor0_.y - frame0_.t};
+        return {cursor0_.x - attraction_.anchor(frame0_, true),
+                cursor0_.y - attraction_.anchor(frame0_, false)};
     }
 
     /// The attraction, for its events and counters.
@@ -52,6 +54,9 @@ public:
     [[nodiscard]] Point cursor() const noexcept { return cursor_; }
     /// The window position that matches the cursor returned by the last move.
     [[nodiscard]] Rect window() const noexcept;
+
+    /// Returns `frame` with its edges on the vertical axis (left and right) or the horizontal axis taken from `from`.
+    [[nodiscard]] static Rect with_axis(Rect frame, const Rect& from, bool vertical) noexcept;
 
 private:
     Attraction attraction_;

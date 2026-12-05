@@ -1,8 +1,9 @@
 name: CD
 
 # A merged release branch lands on main. When v<version> has no release yet, this builds every engine and the
-# settings app for x64 and arm64, packages the primary C++ zips plus Rust comparison zips per architecture,
-# publishes the GitHub release v<version>, and opens the next release branch release/vX.(Y+1).0 with its version set.
+# settings app for x64 and arm64, packages the primary C++ zips plus Rust comparison zips per architecture, builds the
+# C++ installers (Inno Setup), publishes the GitHub release v<version>, and opens the next release branch
+# release/vX.(Y+1).0 with its version set.
 # Builds are not tested again here: the pull request already ran CI.
 #
 # The next branch is opened here, not by a workflow that listens for the release: a release or branch created with
@@ -126,7 +127,12 @@ jobs:
           pattern: publish-*
           path: artifacts/in
 
-      # TODO: code signing. Sign the engine exes and the settings app exe and dlls here, before the zips are made.
+      # TODO: code signing. Sign the engine exes and the settings app exe and dlls here, before the zips and the
+      # installers are made, and sign the installers (Inno Setup SignTool) after.
+      # The installers go first: package.ps1 then lists them with the zips in SHA256SUMS.txt.
+      - name: Installers
+        run: pwsh .github/scripts/installer.ps1 -Install -Version $env:VERSION -InputDir artifacts/in -OutDir artifacts/release
+
       - name: Package
         run: pwsh .github/scripts/package.ps1 -Version $env:VERSION -InputDir artifacts/in -OutDir artifacts/release
 
@@ -135,6 +141,7 @@ jobs:
           name: release
           path: |
             artifacts/release/*.zip
+            artifacts/release/*-setup.exe
             artifacts/release/SHA256SUMS.txt
           retention-days: 14
           if-no-files-found: error
@@ -161,9 +168,13 @@ jobs:
         run: |
           notes="## Download
 
-          Pick the x64 or arm64 zip: MagneticBorders-${VERSION}-x64.zip or MagneticBorders-${VERSION}-arm64.zip.
-          Most PCs are x64. Windows on Arm devices use arm64.
+          Installers: MagneticBorders-${VERSION}-x64-setup.exe or MagneticBorders-${VERSION}-arm64-setup.exe.
+          They install for the current user, with no administrator prompt. Most PCs are x64. Windows on Arm devices use arm64.
+          They are not signed yet, so Windows SmartScreen may ask before an installer starts.
+
+          Portable: MagneticBorders-${VERSION}-x64.zip or MagneticBorders-${VERSION}-arm64.zip.
           Each zip holds MagneticBorders.exe, the settings app in settings/, and LICENSE.
+
           Verify downloads with SHA256SUMS.txt.
 
           ## Comparison builds
@@ -172,7 +183,7 @@ jobs:
           Run only one build at a time."
           gh release create "v${VERSION}" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --latest \
             --title "v${VERSION}" --notes "$notes" \
-            release/*.zip release/SHA256SUMS.txt
+            release/*.zip release/*-setup.exe release/SHA256SUMS.txt
           echo "Published release v${VERSION}." >> "$GITHUB_STEP_SUMMARY"
 
   # After a release, open the branch for the next minor version (release/vX.(Y+1).0) with the version already set.

@@ -6,7 +6,7 @@ namespace MagneticBorders.Settings.Core;
 /// <summary>Snapshot of a running engine, parsed from a "status" pipe response. Immutable.</summary>
 public sealed record EngineStatus(
     string Engine, string Version, int Pid, bool Enabled,
-    bool GlueEnabled, int TolerancePx, long Drags, long GluedDrags, long UptimeSeconds);
+    bool CouplingEnabled, int TolerancePx, long Drags, long CoupledDrags, long UptimeSeconds);
 
 /// <summary>Parsed pipe reply: Ok, an Error text when not Ok, and a Status for status replies. Fields it does not know are ignored.</summary>
 public sealed record PipeResponse(bool Ok, string? Error, EngineStatus? Status)
@@ -26,16 +26,16 @@ public sealed record PipeResponse(bool Ok, string? Error, EngineStatus? Status)
             EngineStatus? status = null;
             if (o["engine"] is JsonValue)
             {
-                var glue = o["glue"] as JsonObject;
+                var coupling = o["coupling"] as JsonObject;
                 status = new EngineStatus(
                     o["engine"]!.GetValue<string>(),
                     o["version"]?.GetValue<string>() ?? "",
                     o["pid"]?.GetValue<int>() ?? 0,
                     o["enabled"]?.GetValue<bool>() ?? true,
-                    glue?["enabled"]?.GetValue<bool>() ?? true,
-                    glue?["tolerance_px"]?.GetValue<int>() ?? 0,
+                    coupling?["enabled"]?.GetValue<bool>() ?? true,
+                    coupling?["tolerance_px"]?.GetValue<int>() ?? 0,
                     o["drags"]?.GetValue<long>() ?? 0,
-                    o["glued_drags"]?.GetValue<long>() ?? 0,
+                    o["coupled_drags"]?.GetValue<long>() ?? 0,
                     o["uptime_s"]?.GetValue<long>() ?? 0);
             }
             return new PipeResponse(true, null, status);

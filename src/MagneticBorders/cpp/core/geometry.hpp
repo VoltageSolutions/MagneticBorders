@@ -85,7 +85,7 @@ struct WinInfo {
 /// Tunables for seam building.
 struct Config {
     /// Maximum distance in pixels at which edges still count as touching.
-    int glue_tolerance{12};
+    int coupling_tolerance{12};
 };
 
 /// A requested new visual frame for one window. Output of propagate, input of WindowMover::apply.

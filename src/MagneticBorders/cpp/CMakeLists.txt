@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(MagneticBorders VERSION 0.5.0 LANGUAGES CXX)
+project(MagneticBorders VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -128,7 +128,7 @@ if(WIN32)
     win32/pipe_server.cpp
     win32/message_window.cpp
     win32/tray_icon.cpp
-    win32/run_key.cpp)
+)
   target_link_libraries(mb_win32 PUBLIC mb_app PRIVATE dwmapi shcore user32 shell32 advapi32)
   mb_warnings(mb_win32)
 
