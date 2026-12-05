@@ -19,7 +19,7 @@ param(
     [int]$Drags = 5,
     [int]$AttractDrags = 3,
     [int]$SoakDrags = 100,
-    [ValidateSet('cpp', 'rust')][string[]]$Engines = @('cpp', 'rust')
+    [string[]]$Engines = @('cpp', 'rust')
 )
 $ErrorActionPreference = 'Stop'
 $bench = Join-Path $PSScriptRoot 'bench.ps1'

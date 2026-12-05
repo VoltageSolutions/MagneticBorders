@@ -47,14 +47,15 @@
 param(
     [string]$CppExe,
     [string]$RustExe,
-    [ValidateSet('cpp', 'rust')][string[]]$Engines = @('cpp', 'rust'),
+    # Lists are not ValidateSets: `pwsh bench.ps1 -Engines cpp,rust` passes one string, split and checked below.
+    [string[]]$Engines = @('cpp', 'rust'),
     [ValidateSet('x64', 'arm64')][string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }),
     [ValidateRange(1, 100)][int]$Runs = 5,
     [ValidateRange(0, 10)][int]$Warmups = 1,
-    [ValidateSet('startup', 'idle', 'drag', 'attract', 'soak', 'size')][string[]]$Scenarios = @('startup', 'idle', 'drag', 'attract', 'soak', 'size'),
+    [string[]]$Scenarios = @('startup', 'idle', 'drag', 'attract', 'soak', 'size'),
     [int]$IdleSeconds = 300,
     [int]$Drags = 20,
-    [ValidateSet('pair', 'row3', 'grid')][string[]]$Layouts = @('pair', 'grid'),
+    [string[]]$Layouts = @('pair', 'grid'),
     [ValidateSet('auto', 'mouse', 'simulated')][string]$DragInput = 'auto',
     [int]$DragAmplitude = 120,
     [int]$StepPx = 4,
@@ -66,6 +67,15 @@ param(
     [switch]$KeepSettings
 )
 $ErrorActionPreference = 'Stop'
+
+function Split-List([string[]]$values, [string[]]$allowed, [string]$name) {
+    $list = @($values | ForEach-Object { $_ -split ',' } | ForEach-Object { $_.Trim() } | Where-Object { $_ })
+    foreach ($v in $list) { if ($allowed -notcontains $v) { throw "-$name '$v' is not one of: $($allowed -join ', ')." } }
+    return , $list
+}
+$Engines = Split-List $Engines @('cpp', 'rust') 'Engines'
+$Scenarios = Split-List $Scenarios @('startup', 'idle', 'drag', 'attract', 'soak', 'size') 'Scenarios'
+$Layouts = Split-List $Layouts @('pair', 'row3', 'grid') 'Layouts'
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 if (-not $OutDir) { $OutDir = Join-Path $repo 'artifacts/bench' }
