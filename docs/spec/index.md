@@ -28,7 +28,7 @@ The user-facing names are [Magnetic coupling](magnetic-coupling.md) and [Magneti
 |---|---|---|
 | [Magnetic coupling](magnetic-coupling.md) | `RESIZE` | Eligibility, classifying a drag, seams, propagation, minimums, snap-back, timers. |
 | [Magnetic attraction](magnetic-attraction.md) | `SNAP` | Snapping a moved window to screen edges and other windows, sliding, breakaway, speed. |
-| [Background app](engine.md) | `ENG` | The background app: notification area icon, menu, single instance, logs, start at login. |
+| [Background app](engine.md) | `ENG` | The background app: notification area icon, menu, single instance, and logs. |
 | [Contract](contract.md) | `CFG`, `PIPE` | `settings.json` and the named pipe protocol shared by all three apps. |
 | [Settings app](settings-app.md) | `UI` | The flyout and the full settings window. |
 | [Installer](installer.md) | `INST` | The setup wizard: per-user install, upgrade, uninstall, and what it keeps. |

@@ -128,7 +128,7 @@ if(WIN32)
     win32/pipe_server.cpp
     win32/message_window.cpp
     win32/tray_icon.cpp
-    win32/run_key.cpp)
+)
   target_link_libraries(mb_win32 PUBLIC mb_app PRIVATE dwmapi shcore user32 shell32 advapi32)
   mb_warnings(mb_win32)
 

@@ -128,10 +128,9 @@ public class SettingsViewModelExtraTests
     public void Ctor_LoadsExistingFile()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"enabled\":false,\"start_at_login\":true,\"snap\":{\"enabled\":false,\"distance_px\":40},\"excluded_apps\":[\"x.exe\"]}");
+        File.WriteAllText(t.File, "{\"enabled\":false,\"snap\":{\"enabled\":false,\"distance_px\":40},\"excluded_apps\":[\"x.exe\"]}");
         using var vm = Make(t);
         Assert.False(vm.Enabled);
-        Assert.True(vm.StartAtLogin);
         Assert.False(vm.SnapEnabled);
         Assert.Equal(40, vm.SnapDistance);
         Assert.Equal(new[] { "x.exe" }, vm.ExcludedApps);
@@ -215,7 +214,6 @@ public class SettingsViewModelExtraTests
         using (var vm = Make(t))
         {
             vm.Enabled = false;
-            vm.StartAtLogin = true;
             vm.GlueEnabled = false;
             vm.SnapEnabled = false;
             vm.FlyoutBackdrop = FlyoutBackdrop.Solid;
@@ -223,7 +221,6 @@ public class SettingsViewModelExtraTests
         }
         var s = new SettingsStore(t.File).Load();
         Assert.False(s.Enabled);
-        Assert.True(s.StartAtLogin);
         Assert.False(s.GlueEnabled);
         Assert.False(s.SnapEnabled);
         Assert.Equal(FlyoutBackdrop.Solid, s.FlyoutBackdrop);

@@ -19,6 +19,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly ISettingsStore _store;
     /// <summary>Pipe client used for status and quit.</summary>
     private readonly IEngineClient _engine;
+    /// <summary>Windows' startup entry (UI-070).</summary>
+    private readonly IStartupEntry _startup;
+    /// <summary>True while StartAtLogin is set from the startup entry, so that change is not written back.</summary>
+    private bool _readingStartup;
     /// <summary>One-shot debounce timer; fires FlushSave on a thread-pool thread.</summary>
     private readonly Timer _saveTimer;
     /// <summary>Debounce delay in milliseconds (300 in the app).</summary>
@@ -42,16 +46,41 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     /// <summary>True after Custom was chosen while the values still match a preset, so the list shows Custom.</summary>
     private bool _customChosen;
 
-    /// <summary>Creates the view model and loads settings.json. appVersion defaults to the entry assembly version.</summary>
-    public SettingsViewModel(ISettingsStore store, IEngineClient engine, int debounceMs = 300, string? appVersion = null)
+    /// <summary>
+    /// Creates the view model, loads settings.json, and reads the startup entry. appVersion defaults to the entry
+    /// assembly version. Without a startup entry, start at login is off and cannot be changed.
+    /// </summary>
+    public SettingsViewModel(ISettingsStore store, IEngineClient engine, int debounceMs = 300, string? appVersion = null, IStartupEntry? startup = null)
     {
         AppVersion = appVersion ?? AppInfo.FromEntryAssembly().Version;
         _store = store;
         _engine = engine;
+        _startup = startup ?? new NoStartupEntry();
         _debounceMs = debounceMs;
         _ui = SynchronizationContext.Current;
         _saveTimer = new Timer(_ => FlushSave(), null, Timeout.Infinite, Timeout.Infinite);
         ReloadFromDisk();
+        ReadStartup();
+    }
+
+    /// <summary>True when start at login can be changed: the app is installed beside the settings app (UI-070).</summary>
+    public bool StartupAvailable => _startup.Available;
+
+    /// <summary>Why the startup entry could not be changed, or null. Generates StartupError.</summary>
+    [ObservableProperty, NotifyPropertyChangedFor(nameof(StartupFailed))] private string? _startupError;
+
+    /// <summary>True when the last change to the startup entry failed; opens its warning banner (UI-070).</summary>
+    public bool StartupFailed => StartupError is not null;
+
+    /// <summary>Sets StartAtLogin from the startup entry without writing it back.</summary>
+    private void ReadStartup()
+    {
+        bool on;
+        try { on = _startup.IsEnabled(); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException) { return; }
+        _readingStartup = true;
+        try { StartAtLogin = on; }
+        finally { _readingStartup = false; }
     }
 
     /// <summary>Application version without build metadata.</summary>
@@ -65,7 +94,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
 
     /// <summary>Master switch. Generates Enabled; every setting property below saves after the debounce delay.</summary>
     [ObservableProperty] private bool _enabled;
-    /// <summary>Start at login. Generates StartAtLogin.</summary>
+    /// <summary>Start at login, as Windows' startup entry has it (UI-070). Generates StartAtLogin.</summary>
     [ObservableProperty] private bool _startAtLogin;
     /// <summary>Magnetic coupling on or off. Generates GlueEnabled.</summary>
     [ObservableProperty] private bool _glueEnabled;
@@ -223,7 +252,21 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         OnPropertyChanged(nameof(AttractionZoneEnabled));
         Touch();
     }
-    partial void OnStartAtLoginChanged(bool value) => Touch();
+    /// <summary>Writes the startup entry right away (UI-070). A refusal shows StartupError and the toggle goes back to what the entry holds.</summary>
+    partial void OnStartAtLoginChanged(bool value)
+    {
+        if (_readingStartup) return;
+        try
+        {
+            _startup.SetEnabled(value);
+            StartupError = null;
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            StartupError = e.Message;
+        }
+        ReadStartup();
+    }
     partial void OnGlueEnabledChanged(bool value)
     {
         OnPropertyChanged(nameof(CouplingZoneEnabled));
@@ -259,7 +302,6 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 FileState = read.State;
                 FileError = read.Error;
                 Enabled = _current.Enabled;
-                StartAtLogin = _current.StartAtLogin;
                 GlueEnabled = _current.GlueEnabled;
                 GlueTolerance = _current.GlueTolerancePx;
                 SnapEnabled = _current.SnapEnabled;
@@ -312,7 +354,6 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             }
             var s = read.Settings;
             s.Enabled = Enabled;
-            s.StartAtLogin = StartAtLogin;
             s.GlueEnabled = GlueEnabled;
             s.GlueTolerancePx = AppSettings.ClampZone((int)Math.Round(GlueTolerance, MidpointRounding.AwayFromZero));
             s.SnapEnabled = SnapEnabled;
@@ -389,6 +430,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     {
         if (SaveFailed) FlushSave();
         if (!_dirty && (FileUnreadable || _store.LastWriteUtc != _loadedWriteUtc)) ReloadFromDisk();
+        ReadStartup();  // the installer or another tool may have changed it
         var r = await _engine.SendAsync("status").ConfigureAwait(true);
         Status = r.Ok ? r.Status : null;
     }

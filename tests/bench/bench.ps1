@@ -472,7 +472,7 @@ $originalSettings = $null
 if (-not $KeepSettings) {
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
     if (Test-Path -LiteralPath $settingsFile) { $originalSettings = [System.IO.File]::ReadAllBytes($settingsFile) }
-    $defaults = '{"schema":1,"enabled":true,"glue":{"enabled":true,"tolerance_px":12},"snap":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"excluded_apps":[],"start_at_login":false}'
+    $defaults = '{"schema":1,"enabled":true,"glue":{"enabled":true,"tolerance_px":12},"snap":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"excluded_apps":[]}'
     [System.IO.File]::WriteAllText($settingsFile, $defaults, [System.Text.UTF8Encoding]::new($false))
 }
 

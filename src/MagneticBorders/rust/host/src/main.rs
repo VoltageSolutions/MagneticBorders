@@ -47,10 +47,6 @@ mod app {
             self.live.snap_active.set(s.snap_active());
             self.live.snap.set(s.snap_options());
             self.shared.set_excluded(&s.excluded_apps);
-            let exe = std::env::current_exe().ok();
-            if let Err(e) = set_run_at_login(if s.start_at_login { exe.as_deref() } else { None }) {
-                self.log.warn(&e);
-            }
             self.set_verbose(self.cli_verbose || self.settings.logging_verbose);
         }
 

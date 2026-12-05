@@ -28,7 +28,6 @@ public class SettingsStoreTests
         Assert.True(s.SnapScreenEdges);
         Assert.True(s.SnapWindows);
         Assert.Empty(s.ExcludedApps);
-        Assert.False(s.StartAtLogin);
         Assert.Equal(FlyoutBackdrop.Translucent, s.FlyoutBackdrop);
     }
 

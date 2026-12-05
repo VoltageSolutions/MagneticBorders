@@ -1,6 +1,6 @@
 # Background app
 
-Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, a log file, and an optional start-at-login entry. Both behave the same. `--console` adds a console that mirrors the log.
+Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, and a log file. Both behave the same. `--console` adds a console that mirrors the log.
 
 ## Process
 
@@ -65,9 +65,9 @@ Each build is a background Windows app with a notification area icon, a context 
 
 | ID | Rule |
 |---|---|
-| ENG-060 | When `start_at_login` is true, the running engine must write `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` with the quoted path of its own exe. |
-| ENG-061 | When `start_at_login` is false, the running engine must delete that value. |
-| ENG-062 | The engine must apply a change to `start_at_login` without a restart. |
+| ENG-060 | Retired. |
+| ENG-061 | Retired. |
+| ENG-062 | Retired. |
 
 ## Enabled switch
 
