@@ -6,23 +6,10 @@ name: CI
 # for coverage), and the publish jobs build only the shipped programs (C++ without tests). The test report, coverage
 # upload, ARM smoke test, installer build and test, and tester build follow the jobs they need.
 # The docs build is docs-ci.yml. `CI result` is the one check to require.
-# CI runs on pull requests, and on each push to a release branch (a merged pull request). GitHub shares caches from a
-# branch only with pull requests based on it, so the push run fills the release branch's NuGet, Cargo, and FetchContent
-# caches for the next pull requests, and gives the test report and Codecov a baseline to compare them with. A merge to
-# main was already tested on its pull request; the CodeQL and Coverage workflow (codeql-and-coverage.yml) refreshes
-# the baselines on main.
+# CI runs on pull requests only: a merge to main was already tested on its pull request. The CodeQL and Coverage
+# workflow (codeql-and-coverage.yml) refreshes the CodeQL and Codecov baselines on main.
 on:
   pull_request:
-    paths:
-      - 'src/**'
-      - 'tests/**'
-      - 'eng/**'
-      - 'build.ps1'
-      - '.github/scripts/**'
-      - 'global.json'
-      - '.github/workflows/ci.yml'
-  push:
-    branches: ['release/**']
     paths:
       - 'src/**'
       - 'tests/**'
@@ -427,10 +414,7 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
-        # A pull request build is labeled <version>-pr<number>-<sha>; a release branch build carries the plain version.
-        run: |
-          $preview = if ($env:PR) { @('-PullRequest', $env:PR, '-Sha', $env:SHA) } else { @() }
-          pwsh .github/scripts/installer.ps1 -Install -InputDir artifacts -OutDir artifacts/installer @preview
+        run: pwsh .github/scripts/installer.ps1 -Install -InputDir artifacts -OutDir artifacts/installer -PullRequest $env:PR -Sha $env:SHA
 
       - name: Upload x64 installer
         uses: actions/upload-artifact@v7
