@@ -1,8 +1,10 @@
 name: CI
 
 # Every lint, build, test, coverage, publish, and smoke step calls build.ps1, the same entry point as local builds.
-# Every app is built on every change. Lint, the x64 and ARM64 builds, parity, and vulnerabilities run in parallel; the
-# test report, coverage upload, ARM smoke test, installer build and test, and tester build follow the builds they need.
+# Every app is built on every change. Lint, the tests, the x64 and ARM64 publish builds, parity, and vulnerabilities run
+# in parallel, and each part is compiled once per job purpose: the test jobs build only what the tests need (C++ in Debug
+# for coverage), and the publish jobs build only the shipped programs (C++ without tests). The test report, coverage
+# upload, ARM smoke test, installer build and test, and tester build follow the jobs they need.
 # The docs build is docs-ci.yml. `CI result` is the one check to require.
 # CI runs on pull requests only: a merge to main was already tested on its pull request. The CodeQL and Coverage
 # workflow (codeql-and-coverage.yml) refreshes the CodeQL and Codecov baselines on main.
@@ -91,8 +93,10 @@ jobs:
       - name: Lint
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps lint -Arch x64 -Ci
 
-  x64:
-    name: x64 (${{ matrix.target }})
+  # Tests and coverage for each part, on x64. C++ builds once, in Debug, and its coverage step runs the tests (ctest for
+  # the JUnit report, then OpenCppCoverage). Rust and the settings app build their tests in the test step.
+  test:
+    name: Test (${{ matrix.target }})
     runs-on: windows-latest
     timeout-minutes: 60
     strategy:
@@ -142,26 +146,15 @@ jobs:
         run: choco install opencppcoverage --no-progress -y
 
       - name: Restore
+        if: matrix.target != 'cpp'
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
 
-      - name: Build
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch x64 -Ci
-
       - name: Test
+        if: matrix.target != 'cpp'
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps test -Arch x64 -Ci
 
       - name: Coverage
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps coverage -Arch x64 -Ci
-
-      # Only the smoke test uses this publish; the publish job below uploads every published build.
-      - name: Publish
-        if: matrix.target == 'settings'
-        run: pwsh ./build.ps1 -Target settings -Steps publish -Arch x64 -Ci
-
-      # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
-      - name: Smoke test
-        if: matrix.target == 'settings'
-        run: pwsh ./build.ps1 -Target settings -Steps smoke -Arch x64 -Ci
 
       - name: Upload coverage
         if: ${{ !cancelled() }}
@@ -181,13 +174,17 @@ jobs:
           retention-days: 14
           if-no-files-found: ignore
 
-  # The published builds for both architectures, without tests, so the installers do not wait for the x64 job's tests and
+  # The published builds for both architectures, without tests, so the installers do not wait for the tests and
   # coverage. ARM64 is cross-compiled on the x64 runner (build.ps1 enters the MSVC arm64 environment). Tests, lint, and
-  # coverage run in the x64 job only; the ARM smoke test runs the published ARM64 settings app on an ARM64 runner.
+  # coverage run in the test jobs only. The x64 settings app gets its smoke test here; the ARM smoke test runs the
+  # published ARM64 settings app on an ARM64 runner.
   publish:
     name: Publish ${{ matrix.target }} ${{ matrix.arch }}
     runs-on: windows-latest
     timeout-minutes: 60
+    # The C++ configure step reads this: the shipped program only, without the tests and the fixture runner.
+    env:
+      MB_BUILD_TESTS: 'OFF'
     strategy:
       fail-fast: false
       matrix:
@@ -228,11 +225,18 @@ jobs:
       - name: Restore
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch ${{ matrix.arch }} -Ci
 
+      # dotnet publish builds the settings app itself.
       - name: Build
+        if: matrix.target != 'settings'
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch ${{ matrix.arch }} -Ci
 
       - name: Publish
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps publish -Arch ${{ matrix.arch }} -Ci
+
+      # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
+      - name: Smoke test
+        if: matrix.target == 'settings' && matrix.arch == 'x64'
+        run: pwsh ./build.ps1 -Target settings -Steps smoke -Arch x64 -Ci
 
       - name: Upload published build
         uses: actions/upload-artifact@v7
@@ -299,7 +303,7 @@ jobs:
   # One check with the test totals of every part: JUnit XML from C++ (ctest) and Rust (cargo-nextest), TRX from the settings app.
   test-results:
     name: Test results
-    needs: x64
+    needs: test
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -330,7 +334,7 @@ jobs:
   # One upload per part, each with its Codecov flag (codecov.yml). Search is off, so only these files are sent.
   coverage:
     name: Coverage
-    needs: x64
+    needs: test
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -390,7 +394,7 @@ jobs:
         run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind rust
 
   # The Inno Setup installers (x64 and ARM64) of the published C++ and settings builds, attached to the run like the
-  # tester build. They need only the publish jobs, so this runs while the x64 job tests. Not a release: unsigned, and
+  # tester build. They need only the publish jobs, so this runs while the tests run. Not a release: unsigned, and
   # the artifacts expire after 30 days. The installer test below installs, upgrades, and removes each one.
   installer:
     name: Installer
@@ -461,7 +465,7 @@ jobs:
   # request is commented out below, together with the pull-requests: write permission it needs.
   tester-build:
     name: Tester build
-    needs: [x64, publish]
+    needs: [test, publish]
     if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -550,7 +554,7 @@ jobs:
 
   result:
     name: CI result
-    needs: [version, lint, x64, publish, arm-smoke, installer, installer-test, test-results, parity, vulnerabilities]
+    needs: [version, lint, test, publish, arm-smoke, installer, installer-test, test-results, parity, vulnerabilities]
     if: ${{ always() }}
     runs-on: ubuntu-latest
     timeout-minutes: 5

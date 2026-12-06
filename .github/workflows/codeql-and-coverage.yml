@@ -38,7 +38,7 @@ jobs:
       packages: read
       actions: read
 
-  # The same coverage steps as the x64 job in ci.yml, one Codecov flag per part (codecov.yml).
+  # The same coverage steps as the test jobs in ci.yml, one Codecov flag per part (codecov.yml).
   coverage:
     name: Coverage (${{ matrix.target }})
     runs-on: windows-latest

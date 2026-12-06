@@ -91,6 +91,8 @@ function Invoke-Coverage($ctx) {
     # Debug binaries keep line information accurate; the release build stays untouched.
     Invoke-CppConfigure $ctx 'debug'
     Exec { cmake --build --preset debug } 'cmake --build --preset debug'
+    # The Debug tests also give the JUnit report, so CI builds C++ only once for tests and coverage.
+    Exec { ctest --preset debug -j 4 --output-junit (Join-Path $ctx.TestResults 'cpp.xml') } 'ctest --preset debug'
 
     $src = $ctx.SourceDir
     $bin = Join-Path $src 'build\debug\bin'
