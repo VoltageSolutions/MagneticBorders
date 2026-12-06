@@ -5,6 +5,11 @@ name: CI
 # in parallel, and each part is compiled once per job purpose: the test jobs build only what the tests need (C++ in Debug
 # for coverage), and the publish jobs build only the shipped programs (C++ without tests). The test report, coverage
 # upload, ARM smoke test, installer build and test, and tester build follow the jobs they need.
+#
+# ARM64 runs only on release pull requests (a release branch into main): the ARM64 publish builds, the ARM smoke test,
+# the ARM64 installer and its install test, and the ARM64 tester builds. Every other pull request builds, tests, and
+# packages x64 only. The ARM64 builds are the same code cross-compiled, so what they can break is the build, the
+# packaging, and start-up, and the release pull request checks those before anything reaches main.
 # The docs build is docs-ci.yml. `CI result` is the one check to require.
 # CI runs on pull requests only: a merge to main was already tested on its pull request. The CodeQL and Coverage
 # workflow (codeql-and-coverage.yml) refreshes the CodeQL and Codecov baselines on main.
@@ -189,7 +194,7 @@ jobs:
       fail-fast: false
       matrix:
         target: [cpp, rust, settings]
-        arch: [x64, arm64]
+        arch: ${{ fromJSON(github.base_ref == 'main' && '["x64","arm64"]' || '["x64"]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -287,6 +292,7 @@ jobs:
   arm-smoke:
     name: ARM smoke test
     needs: publish
+    if: ${{ github.base_ref == 'main' }}
     runs-on: windows-11-arm
     timeout-minutes: 15
     steps:
@@ -414,7 +420,8 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
-        run: pwsh .github/scripts/installer.ps1 -Install -InputDir artifacts -OutDir artifacts/installer -PullRequest $env:PR -Sha $env:SHA
+          ARCH: ${{ github.base_ref == 'main' && 'x64,arm64' || 'x64' }}
+        run: pwsh .github/scripts/installer.ps1 -Install -Arch ($env:ARCH -split ',') -InputDir artifacts -OutDir artifacts/installer -PullRequest $env:PR -Sha $env:SHA
 
       - name: Upload x64 installer
         uses: actions/upload-artifact@v7
@@ -425,6 +432,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload ARM64 installer
+        if: ${{ github.base_ref == 'main' }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.build.outputs.arm64 }}
@@ -442,11 +450,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - arch: x64
-            os: windows-latest
-          - arch: arm64
-            os: windows-11-arm
+        include: ${{ fromJSON(github.base_ref == 'main' && '[{"arch":"x64","os":"windows-latest"},{"arch":"arm64","os":"windows-11-arm"}]' || '[{"arch":"x64","os":"windows-latest"}]') }}
     steps:
       - uses: actions/checkout@v7
 
@@ -485,7 +489,8 @@ jobs:
         env:
           PR: ${{ github.event.pull_request.number }}
           SHA: ${{ github.event.pull_request.head.sha }}
-        run: pwsh .github/scripts/tester-build.ps1 -InputDir artifacts -OutDir tester -PullRequest $env:PR -Sha $env:SHA
+          ARCH: ${{ github.base_ref == 'main' && 'x64,arm64' || 'x64' }}
+        run: pwsh .github/scripts/tester-build.ps1 -Arch ($env:ARCH -split ',') -InputDir artifacts -OutDir tester -PullRequest $env:PR -Sha $env:SHA
 
       - name: Upload x64
         id: x64
@@ -498,6 +503,7 @@ jobs:
 
       - name: Upload ARM64
         id: arm64
+        if: ${{ github.base_ref == 'main' }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.assemble.outputs.arm64 }}
@@ -514,6 +520,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Rust ARM64
+        if: ${{ github.base_ref == 'main' }}
         uses: actions/upload-artifact@v7
         with:
           name: ${{ steps.assemble.outputs.rust_arm64 }}
