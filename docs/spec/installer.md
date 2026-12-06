@@ -7,7 +7,7 @@ The installer is a setup wizard for the current user, built with [Inno Setup](ht
 | ID | Rule |
 |---|---|
 | INST-001 | A release must carry `MagneticBorders-<version>-x64-setup.exe` and `MagneticBorders-<version>-arm64-setup.exe`, both listed in `SHA256SUMS.txt`. |
-| INST-002 | Every pull request build must upload both installers as artifacts named after the file, with the version label `<version>-pr<number>-<short sha>`, and must install, upgrade, and uninstall each one on a runner of its architecture (`tests/installer/installer-smoke.ps1`). |
+| INST-002 | Every pull request build must upload the x64 installer, and a release pull request into `main` the ARM64 installer too, as artifacts named after the file, with the version label `<version>-pr<number>-<short sha>`. Each one must install, upgrade, and uninstall on a runner of its architecture (`tests/installer/installer-smoke.ps1`). |
 | INST-003 | An installer must hold the layout of the release zip: `MagneticBorders.exe`, `settings\`, and `LICENSE`. |
 | INST-004 | The ARM64 installer must install only on Windows on Arm. The x64 installer must also install there. |
 | INST-005 | The x64 installer on Windows on Arm must recommend the ARM64 installer and let the user continue. A silent install continues. |
