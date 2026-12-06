@@ -25,6 +25,8 @@ pub const PIPE_NAME: &str = r"\\.\pipe\MagneticBorders";
 const WM_TRAY: u32 = WM_APP + 1;
 const WM_SETTINGS: u32 = WM_APP + 2;
 const WM_PIPE: u32 = WM_APP + 3;
+/// Posted by the pipe thread once the reply to a quit request is written (PIPE-014).
+const WM_PIPE_QUIT: u32 = WM_APP + 4;
 const DEBOUNCE_TIMER: usize = 1;
 const ID_ENABLED: usize = 1;
 const ID_SETTINGS: usize = 2;
@@ -61,7 +63,8 @@ thread_local! {
 
 struct PipeReq {
     line: String,
-    reply: mpsc::Sender<String>,
+    /// The response line, and whether the request asked the engine to quit.
+    reply: mpsc::Sender<(String, bool)>,
 }
 
 /// Owns the hidden window and tray icon; dropping it removes both and clears the handler slot.
@@ -252,14 +255,15 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             }
             WM_PIPE => {
                 let req = Box::from_raw(lp.0 as *mut PipeReq);
-                let (line, quit) = with_handler(|h| h.on_pipe(&req.line))
+                let reply = with_handler(|h| h.on_pipe(&req.line))
                     .unwrap_or_else(|| (r#"{"ok":false,"error":"busy"}"#.to_string(), false));
-                let _ = req.reply.send(line);
+                let _ = req.reply.send(reply);
                 refresh_tip(hwnd);
-                if quit {
-                    std::thread::sleep(Duration::from_millis(60)); // let the reply reach the client
-                    PostQuitMessage(0);
-                }
+                LRESULT(0)
+            }
+            // The pipe thread has written the reply to a quit request, so the engine can exit at once (PIPE-014).
+            WM_PIPE_QUIT => {
+                PostQuitMessage(0);
                 LRESULT(0)
             }
             _ => DefWindowProcW(hwnd, msg, wp, lp),
@@ -335,18 +339,28 @@ fn serve_client(f: &File, hwnd: usize) {
         let (tx, rx) = mpsc::channel();
         let boxed = Box::into_raw(Box::new(PipeReq { line, reply: tx }));
         let posted = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_PIPE, WPARAM(0), LPARAM(boxed as isize)) };
-        let resp = if posted.is_err() {
+        let (resp, quit) = if posted.is_err() {
             unsafe { drop(Box::from_raw(boxed)) };
-            r#"{"ok":false,"error":"engine busy"}"#.to_string()
+            (r#"{"ok":false,"error":"engine busy"}"#.to_string(), false)
         } else {
             rx.recv_timeout(Duration::from_millis(500))
-                .unwrap_or_else(|_| r#"{"ok":false,"error":"timeout"}"#.to_string())
+                .unwrap_or_else(|_| (r#"{"ok":false,"error":"timeout"}"#.to_string(), false))
         };
         let mut w = f;
-        if w.write_all(format!("{resp}\n").as_bytes()).is_err() {
+        let written = w.write_all(format!("{resp}\n").as_bytes()).is_ok();
+        if written {
+            let _ = w.sync_all_pipe();
+        }
+        // PIPE-014: the reply is written and flushed before the engine is told to exit, so it needs no wait.
+        if quit {
+            unsafe {
+                let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_PIPE_QUIT, WPARAM(0), LPARAM(0));
+            }
             break;
         }
-        let _ = w.sync_all_pipe();
+        if !written {
+            break;
+        }
     }
 }
 

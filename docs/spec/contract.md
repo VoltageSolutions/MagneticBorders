@@ -96,7 +96,7 @@ The engine is the server and the settings app is the client. The pipe name is `\
 | PIPE-011 | Retired | There is no pause command. |
 | PIPE-012 | Retired | There is no resume command. |
 | PIPE-013 | `{"cmd":"reload"}` | `{"ok":true}`. The engine re-reads `settings.json` now. |
-| PIPE-014 | `{"cmd":"quit"}` | `{"ok":true}`, then the engine exits cleanly. |
+| PIPE-014 | `{"cmd":"quit"}` | `{"ok":true}`. The engine exits cleanly as soon as the reply is written and flushed, without a fixed wait. |
 | PIPE-015 | Any other command, including the retired `pause` and `resume`, or a line that is not valid JSON | `{"ok":false,"error":"unknown command"}`. |
 
 `enabled` is the saved master switch. There is no runtime override.
