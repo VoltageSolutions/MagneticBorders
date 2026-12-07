@@ -120,7 +120,10 @@ private:
     [[nodiscard]] Planned plan_for(const Rect& frame) const;
     std::vector<Move> final_moves(const Rect& frame, bool& snapped);
     void apply_frame(const Rect& frame);
-    void apply(const std::vector<Move>& moves);
+    // `live` marks an update during the drag, where a slow window keeps only the newest request (RESIZE-049).
+    void apply(const std::vector<Move>& moves, bool live = false);
+    // Whether a requested member has a move it has not applied yet (RESIZE-049).
+    [[nodiscard]] bool any_busy();
     void learn_minimums(const std::vector<Move>& requested, const std::vector<Move>& applied);
     // Members whose current size differs from the last request; learns minimums as a side effect.
     std::string find_mismatches();

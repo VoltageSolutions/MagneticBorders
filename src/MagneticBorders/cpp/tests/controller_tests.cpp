@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <utility>
 
 #include "app/drag_controller.hpp"
@@ -38,14 +39,23 @@ struct FakeMover : WindowMover {
     std::map<WindowId, Rect> force;  // optional override of the applied frame
     FakeClock* clock{nullptr};       // advanced by `cost` milliseconds per batch when set
     std::uint64_t cost{0};
+    std::vector<bool> live;  // parallel to `batches`: whether the batch came through apply_live
+    std::set<WindowId> busy_ids;  // windows reported busy (RESIZE-049)
     std::vector<Move> apply(std::span<const Move> moves) override {
         batches.emplace_back(moves.begin(), moves.end());
+        live.push_back(false);
         if (clock != nullptr) clock->t += cost;
         std::vector<Move> out(moves.begin(), moves.end());
         for (auto& m : out)
             if (const auto it = force.find(m.id); it != force.end()) m.frame = it->second;
         return out;
     }
+    std::vector<Move> apply_live(std::span<const Move> moves) override {
+        auto out = apply(moves);
+        live.back() = true;
+        return out;
+    }
+    bool busy(WindowId id) override { return busy_ids.contains(id); }
 };
 
 /// Timer that records armed kinds without firing.
@@ -477,6 +487,39 @@ TEST_F(Fixture, SettleWithoutMismatchDoesNotReapply) {
     inv.frames[2] = {2000, 0, 3440, 1440};
     ctl.on_timer(TimerKind::Settle);
     EXPECT_EQ(mover.batches.size(), 1u);
+}
+
+TEST_F(Fixture, LiveUpdatesAreLiveAndTheEndIsNot) {  // RESIZE-049
+    ctl.on_move_size_start(1);
+    drag_a_to(2000);
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.live.size(), 2u);
+    EXPECT_TRUE(mover.live[0]);
+    EXPECT_FALSE(mover.live[1]);
+}
+
+TEST_F(Fixture, SettleAppliesForABusyMemberWithoutLearningFromIt) {  // RESIZE-044, RESIZE-049
+    ctl.on_move_size_start(1);
+    drag_a_to(2000);
+    inv.frames[1] = {0, 0, 2000, 1440};
+    inv.frames[2] = {1900, 0, 3440, 1440};  // still where an earlier move put it
+    mover.busy_ids.insert(2);
+    ctl.on_timer(TimerKind::Settle);
+    ASSERT_EQ(mover.batches.size(), 2u);
+    EXPECT_FALSE(mover.live[1]);
+    EXPECT_EQ(mover.batches[1][0].frame.l, 2000);  // no minimum learned from the lag
+}
+
+TEST_F(Fixture, VerifySkipsABusyMember) {  // RESIZE-047, RESIZE-049
+    ctl.on_move_size_start(1);
+    drag_a_to(2000);
+    ctl.on_move_size_end(1);
+    inv.frames[1] = {0, 0, 2000, 1440};
+    inv.frames[2] = {2100, 0, 3440, 1440};
+    mover.busy_ids.insert(2);
+    const auto before = mover.batches.size();
+    ctl.on_timer(TimerKind::Verify);
+    EXPECT_EQ(mover.batches.size(), before);
 }
 
 TEST_F(Fixture, FlushOutsideResizeIsIgnored) {

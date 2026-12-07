@@ -63,10 +63,10 @@ A window is eligible when all of these hold.
 | RESIZE-031 | The new position must be clamped so every member keeps at least its minimum width (vertical seam) or height (horizontal seam). |
 | RESIZE-032 | If the clamp bounds cross, the clamped position must be the drag-start position. |
 | RESIZE-033 | The dragged window must not appear in the list of moves. |
-| RESIZE-034 | All members of all seams must be applied in one batch per update. |
+| RESIZE-034 | All members of all seams must be applied in one batch per update, except slow windows (RESIZE-048). |
 | RESIZE-035 | Every window outside the seams must be left unchanged. |
 | RESIZE-036 | A window's minimum must start at the system minimum track size. |
-| RESIZE-037 | If a member's applied size is larger than requested, its minimum must be set to the applied size until Magnetic Borders restarts. |
+| RESIZE-037 | If a member's applied size is larger than requested, its minimum must be set to the applied size until Magnetic Borders restarts. A slow window (RESIZE-048) is not read back after a move, so only Settle and Verify learn its minimum. |
 
 ## Timing
 
@@ -76,10 +76,12 @@ A window is eligible when all of these hold.
 | RESIZE-041 | An update skipped by the throttle must be kept as pending and applied by the Flush timer when the throttle window ends. |
 | RESIZE-042 | A pending frame must never stay unapplied while the mouse is still. |
 | RESIZE-043 | After each location change in Resizing, the Settle timer must be armed at 150 ms. |
-| RESIZE-044 | When Settle fires, the controller must re-read every member, learn minimums for members whose size differs from the last request, re-plan with the dragged window's current frame, and apply the plan only when a member's size differed. |
+| RESIZE-044 | When Settle fires, the controller must re-read every member that is not busy (RESIZE-049), learn minimums for members whose size differs from the last request, re-plan with the dragged window's current frame, and apply the plan only when a member's size differed or a member is busy. |
 | RESIZE-045 | On `MOVESIZEEND` in Resizing, the controller must cancel the timers, apply the final frame, and move the dragged edge to the clamp if it passed it. When that batch teaches a minimum that tightens the clamp (RESIZE-037), the controller must apply once more with the new clamp. |
 | RESIZE-046 | After the final apply, the Verify timer must be armed at 60 ms. |
-| RESIZE-047 | When Verify fires, the controller must re-apply once if the dragged edge is not at the clamp or a member's frame mismatches, then drop the seams. |
+| RESIZE-047 | When Verify fires, the controller must re-apply once if the dragged edge is not at the clamp or the frame of a member that is not busy (RESIZE-049) mismatches, then drop the seams. |
+| RESIZE-048 | A batch that takes longer than 16 ms must mark every window in it slow. The mover must move a slow window on its own with `SWP_ASYNCWINDOWPOS`, so it never holds up the other members. A slow window whose move lands within 20 ms is fast again. |
+| RESIZE-049 | A slow window must have at most one move in flight. A move lands when the window's rect is the request, when the rect changes, or after 250 ms. While a move is in flight, an update during the drag keeps only the newest request, and the window is busy. A final apply (end of drag, Settle, and Verify) sends the newest request at once. |
 
 ## Logging
 

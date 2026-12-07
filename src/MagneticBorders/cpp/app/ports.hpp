@@ -47,6 +47,14 @@ public:
     virtual ~WindowMover() = default;
     /// Applies all moves as one batch and returns the frames read back afterwards (empty for skipped windows).
     virtual std::vector<Move> apply(std::span<const Move> moves) = 0;
+    /// Applies a live update during a drag. Like apply, but a slow window with a move in flight keeps only the newest
+    /// request (RESIZE-049). The default is apply.
+    virtual std::vector<Move> apply_live(std::span<const Move> moves) { return apply(moves); }
+    /// Returns whether a window has a move it has not applied yet (RESIZE-049). The default is false.
+    virtual bool busy(WindowId id) {
+        (void)id;
+        return false;
+    }
 };
 
 /// Port: monotonic millisecond clock. Implemented by win32::SteadyClock.

@@ -68,6 +68,16 @@ using mb::drag_diag::rect_text;
     return "move: SetWindowPos failed hwnd=" + hex_id(id) + " error=" + std::to_string(error);
 }
 
+/// Line for a slow window moved without waiting (RESIZE-048): the requested visual frame.
+[[nodiscard]] inline std::string posted_line(WindowId id, const Rect& requested) {
+    return "move: posted hwnd=" + hex_id(id) + " requested=" + rect_text(requested);
+}
+
+/// Line for a slow window that keeps a live request while its last move is in flight (RESIZE-049).
+[[nodiscard]] inline std::string waiting_line(WindowId id, const Rect& requested) {
+    return "move: waiting hwnd=" + hex_id(id) + " requested=" + rect_text(requested);
+}
+
 /// Line for a window left out of a batch. `reason` is `no-offsets`, `banned` or `hung`.
 [[nodiscard]] inline std::string skip_line(WindowId id, std::string_view reason) {
     return "move: skipped hwnd=" + hex_id(id) + " reason=" + std::string(reason);
