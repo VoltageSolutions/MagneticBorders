@@ -38,6 +38,8 @@ Each kind runs two ways. A held drag goes past the line by half the breakaway di
 
 Consecutive presses alternate between two points 40 px apart, because a press on the spot of the last release within the double-click time is a double-click, which does not start a resize. A press that does not start a resize is tried once more. The soak counts the drags that needed a second press and the drags that failed twice, and goes on. Distances are scaled by the window's DPI, like the engine scales them.
 
+More cases drag windows of other kinds, each on its own thread like another app's window. The DPI cases create the dragged window as per-monitor aware, system aware, or DPI unaware. On a scaled display Windows scales a DPI-unaware window itself, as it does for Device Manager, so the window works in its own coordinates and its positions round to whole pixels of its own scale. On a display at 100 percent these cases behave like the first ones. The slow cases make the dragged window wait `-AttractSlowMs` milliseconds (50 by default) before each move, so it falls behind the cursor like a slow app. One case combines both. `-AttractCases` picks the cases to run, and the table shows the DPI Windows reports for each dragged window.
+
 While a held drag is past the line, a separate thread reads the dragged edge as fast as it can. The table shows the share of readings with the edge off the line and the largest distance. A few readings off the line are a visible settle. A large distance is a jump.
 
 Real mouse moves are relative, so pointer acceleration and the pointer speed would change how far each step goes. For each attraction drag the harness turns acceleration off and sets the speed to 1:1, for this session only, and puts both back after the drag. Some PCs still scale relative movement by the display scale, so before each drag the harness measures how far 100 units move the cursor and sizes its steps to match. The summary names the scale when it is not 1. Simulated drags cannot drive the pointer hook, so the attraction scenario is skipped when drags are simulated.
@@ -69,7 +71,7 @@ Use a quiet machine. Close or minimize other apps, plug in the power, and leave 
     pwsh tests/bench/compare.ps1
     ```
 
-The harness uses the builds in `artifacts/local/x64/` first and `artifacts/<target>/x64/` second. Pass `-CppExe` and `-RustExe` to name other files. Other useful parameters are `-Engines`, `-Runs`, `-Scenarios`, `-IdleSeconds`, `-Drags`, `-Layouts`, `-AttractDrags`, `-SlowMs`, `-SoakDrags`, and `-OutDir`. To run only the attraction checks:
+The harness uses the builds in `artifacts/local/x64/` first and `artifacts/<target>/x64/` second. Pass `-CppExe` and `-RustExe` to name other files. Other useful parameters are `-Engines`, `-Runs`, `-Scenarios`, `-IdleSeconds`, `-Drags`, `-Layouts`, `-AttractDrags`, `-AttractCases`, `-AttractSlowMs`, `-SlowMs`, `-SoakDrags`, and `-OutDir`. To run only the attraction checks:
 
 ```powershell
 pwsh tests/bench/bench.ps1 -Runs 1 -Warmups 0 -Scenarios attract -AttractDrags 5

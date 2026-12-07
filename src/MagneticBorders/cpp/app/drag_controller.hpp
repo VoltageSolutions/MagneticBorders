@@ -166,6 +166,8 @@ private:
     bool pending_{false};
     std::optional<Attraction> attraction_;  // set while Moving without the pointer hook
     std::optional<PointerDrag> pointer_;    // set while Moving with the pointer hook (SNAP-070)
+    std::optional<std::pair<Rect, Point>>
+        grip_start_;  // window and cursor at the drag start (SNAP-079)
     PointerHook* hook_{nullptr};
     bool hook_live_{
         false};         // the hook runs: the cursor is still held (it stops at the button release)

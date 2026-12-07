@@ -1039,12 +1039,12 @@ TEST_F(PointerFixture, AResizeHoldsAFreeEdgeAtTheNextWindow) {  // SNAP-090, SNA
     move_to({200, 250, 420, 450});  // the right edge was grabbed; it has no seam
     EXPECT_EQ(hook.starts, 1);
     EXPECT_TRUE(log.contains("resize start id=1 attract=right"));
-    // The cursor at (300, 260) belongs to the right edge at 420. Moving it 75 px puts the edge 5 px short of window 2
-    // (at 500): the cursor goes 5 px further, so Windows sizes the window up to the line.
-    EXPECT_EQ(pointer(375, 260), (Point{380, 260}));
+    // At the start the cursor at (300, 260) held the right edge at 400 (SNAP-079). Moving it to 395 puts the edge
+    // 5 px short of window 2 (at 500): the cursor goes 5 px further, so Windows sizes the window up to the line.
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
     EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
     // Sideways movement goes through: the top and bottom edges do not follow this drag.
-    EXPECT_EQ(pointer(370, 300), (Point{380, 300}));
+    EXPECT_EQ(pointer(390, 300), (Point{400, 300}));
     EXPECT_TRUE(mover.batches.empty());
     ctl.on_move_size_end(1);
     EXPECT_EQ(hook.stops, 1);
@@ -1056,7 +1056,28 @@ TEST_F(PointerFixture, AResizeAttractsWithCouplingOff) {  // SNAP-090
     ctl.on_move_size_start(1);
     move_to({200, 250, 420, 450});
     EXPECT_EQ(hook.starts, 1);
-    EXPECT_EQ(pointer(375, 260), (Point{380, 260}));
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+}
+
+TEST_F(PointerFixture, TheGripComesFromTheStartOfTheDrag) {  // SNAP-079
+    ctl.on_move_size_start(
+        1);  // the cursor at (300, 260) grabs window 1 (200..400) 100 px right of its left
+    // A slow app: the cursor is 60 px further on when the window first reports, still 10 px from where it started.
+    hook.at = Point{360, 260};
+    move_to({210, 250, 410, 450});
+    // With the grip from the start, the cursor at 395 puts the right edge 5 px short of window 2 (at 500), so it is
+    // pulled in. A grip taken from the late report would put the edge at 445, out of reach.
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+    EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
+}
+
+TEST_F(PointerFixture, WithoutACursorAtTheStartTheGripComesFromTheFirstReport) {  // SNAP-079
+    hook.at.reset();
+    ctl.on_move_size_start(1);
+    hook.at = Point{300, 260};
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
 }
 
 TEST_F(PointerFixture, AResizeIsNotAttractedWithAttractionOff) {  // SNAP-001

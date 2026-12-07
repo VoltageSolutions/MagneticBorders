@@ -26,6 +26,8 @@ struct Drag {
     t0: u64,
     coupling_on: bool,
     attraction_on: bool,
+    /// The window's frame and the cursor at the start of the drag, for the grip (SNAP-079).
+    grip: Option<(Rect, Point)>,
 }
 
 /// How a move drag holds the window: by moving it back after Windows moves it, or by holding the cursor (SNAP-070).
@@ -409,7 +411,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         (cfg.min_w, cfg.min_h) = min;
         let mut attraction = Self::attraction(d, cfg);
         attraction.block_start(&d.start); // SNAP-092
-        let (frame, cursor) = self.start_hook(d.id)?;
+        let (frame, cursor) = self.start_hook(d.id, d.grip)?;
         Some(Box::new(PointerDrag::new(attraction, frame, cursor)))
     }
 
@@ -417,7 +419,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     fn begin_move(&mut self, d: &Drag) -> State {
         self.live.move_drags.set(self.live.move_drags.get() + 1);
         let attraction = Self::attraction(d, self.attraction_config(d));
-        let mode = self.start_pointer(attraction, d.id);
+        let mode = self.start_pointer(attraction, d.id, d.grip);
         let pointer = if matches!(mode, Mode::Pointer(_)) { " pointer" } else { "" };
         self.info_at(d.t0, &format!("move start id={}{pointer}", d.id));
         State::Moving(Box::new(Moving {
@@ -433,22 +435,30 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
 
     /// Starts the pointer hook and hands the attraction to a `PointerDrag`. Falls back to frame mode when there is
     /// no hook, it cannot start, or the cursor cannot be read (SNAP-076).
-    fn start_pointer(&mut self, attraction: Attraction, id: u64) -> Mode {
-        match self.start_hook(id) {
+    fn start_pointer(&mut self, attraction: Attraction, id: u64, grip: Option<(Rect, Point)>) -> Mode {
+        match self.start_hook(id, grip) {
             Some((frame, cursor)) => Mode::Pointer(PointerDrag::new(attraction, frame, cursor)),
             None => Mode::Frame(attraction),
         }
     }
 
-    /// Starts the pointer hook and returns the window's frame and the cursor at that moment. `None` when there is no
-    /// hook, it cannot start, or the cursor cannot be read.
-    fn start_hook(&mut self, id: u64) -> Option<(Rect, Point)> {
-        let frame = self.inventory.frame_of(id)?;
+    /// Starts the pointer hook and returns the window's frame and the cursor for the grip: `grip`, read at the start
+    /// of the drag, when there is one (SNAP-079), else both read now. `None` when there is no hook, it cannot start,
+    /// or the cursor cannot be read.
+    fn start_hook(&mut self, id: u64, grip: Option<(Rect, Point)>) -> Option<(Rect, Point)> {
+        let frame = match grip {
+            Some((frame, _)) => frame,
+            None => self.inventory.frame_of(id)?,
+        };
         let hook = self.hook.as_mut()?;
         if !hook.start() {
             return None;
         }
-        let Some(cursor) = hook.cursor() else {
+        let cursor = match grip {
+            Some((_, cursor)) => Some(cursor),
+            None => hook.cursor(),
+        };
+        let Some(cursor) = cursor else {
             hook.stop();
             return None;
         };
@@ -658,12 +668,20 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
             self.state = State::Ignoring;
             return;
         }
+        // SNAP-079: the grip comes from the window and the cursor at the start, before a slow window can fall behind.
+        let grip = if attraction_on {
+            let frame = self.inventory.frame_of(id);
+            let cursor = self.hook.as_mut().and_then(|h| h.cursor());
+            frame.zip(cursor)
+        } else {
+            None
+        };
         let snap = self.inventory.snapshot(id);
         let t0 = self.clock.now_ms();
         self.state = match snap.windows.iter().find(|w| w.id == id) {
             Some(w) => {
                 let start = w.frame;
-                State::Classifying(Drag { id, start, snap, t0, coupling_on, attraction_on })
+                State::Classifying(Drag { id, start, snap, t0, coupling_on, attraction_on, grip })
             }
             None => State::Ignoring,
         };
@@ -1933,12 +1951,12 @@ mod tests {
         r.move_to(Rect::new(200, 250, 420, 450));
         assert_eq!(r.hook.borrow().starts, 1);
         assert!(r.logged("resize start id=1 attract=right"), "{:?}", r.lines.borrow());
-        // The cursor at (300, 260) belongs to the right edge at 420. Moving it 75 px puts the edge 5 px short of
-        // window 2 (at 500): the cursor goes 5 px further, so Windows sizes the window up to the line.
-        assert_eq!(r.pointer(375, 260), Some(Point { x: 380, y: 260 }));
+        // At the start the cursor at (300, 260) held the right edge at 400 (SNAP-079). Moving it to 395 puts the edge
+        // 5 px short of window 2 (at 500): the cursor goes 5 px further, so Windows sizes the window up to the line.
+        assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
         assert!(r.logged("snap hold right=500 target=edge-to-edge"));
         // Sideways movement goes through: the top and bottom edges do not follow this drag.
-        assert_eq!(r.pointer(370, 300), Some(Point { x: 380, y: 300 }));
+        assert_eq!(r.pointer(390, 300), Some(Point { x: 400, y: 300 }));
         assert!(r.batches.borrow().is_empty());
         r.c.on_move_size_end(1);
         assert_eq!(r.hook.borrow().stops, 1);
@@ -1953,7 +1971,33 @@ mod tests {
         r.c.on_move_size_start(1);
         r.move_to(Rect::new(200, 250, 420, 450));
         assert_eq!(r.hook.borrow().starts, 1);
-        assert_eq!(r.pointer(375, 260), Some(Point { x: 380, y: 260 }));
+        assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
+    }
+
+    #[test]
+    fn the_grip_comes_from_the_start_of_the_drag() {
+        // SNAP-079: the cursor at (300, 260) grabs window 1 (200..400) 100 px right of its left
+        let mut r = move_rig(true);
+        r.c.on_move_size_start(1);
+        // A slow app: the cursor is 60 px further on when the window first reports, still 10 px from where it started.
+        r.hook.borrow_mut().at = Some(Point { x: 360, y: 260 });
+        r.move_to(Rect::new(210, 250, 410, 450));
+        // With the grip from the start, the cursor at 395 puts the right edge 5 px short of window 2 (at 500), so it is
+        // pulled in. A grip taken from the late report would put the edge at 445, out of reach.
+        assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
+        assert!(r.logged("snap hold right=500 target=edge-to-edge"));
+    }
+
+    #[test]
+    fn without_a_cursor_at_the_start_the_grip_comes_from_the_first_report() {
+        // SNAP-079
+        let mut r = move_rig(true);
+        r.hook.borrow_mut().at = None;
+        r.c.on_move_size_start(1);
+        r.hook.borrow_mut().at = Some(Point { x: 300, y: 260 });
+        r.move_to(Rect::new(200, 250, 400, 450));
+        assert_eq!(r.hook.borrow().starts, 1);
+        assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
     }
 
     #[test]

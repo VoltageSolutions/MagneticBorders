@@ -64,6 +64,13 @@ void DragController::on_move_size_start(WindowId id) {
         state_ = State::Ignoring;
         return;
     }
+    // SNAP-079: the grip comes from the window and the cursor at the start, before a slow window can fall behind.
+    grip_start_.reset();
+    if (drag_attraction_ && hook_ != nullptr) {
+        const auto frame = inventory_.frame_of(id);
+        const auto cursor = hook_->cursor();
+        if (frame && cursor) grip_start_ = std::pair{*frame, *cursor};
+    }
     snapshot_ = inventory_.snapshot(id);
     for (auto& w : snapshot_.windows) {
         if (const auto it = learned_min_.find(w.id); it != learned_min_.end()) {
@@ -307,9 +314,11 @@ void DragController::begin_move() {
 
 void DragController::start_pointer() {
     if (hook_ == nullptr || !attraction_) return;
-    const auto frame = inventory_.frame_of(dragged_);
+    // SNAP-079: the window and the cursor read at the start of the drag, when available.
+    const auto frame =
+        grip_start_ ? std::optional{grip_start_->first} : inventory_.frame_of(dragged_);
     if (!frame || !hook_->start(*this)) return;  // SNAP-076: fall back to moving the window back
-    const auto cursor = hook_->cursor();
+    const auto cursor = grip_start_ ? std::optional{grip_start_->second} : hook_->cursor();
     if (!cursor) {
         hook_->stop();
         return;

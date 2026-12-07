@@ -1,4 +1,4 @@
-// PointerDrag: Magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-078). No OS types.
+// PointerDrag: Magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-080). No OS types.
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -28,6 +28,9 @@ struct Observation {
 /// cursor is moved once more (SNAP-078). Single-threaded and pure: the caller supplies the clock.
 class PointerDrag {
 public:
+    /// The smallest grip change a report may make while the cursor moves (SNAP-080).
+    static constexpr int kMinGripStep = 2;
+
     /// Starts from the window's frame and the cursor position at the same moment.
     PointerDrag(Attraction attraction, const Rect& frame, const Point& cursor);
 
@@ -39,8 +42,13 @@ public:
     /// position it was given minus the grip, so the cursor returned by the last move minus `frame` is the grip. When
     /// two reports in a row give the same grip, the free axes take it. A held axis takes it too when the window landed
     /// off its target, and the result then names the cursor position that puts the window on the target. After such a
-    /// correction the axis waits until a report shows the window on the target before it corrects again.
+    /// correction the axis waits until a report shows the window on the target before it corrects again. While the
+    /// cursor moves, a report may change the grip by at most grip_step(), so a window that lags behind the cursor
+    /// does not teach its lag (SNAP-080).
     Observation observe(const Rect& frame);
+    /// The largest grip change a report may make while the cursor moves: half the breakaway distance, and at least
+    /// kMinGripStep (SNAP-080).
+    [[nodiscard]] int grip_step() const noexcept;
     /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner
     /// for a move, or from the grabbed edges for a resize (SNAP-091).
     [[nodiscard]] Point grip() const noexcept {
@@ -65,6 +73,7 @@ private:
     Point cursor_;
     Rect free_;
     std::optional<Point> seen_;
+    std::optional<Point> seen_cursor_;  // the cursor at the last report (SNAP-080)
     bool settling_x_{false};  // a held-axis correction was made and has not been seen to land
     bool settling_y_{false};
 };
