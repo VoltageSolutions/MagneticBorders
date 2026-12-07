@@ -366,11 +366,11 @@ $allAttractCases = @(
     @{ Name = 'resize_window_slow'; Layout = 'apart'; Kind = 'resize'; Awareness = 'pmv2'; Slow = $true; Label = 'resize to a window, slow app' }
     @{ Name = 'move_window_slow_unaware'; Layout = 'apart'; Kind = 'move'; Awareness = 'unaware'; Slow = $true; Label = 'move to a window, slow DPI-unaware app' }
 )
-$attractCases = @($allAttractCases | Where-Object { $AttractCases -contains $_.Name })
+$selectedAttract = @($allAttractCases | Where-Object { $AttractCases -contains $_.Name })
 
 function Measure-Attract($proc, [int]$count, $notes) {
     $metrics = [ordered]@{}
-    foreach ($case in $attractCases) {
+    foreach ($case in $selectedAttract) {
         $name = $case.Name
         if ($case.Awareness) {
             $rig = [MagneticBorders.Bench.Rig]::OpenDragged($case.Layout, $case.Awareness, $(if ($case.Slow) { $AttractSlowMs } else { 0 }))
@@ -595,7 +595,7 @@ function New-Catalog {
         Add-Row "drag_${l}_lag_max_px" "Drag ($l): gap max" 'px' 0
         Add-Row "drag_${l}_disagree_pct" "Drag ($l): samples with a gap" '%' 1
     }
-    foreach ($case in $attractCases) {
+    foreach ($case in $selectedAttract) {
         $n = $case.Name
         $what = $case.Label
         if ($case.Slow) { $what += " ($AttractSlowMs ms)" }
