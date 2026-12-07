@@ -1071,6 +1071,82 @@ TEST_F(PointerFixture, TheGripComesFromTheStartOfTheDrag) {  // SNAP-079
     EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
 }
 
+TEST_F(PointerFixture,
+       AWindowThatDoesNotFollowTheCursorIsSnappedWhenDropped) {  // SNAP-081, SNAP-082
+    begin();                                                     // grip (100, 10)
+    // The window falls 60 px behind the cursor and then further, report after report.
+    EXPECT_EQ(pointer(360, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(pointer(370, 260), std::nullopt);
+    move_to({205, 250, 405, 450});
+    EXPECT_EQ(pointer(380, 260), std::nullopt);
+    move_to({210, 250, 410, 450});
+    // Nothing is held any more: the cursor goes where the mouse sends it, even 5 px short of window 2.
+    EXPECT_EQ(pointer(395, 260), std::nullopt);
+    EXPECT_FALSE(hook.moved);
+    // The window lands 5 px short of window 2 and is put on the line when it is dropped.
+    inv.frames[1] = kNear;
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].id, 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+    EXPECT_TRUE(log.contains("move end id=1 snaps=0 pointer lag dropped"));
+}
+
+TEST_F(PointerFixture, ALaggingWindowDroppedAwayFromALineIsLeftWhereItIs) {  // SNAP-082
+    begin();
+    (void)pointer(360, 260);
+    move_to({200, 250, 400, 450});
+    (void)pointer(370, 260);
+    move_to({205, 250, 405, 450});
+    (void)pointer(380, 260);
+    move_to({210, 250, 410, 450});
+    inv.frames[1] = {240, 250, 440, 450};
+    ctl.on_move_size_end(1);
+    EXPECT_TRUE(mover.batches.empty());
+    EXPECT_TRUE(log.contains("move end id=1 snaps=0 pointer lag"));
+    EXPECT_FALSE(log.contains("dropped"));
+}
+
+TEST_F(PointerFixture, AHeldWindowThatLandsOffTheLineIsPutOnItWhenDropped) {  // SNAP-082
+    begin();
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));  // held on window 2's edge at 500
+    // A slow app shows its window only after the release, 7 px past the line.
+    inv.frames[1] = {307, 250, 507, 450};
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+    EXPECT_TRUE(log.contains("move end id=1 snaps=1 pointer dropped"));
+}
+
+TEST_F(PointerFixture, AFollowingWindowIsNotSnappedWhenDropped) {  // SNAP-075, SNAP-082
+    begin();
+    inv.frames[1] = kNear;
+    ctl.on_move_size_end(1);
+    EXPECT_TRUE(mover.batches.empty());
+}
+
+TEST_F(PointerFixture, AResizeThatDoesNotFollowTheCursorIsSnappedWhenDropped) {  // SNAP-082
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 450});  // the right edge was grabbed at 400 by the cursor at 300
+    // The edge stays at 400 while the cursor goes on: 60 px behind and then further, report after report.
+    EXPECT_EQ(pointer(360, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(pointer(370, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(pointer(380, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    inv.frames[1] = {200, 250, 494, 450};  // 6 px short of window 2
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].id, 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, (Rect{200, 250, 500, 450}));
+    EXPECT_TRUE(log.contains("resize end id=1 ok snaps=0 lag dropped"));
+}
+
 TEST_F(PointerFixture, WithoutACursorAtTheStartTheGripComesFromTheFirstReport) {  // SNAP-079
     hook.at.reset();
     ctl.on_move_size_start(1);

@@ -8,8 +8,8 @@
 namespace mb {
 
 PointerDrag::PointerDrag(Attraction attraction, const Rect& frame, const Point& cursor)
-    : attraction_(std::move(attraction)), frame0_(frame), cursor0_(cursor), cursor_(cursor),
-      free_(frame) {}
+    : attraction_(attraction), fresh_(std::move(attraction)), frame0_(frame), cursor0_(cursor),
+      cursor_(cursor), free_(frame) {}
 
 Rect PointerDrag::with_axis(Rect frame, const Rect& from, bool vertical) noexcept {
     if (vertical) {
@@ -30,18 +30,50 @@ int PointerDrag::grip_step() const noexcept {
     return std::max(attraction_.config().breakaway / 2, kMinGripStep);
 }
 
+std::optional<Rect> PointerDrag::drop(const Rect& frame, std::uint64_t now_ms) const {
+    if (!lagging_ && !attraction_.held()) return std::nullopt;
+    // No speed and no history, so a line within the pull-in distance takes the edge.
+    Attraction fresh = fresh_;
+    const Rect held = fresh.update(frame, now_ms);
+    if (held == frame) return std::nullopt;
+    return held;
+}
+
+int PointerDrag::lag_limit() const noexcept {
+    return std::max(attraction_.config().breakaway * 2, kMinLagPx);
+}
+
 Observation PointerDrag::observe(const Rect& frame) {
     const Point seen{cursor_.x - attraction_.anchor(frame, true),
                      cursor_.y - attraction_.anchor(frame, false)};
     const bool repeated = seen_ && *seen_ == seen;
     seen_ = seen;
-    // SNAP-080: whether the cursor stood still on each axis since the report before.
-    const bool still_x = seen_cursor_ && seen_cursor_->x == cursor_.x;
-    const bool still_y = seen_cursor_ && seen_cursor_->y == cursor_.y;
+    // SNAP-080: whether the cursor stood still on each axis since the report before, and how far it went.
+    const Point travel{seen_cursor_ ? std::abs(cursor_.x - seen_cursor_->x) : 0,
+                       seen_cursor_ ? std::abs(cursor_.y - seen_cursor_->y) : 0};
+    const bool still_x = seen_cursor_ && travel.x == 0;
+    const bool still_y = seen_cursor_ && travel.y == 0;
     seen_cursor_ = cursor_;
+    if (lagging_) return {};
     const bool held_x = attraction_.held_x();
     const bool held_y = attraction_.held_y();
     const Point before = grip();
+    // SNAP-081: a window far off the grip, report after report, does not follow the cursor. A report can trail the
+    // cursor by up to the distance it went since the report before, so that much does not count. A window that
+    // Windows resized for another monitor's DPI really has a new grip (SNAP-080), so it does not count either.
+    const auto& edges = attraction_.config().edges;
+    const bool moving_window = std::ranges::all_of(edges, [](bool e) { return e; });
+    const bool rescaled =
+        moving_window && (frame.width() != frame0_.width() || frame.height() != frame0_.height());
+    const int limit = lag_limit();
+    const bool off =
+        (attraction_.moves_axis(true) && std::abs(seen.x - before.x) > limit + travel.x) ||
+        (attraction_.moves_axis(false) && std::abs(seen.y - before.y) > limit + travel.y);
+    lag_reports_ = off && !rescaled ? lag_reports_ + 1 : 0;
+    if (lag_reports_ >= kLagReports) {
+        lagging_ = true;
+        return {};
+    }
     // SNAP-078: a correction has landed once a report shows the window where the cursor puts it.
     if (!held_x || seen.x == before.x) settling_x_ = false;
     if (!held_y || seen.y == before.y) settling_y_ = false;
@@ -52,10 +84,6 @@ Observation PointerDrag::observe(const Rect& frame) {
     // SNAP-080: a report taken while the window lags behind the cursor shows its lag, not the grip. A change of more
     // than grip_step() counts only when Windows resized a moved window (another monitor's DPI), or, on a free axis,
     // when the cursor stood still since the report before, so the window has caught up.
-    const auto& edges = attraction_.config().edges;
-    const bool moving_window = std::ranges::all_of(edges, [](bool e) { return e; });
-    const bool rescaled =
-        moving_window && (frame.width() != frame0_.width() || frame.height() != frame0_.height());
     const int step = grip_step();
     const bool take_x = rescaled || std::abs(seen.x - before.x) <= step || (!held_x && still_x);
     const bool take_y = rescaled || std::abs(seen.y - before.y) <= step || (!held_y && still_y);
@@ -96,6 +124,10 @@ Observation PointerDrag::observe(const Rect& frame) {
 }
 
 Point PointerDrag::move(const Point& proposed, std::uint64_t now_ms) {
+    if (lagging_) {  // SNAP-081: the cursor goes where the mouse sends it
+        cursor_ = proposed;
+        return proposed;
+    }
     const int dx = proposed.x - cursor_.x;
     const int dy = proposed.y - cursor_.y;
     const bool held_x = attraction_.held_x();

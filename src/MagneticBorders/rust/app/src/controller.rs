@@ -32,8 +32,8 @@ struct Drag {
 
 /// How a move drag holds the window: by moving it back after Windows moves it, or by holding the cursor (SNAP-070).
 enum Mode {
-    Frame(Attraction),
-    Pointer(PointerDrag),
+    Frame(Box<Attraction>),
+    Pointer(Box<PointerDrag>),
 }
 
 /// An active move drag handled by magnetic attraction.
@@ -437,8 +437,8 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     /// no hook, it cannot start, or the cursor cannot be read (SNAP-076).
     fn start_pointer(&mut self, attraction: Attraction, id: u64, grip: Option<(Rect, Point)>) -> Mode {
         match self.start_hook(id, grip) {
-            Some((frame, cursor)) => Mode::Pointer(PointerDrag::new(attraction, frame, cursor)),
-            None => Mode::Frame(attraction),
+            Some((frame, cursor)) => Mode::Pointer(Box::new(PointerDrag::new(attraction, frame, cursor))),
+            None => Mode::Frame(Box::new(attraction)),
         }
     }
 
@@ -543,7 +543,16 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         m.last_held = Some(applied.first().map_or(held, |&(_, f)| f));
     }
 
-    /// Ends a move drag (SNAP-050 to SNAP-052, SNAP-075).
+    /// Puts a window that did not follow the cursor, or that was dropped off the line it was held on, on a line when it
+    /// is dropped (SNAP-082); returns where it went.
+    fn drop_snap(&mut self, p: &PointerDrag, id: u64) -> Option<Rect> {
+        let frame = self.inventory.frame_of(id)?;
+        let held = p.drop_at(frame, self.clock.now_ms())?;
+        self.mover.apply(&[(id, held)]);
+        Some(held)
+    }
+
+    /// Ends a move drag (SNAP-050 to SNAP-052, SNAP-075, SNAP-082).
     fn finish_move(&mut self, m: &mut Moving) {
         let id = m.id;
         let held = match &mut m.mode {
@@ -554,9 +563,18 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             Mode::Frame(a) => a.held().then(|| a.current()),
         };
         let mut applied = false;
+        let mut pointer_tail = String::new();
+        let mut dropped = None;
         match &m.mode {
-            Mode::Pointer(_) => {
-                // SNAP-075: Windows already put the window where the cursor is, so nothing is applied.
+            Mode::Pointer(p) => {
+                // SNAP-075: Windows already put the window where the cursor is, so nothing is applied, unless the
+                // window did not follow the cursor or landed off its held line (SNAP-082).
+                dropped = self.drop_snap(p, id);
+                pointer_tail = format!(
+                    " pointer{}{}",
+                    if p.lagging() { " lag" } else { "" },
+                    if dropped.is_some() { " dropped" } else { "" }
+                );
                 if let Some(hook) = self.hook.as_mut() {
                     hook.stop();
                 }
@@ -578,12 +596,12 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             }
         }
         let tail = match (&m.mode, applied) {
-            (Mode::Pointer(_), _) => " pointer",
+            (Mode::Pointer(_), _) => pointer_tail.as_str(),
             (Mode::Frame(_), true) => " applied",
             (Mode::Frame(_), false) => "",
         };
         self.info_at(m.t0, &format!("move end id={id} snaps={}{tail}", m.snaps));
-        self.inventory.report_move_result(id, held);
+        self.inventory.report_move_result(id, dropped.or(held));
     }
 
     fn on_settle(&mut self) {
@@ -762,13 +780,21 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         if r.id != id {
             return;
         }
-        // SNAP-075: Windows already sized the window to where the cursor is, so the attraction applies nothing.
-        let snaps = if r.pointer.take().is_some() {
+        // SNAP-075: Windows already sized the window to where the cursor is, so the attraction applies nothing, unless
+        // the window did not follow the cursor or landed off its held line (SNAP-082).
+        let mut dropped = None;
+        let snaps = if let Some(p) = r.pointer.take() {
+            dropped = self.drop_snap(&p, id);
             if let Some(hook) = self.hook.as_mut() {
                 hook.stop();
             }
             self.hook_live = false;
-            format!(" snaps={}", r.snaps)
+            format!(
+                " snaps={}{}{}",
+                r.snaps,
+                if p.lagging() { " lag" } else { "" },
+                if dropped.is_some() { " dropped" } else { "" }
+            )
         } else {
             String::new()
         };
@@ -776,7 +802,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
             self.info_at(r.t0, &format!("resize end id={id} ok{snaps}"));
             return;
         }
-        let frame = self.inventory.frame_of(id).unwrap_or(r.latest);
+        let frame = dropped.unwrap_or_else(|| self.inventory.frame_of(id).unwrap_or(r.latest));
         // RESIZE-045: one batch moves the members and puts the dragged edge on the clamp.
         let mut clamps = Self::plan_all(&r.seams, frame).1;
         let mut snapped = Self::clamped_frame(&r.seams, &clamps, frame);
@@ -1986,6 +2012,88 @@ mod tests {
         // pulled in. A grip taken from the late report would put the edge at 445, out of reach.
         assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
         assert!(r.logged("snap hold right=500 target=edge-to-edge"));
+    }
+
+    /// The window falls 60 px behind the cursor and then further, report after report (SNAP-081).
+    fn lag(r: &mut Rig) {
+        assert_eq!(r.pointer(360, 260), None);
+        r.move_to(Rect::new(200, 250, 400, 450));
+        assert_eq!(r.pointer(370, 260), None);
+        r.move_to(Rect::new(205, 250, 405, 450));
+        assert_eq!(r.pointer(380, 260), None);
+        r.move_to(Rect::new(210, 250, 410, 450));
+    }
+
+    #[test]
+    fn a_window_that_does_not_follow_the_cursor_is_snapped_when_dropped() {
+        // SNAP-081, SNAP-082
+        let mut r = move_rig(true);
+        begin(&mut r); // grip (100, 10)
+        lag(&mut r);
+        // Nothing is held any more: the cursor goes where the mouse sends it, even 5 px short of window 2.
+        assert_eq!(r.pointer(395, 260), None);
+        assert_eq!(r.hook.borrow().moved, None);
+        // The window lands 5 px short of window 2 and is put on the line when it is dropped.
+        r.set(1, NEAR);
+        r.c.on_move_size_end(1);
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, HELD)]]);
+        assert!(r.logged("move end id=1 snaps=0 pointer lag dropped"), "{:?}", r.lines.borrow());
+    }
+
+    #[test]
+    fn a_lagging_window_dropped_away_from_a_line_is_left_where_it_is() {
+        // SNAP-082
+        let mut r = move_rig(true);
+        begin(&mut r);
+        lag(&mut r);
+        r.set(1, Rect::new(240, 250, 440, 450));
+        r.c.on_move_size_end(1);
+        assert!(r.batches.borrow().is_empty());
+        assert!(r.logged("move end id=1 snaps=0 pointer lag"));
+        assert!(!r.logged("dropped"));
+    }
+
+    #[test]
+    fn a_held_window_that_lands_off_the_line_is_put_on_it_when_dropped() {
+        // SNAP-082
+        let mut r = move_rig(true);
+        begin(&mut r);
+        // Held on window 2's edge at 500.
+        assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
+        // A slow app shows its window only after the release, 7 px past the line.
+        r.set(1, Rect::new(307, 250, 507, 450));
+        r.c.on_move_size_end(1);
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, HELD)]]);
+        assert!(r.logged("move end id=1 snaps=1 pointer dropped"), "{:?}", r.lines.borrow());
+    }
+
+    #[test]
+    fn a_following_window_is_not_snapped_when_dropped() {
+        // SNAP-075, SNAP-082
+        let mut r = move_rig(true);
+        begin(&mut r);
+        r.set(1, NEAR);
+        r.c.on_move_size_end(1);
+        assert!(r.batches.borrow().is_empty());
+    }
+
+    #[test]
+    fn a_resize_that_does_not_follow_the_cursor_is_snapped_when_dropped() {
+        // SNAP-082: the right edge was grabbed at 400 by the cursor at 300
+        let mut r = move_rig(true);
+        r.c.on_move_size_start(1);
+        r.move_to(Rect::new(200, 250, 420, 450));
+        // The edge stays at 400 while the cursor goes on: 60 px behind and then further, report after report.
+        assert_eq!(r.pointer(360, 260), None);
+        r.move_to(Rect::new(200, 250, 400, 450));
+        assert_eq!(r.pointer(370, 260), None);
+        r.move_to(Rect::new(200, 250, 400, 450));
+        assert_eq!(r.pointer(380, 260), None);
+        r.move_to(Rect::new(200, 250, 400, 450));
+        r.set(1, Rect::new(200, 250, 494, 450)); // 6 px short of window 2
+        r.c.on_move_size_end(1);
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, Rect::new(200, 250, 500, 450))]]);
+        assert!(r.logged("resize end id=1 ok snaps=0 lag dropped"), "{:?}", r.lines.borrow());
     }
 
     #[test]

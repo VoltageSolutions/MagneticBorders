@@ -1,9 +1,13 @@
-//! `PointerDrag`: magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-080). No OS types.
+//! `PointerDrag`: magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-082). No OS types.
 
 use crate::{Attraction, Point, Rect};
 
 /// The smallest grip change a report may make while the cursor moves (SNAP-080).
 pub const MIN_GRIP_STEP: i32 = 2;
+/// The smallest distance a report must be off the grip to count as lag (SNAP-081).
+pub const MIN_LAG_PX: i32 = 16;
+/// Reports in a row that must be off by more than `lag_limit()` before the drag stops holding (SNAP-081).
+pub const LAG_REPORTS: u32 = 2;
 
 /// Returns `frame` with its edges on the vertical axis (left and right) or the horizontal axis taken from `from`.
 fn with_axis(frame: &Rect, from: &Rect, vertical: bool) -> Rect {
@@ -32,6 +36,8 @@ pub struct Observation {
 #[derive(Debug)]
 pub struct PointerDrag {
     attraction: Attraction,
+    /// The attraction as it was at the start, for `drop` (SNAP-082).
+    fresh: Attraction,
     frame0: Rect,
     cursor0: Point,
     cursor: Point,
@@ -39,6 +45,10 @@ pub struct PointerDrag {
     seen: Option<Point>,
     /// The cursor at the last report (SNAP-080).
     seen_cursor: Option<Point>,
+    /// Reports in a row off the grip by more than `lag_limit()` (SNAP-081).
+    lag_reports: u32,
+    /// The window does not follow the cursor (SNAP-081).
+    lagging: bool,
     /// A held-axis correction was made and has not been seen to land.
     settling_x: bool,
     settling_y: bool,
@@ -48,6 +58,7 @@ impl PointerDrag {
     /// Starts from the window's frame and the cursor position at the same moment.
     pub fn new(attraction: Attraction, frame: Rect, cursor: Point) -> Self {
         Self {
+            fresh: attraction.clone(),
             attraction,
             frame0: frame,
             cursor0: cursor,
@@ -55,6 +66,8 @@ impl PointerDrag {
             free: frame,
             seen: None,
             seen_cursor: None,
+            lag_reports: 0,
+            lagging: false,
             settling_x: false,
             settling_y: false,
         }
@@ -72,13 +85,33 @@ impl PointerDrag {
         let seen = Point { x: self.cursor.x - a.anchor(&frame, true), y: self.cursor.y - a.anchor(&frame, false) };
         let repeated = self.seen == Some(seen);
         self.seen = Some(seen);
-        // SNAP-080: whether the cursor stood still on each axis since the report before.
-        let still_x = self.seen_cursor.is_some_and(|c| c.x == self.cursor.x);
-        let still_y = self.seen_cursor.is_some_and(|c| c.y == self.cursor.y);
+        // SNAP-080: whether the cursor stood still on each axis since the report before, and how far it went.
+        let travel = self
+            .seen_cursor
+            .map_or(Point { x: 0, y: 0 }, |c| Point { x: (self.cursor.x - c.x).abs(), y: (self.cursor.y - c.y).abs() });
+        let still_x = self.seen_cursor.is_some() && travel.x == 0;
+        let still_y = self.seen_cursor.is_some() && travel.y == 0;
         self.seen_cursor = Some(self.cursor);
+        if self.lagging {
+            return Observation::default();
+        }
         let held_x = self.attraction.held_x();
         let held_y = self.attraction.held_y();
         let before = self.grip();
+        // SNAP-081: a window far off the grip, report after report, does not follow the cursor. A report can trail the
+        // cursor by up to the distance it went since the report before, so that much does not count. A window that
+        // Windows resized for another monitor's DPI really has a new grip (SNAP-080), so it does not count either.
+        let moving_window = self.attraction.config().edges.iter().all(|&e| e);
+        let rescaled =
+            moving_window && (frame.width() != self.frame0.width() || frame.height() != self.frame0.height());
+        let limit = self.lag_limit();
+        let off = (self.attraction.moves_axis(true) && (seen.x - before.x).abs() > limit + travel.x)
+            || (self.attraction.moves_axis(false) && (seen.y - before.y).abs() > limit + travel.y);
+        self.lag_reports = if off && !rescaled { self.lag_reports + 1 } else { 0 };
+        if self.lag_reports >= LAG_REPORTS {
+            self.lagging = true;
+            return Observation::default();
+        }
         // SNAP-078: a correction has landed once a report shows the window where the cursor puts it.
         if !held_x || seen.x == before.x {
             self.settling_x = false;
@@ -95,9 +128,6 @@ impl PointerDrag {
         // SNAP-080: a report taken while the window lags behind the cursor shows its lag, not the grip. A change of
         // more than `grip_step()` counts only when Windows resized a moved window (another monitor's DPI), or, on a
         // free axis, when the cursor stood still since the report before, so the window has caught up.
-        let moving_window = self.attraction.config().edges.iter().all(|&e| e);
-        let rescaled =
-            moving_window && (frame.width() != self.frame0.width() || frame.height() != self.frame0.height());
         let step = self.grip_step();
         let take_x = rescaled || (seen.x - before.x).abs() <= step || (!held_x && still_x);
         let take_y = rescaled || (seen.y - before.y).abs() <= step || (!held_y && still_y);
@@ -141,6 +171,30 @@ impl PointerDrag {
         (self.attraction.config().breakaway / 2).max(MIN_GRIP_STEP)
     }
 
+    /// How far a report must be off the grip, beyond the cursor's travel since the report before, to count as lag:
+    /// twice the breakaway distance, and at least `MIN_LAG_PX` (SNAP-081).
+    pub fn lag_limit(&self) -> i32 {
+        (self.attraction.config().breakaway * 2).max(MIN_LAG_PX)
+    }
+
+    /// True once `LAG_REPORTS` reports in a row showed the window more than `lag_limit()` off the grip: the window
+    /// does not follow the cursor, so the drag holds nothing and learns nothing more (SNAP-081).
+    pub fn lagging(&self) -> bool {
+        self.lagging
+    }
+
+    /// For a drag that is `lagging()` or holds an edge: where the attraction puts the window dropped at `frame`, as
+    /// if the drag had just reached it, or `None` when that is `frame` itself or neither applies (SNAP-082).
+    pub fn drop_at(&self, frame: Rect, now_ms: u64) -> Option<Rect> {
+        if !self.lagging && !self.attraction.held() {
+            return None;
+        }
+        // No speed and no history, so a line within the pull-in distance takes the edge.
+        let mut fresh = self.fresh.clone();
+        let held = fresh.update(&frame, now_ms);
+        (held != frame).then_some(held)
+    }
+
     /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner for
     /// a move, or from the grabbed edges for a resize (SNAP-091).
     pub fn grip(&self) -> Point {
@@ -149,8 +203,13 @@ impl PointerDrag {
     }
 
     /// Takes the position Windows is about to give the cursor and returns where the cursor must go instead. The
-    /// result equals `proposed` when nothing is held.
+    /// result equals `proposed` when nothing is held, and always once the window does not follow the cursor
+    /// (SNAP-081).
     pub fn move_cursor(&mut self, proposed: Point, now_ms: u64) -> Point {
+        if self.lagging {
+            self.cursor = proposed;
+            return proposed;
+        }
         let dx = proposed.x - self.cursor.x;
         let dy = proposed.y - self.cursor.y;
         let held_x = self.attraction.held_x();
@@ -378,10 +437,11 @@ mod tests {
         let mut r = Rig::new();
         // The cursor goes to 250, where the window belongs at 200.
         r.nudge(100, 0);
-        // A slow app trails the cursor by a steady 130 px while both move, so two reports in a row agree.
-        r.d.observe(Rect::new(120, 400, 220, 500));
+        // A slow app trails the cursor by a steady 30 px while both move, so two reports in a row agree.
+        r.d.observe(Rect::new(170, 400, 270, 500));
         r.nudge(10, 0); // cursor 260
-        assert_eq!(r.d.observe(Rect::new(130, 400, 230, 500)).grip, None);
+        assert_eq!(r.d.observe(Rect::new(180, 400, 280, 500)).grip, None);
+        assert!(!r.d.lagging());
         assert_eq!(r.d.grip(), pt(50, 10));
         // Pulled in to the left screen edge with the grip from the start, not the lag.
         assert_eq!(r.nudge(-205, 0), pt(50, 410));
@@ -434,6 +494,93 @@ mod tests {
         let seen = r.d.observe(Rect::new(60, 400, 160, 500));
         assert_eq!(seen, Observation::default());
         assert_eq!(r.d.cursor(), pt(50, 410));
+    }
+
+    #[test]
+    fn the_lag_limit_is_twice_the_breakaway() {
+        // SNAP-081
+        assert_eq!(Rig::new().d.lag_limit(), 48);
+        let cfg = AttractionConfig { pull_in: 0, breakaway: 0, ..AttractionConfig::default() };
+        let d = PointerDrag::new(Attraction::from_frames(cfg, &[], WORK, SideTargets::default()), FRAME, GRAB);
+        assert_eq!(d.lag_limit(), MIN_LAG_PX);
+    }
+
+    /// A rig whose window fell 70 px behind the cursor in two reports in a row.
+    fn lagging_rig() -> Rig {
+        let mut r = Rig::new();
+        // The cursor goes to 250, where the window belongs at 200.
+        r.nudge(100, 0);
+        r.d.observe(Rect::new(130, 400, 230, 500));
+        assert!(!r.d.lagging());
+        // The cursor goes to 260.
+        r.nudge(10, 0);
+        assert_eq!(r.d.observe(Rect::new(140, 400, 240, 500)), Observation::default());
+        assert!(r.d.lagging());
+        r
+    }
+
+    #[test]
+    fn a_window_far_behind_the_cursor_stops_the_hold() {
+        // SNAP-081: from now on the cursor goes where the mouse sends it, even next to the screen edge, and nothing
+        // is learned.
+        let mut r = lagging_rig();
+        assert_eq!(r.nudge(-205, 0), pt(55, 410));
+        assert!(!r.d.attraction().held_x());
+        r.d.observe(Rect::new(5, 400, 105, 500));
+        assert_eq!(r.d.observe(Rect::new(5, 400, 105, 500)).grip, None);
+        assert_eq!(r.d.grip(), pt(50, 10));
+    }
+
+    #[test]
+    fn a_lagging_drag_puts_the_dropped_window_on_a_line() {
+        // SNAP-082: nothing held and not lagging, so the window is under the cursor.
+        assert_eq!(Rig::new().d.drop_at(Rect::new(5, 400, 105, 500), 1000), None);
+        let r = lagging_rig();
+        // Dropped 5 px from the left screen edge: put on it. Dropped far from every line: left where it is.
+        assert_eq!(r.d.drop_at(Rect::new(5, 400, 105, 500), 1000), Some(Rect::new(0, 400, 100, 500)));
+        assert_eq!(r.d.drop_at(Rect::new(300, 400, 400, 500), 1000), None);
+    }
+
+    #[test]
+    fn a_held_window_dropped_off_its_line_is_put_on_it() {
+        // SNAP-082: held at x = 0
+        let mut r = Rig::new();
+        r.nudge(-90, 0);
+        assert_eq!(r.d.drop_at(Rect::new(7, 400, 107, 500), 1000), Some(Rect::new(0, 400, 100, 500)));
+        assert_eq!(r.d.drop_at(Rect::new(0, 400, 100, 500), 1000), None); // already on the line
+    }
+
+    #[test]
+    fn a_late_report_during_a_fast_move_is_not_lag() {
+        // SNAP-081: each report shows the window where the cursor was 60 px earlier.
+        let mut r = Rig::new();
+        r.d.observe(FRAME);
+        r.nudge(60, 0);
+        r.d.observe(FRAME);
+        r.nudge(60, 0);
+        r.d.observe(Rect::new(160, 400, 260, 500));
+        assert!(!r.d.lagging());
+    }
+
+    #[test]
+    fn one_report_far_off_is_not_lag() {
+        // SNAP-081
+        let mut r = Rig::new();
+        r.nudge(100, 0);
+        r.d.observe(Rect::new(130, 400, 230, 500));
+        r.d.observe(Rect::new(200, 400, 300, 500)); // the window caught up
+        r.d.observe(Rect::new(130, 400, 230, 500));
+        assert!(!r.d.lagging());
+    }
+
+    #[test]
+    fn a_rescaled_window_is_not_lag() {
+        // SNAP-080, SNAP-081
+        let mut r = Rig::new();
+        r.nudge(100, 0);
+        r.d.observe(Rect::new(130, 400, 255, 525));
+        r.d.observe(Rect::new(130, 400, 255, 525));
+        assert!(!r.d.lagging());
     }
 
     #[test]

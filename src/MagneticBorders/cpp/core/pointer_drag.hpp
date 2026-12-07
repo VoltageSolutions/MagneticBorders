@@ -1,4 +1,4 @@
-// PointerDrag: Magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-080). No OS types.
+// PointerDrag: Magnetic attraction driven by the mouse cursor during a move (SNAP-070 to SNAP-082). No OS types.
 #pragma once
 #include <cstdint>
 #include <optional>
@@ -30,12 +30,17 @@ class PointerDrag {
 public:
     /// The smallest grip change a report may make while the cursor moves (SNAP-080).
     static constexpr int kMinGripStep = 2;
+    /// The smallest distance a report must be off the grip to count as lag (SNAP-081).
+    static constexpr int kMinLagPx = 16;
+    /// Reports in a row that must be off by more than lag_limit() before the drag stops holding (SNAP-081).
+    static constexpr int kLagReports = 2;
 
     /// Starts from the window's frame and the cursor position at the same moment.
     PointerDrag(Attraction attraction, const Rect& frame, const Point& cursor);
 
     /// Takes the position Windows is about to give the cursor and returns where the cursor must go instead. The
-    /// result equals `proposed` when nothing is held.
+    /// result equals `proposed` when nothing is held, and always once the window does not follow the cursor
+    /// (SNAP-081).
     [[nodiscard]] Point move(const Point& proposed, std::uint64_t now_ms);
 
     /// Learns the grip from where Windows put the window (SNAP-077, SNAP-078). Windows puts the window at the cursor
@@ -49,6 +54,15 @@ public:
     /// The largest grip change a report may make while the cursor moves: half the breakaway distance, and at least
     /// kMinGripStep (SNAP-080).
     [[nodiscard]] int grip_step() const noexcept;
+    /// How far a report must be off the grip, beyond the cursor's travel since the report before, to count as lag:
+    /// twice the breakaway distance, and at least kMinLagPx (SNAP-081).
+    [[nodiscard]] int lag_limit() const noexcept;
+    /// True once kLagReports reports in a row showed the window more than lag_limit() off the grip: the window does
+    /// not follow the cursor, so the drag holds nothing and learns nothing more (SNAP-081).
+    [[nodiscard]] bool lagging() const noexcept { return lagging_; }
+    /// For a drag that is lagging() or holds an edge: where the attraction puts the window dropped at `frame`, as if
+    /// the drag had just reached it, or nullopt when that is `frame` itself or neither applies (SNAP-082).
+    [[nodiscard]] std::optional<Rect> drop(const Rect& frame, std::uint64_t now_ms) const;
     /// The grip the cursor positions are worked out with: the cursor's offset from the window's top-left corner
     /// for a move, or from the grabbed edges for a resize (SNAP-091).
     [[nodiscard]] Point grip() const noexcept {
@@ -68,12 +82,15 @@ public:
 
 private:
     Attraction attraction_;
+    Attraction fresh_;  // the attraction as it was at the start, for drop() (SNAP-082)
     Rect frame0_;
     Point cursor0_;
     Point cursor_;
     Rect free_;
     std::optional<Point> seen_;
     std::optional<Point> seen_cursor_;  // the cursor at the last report (SNAP-080)
+    int lag_reports_{0};  // reports in a row off the grip by more than lag_limit() (SNAP-081)
+    bool lagging_{false};
     bool settling_x_{false};  // a held-axis correction was made and has not been seen to land
     bool settling_y_{false};
 };

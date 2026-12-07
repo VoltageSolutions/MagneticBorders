@@ -112,6 +112,8 @@ private:
     void start_pointer();
     void stop_pointer();
     void observe_pointer(const Rect& frame);
+    // Puts a window that did not follow the cursor, or that was dropped off its held line, on a line (SNAP-082).
+    std::optional<Rect> drop_snap(WindowId id);
     [[nodiscard]] Attraction* active_attraction();
     void on_move(const Rect& frame);
     void finish_move(WindowId id);
