@@ -15,7 +15,7 @@ thiserror = "=2.0.21"
 anyhow = "=1.0.105"
 serde = { version = "=1.0.229", features = ["derive"] }
 # preserve_order keeps the key order of settings.json when the tray toggle rewrites it.
-serde_json = { version = "=1.0.154", features = ["preserve_order"] }
+serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
