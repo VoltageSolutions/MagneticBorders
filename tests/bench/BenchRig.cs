@@ -204,6 +204,10 @@ namespace MagneticBorders.Bench
         public double DurationMs;
         public int MaxTravelPx;
         public int[] Gaps = new int[0];
+        /// <summary>With a slow window: the worst gap of the other neighbors per sample.</summary>
+        public int[] FastGaps = new int[0];
+        /// <summary>With a slow window: the slow window's own gap per sample.</summary>
+        public int[] SlowGaps = new int[0];
     }
 
     /// <summary>The outcome of one Magnetic attraction drag.</summary>
@@ -253,7 +257,10 @@ namespace MagneticBorders.Bench
         private const uint MouseVirtualDesk = 0x4000;
         private const uint MouseAbsolute = 0x8000;
 
+        private const uint WmWindowPosChanging = 0x0046;
         private static readonly Native.WndProc s_proc = DefProc;
+        private static readonly Native.WndProc s_slowProc = SlowProc;
+        private static int s_slowMs;
         private readonly string _layout;
         private static int s_count;
         private readonly string _className = "MbBenchWindow" + Process.GetCurrentProcess().Id + "_" + Interlocked.Increment(ref s_count);
@@ -269,12 +276,20 @@ namespace MagneticBorders.Bench
         private Native.RECT _work;
         private Thread _thread;
         private uint _threadId;
+        private readonly int _slowMs;
+        private int _slowIndex = -1;
+        private Thread _slowThread;
+        private uint _slowThreadId;
         private Exception _error;
 
-        private Rig(string layout)
+        private Rig(string layout, int slowMs)
         {
             _layout = layout;
+            _slowMs = slowMs;
         }
+
+        /// <summary>The index of the slow window, or -1 when no window is slow.</summary>
+        public int SlowWindow { get { return _slowIndex; } }
 
         /// <summary>
         /// When true, Drag does not use the mouse. It announces the start and the end of a resize with NotifyWinEvent
@@ -303,8 +318,19 @@ namespace MagneticBorders.Bench
         /// <summary>Creates the windows of a layout: pair, row3, grid, apart, or edge. Throws RigException when no window can be created.</summary>
         public static Rig Open(string layout)
         {
+            return Open(layout, 0);
+        }
+
+        /// <summary>
+        /// Like <see cref="Open(string)"/>, with the last window on the dragged seam made slow when <paramref name="slowMs"/>
+        /// is above 0 and the seam has at least two other windows. The slow window runs on its own thread, like another
+        /// app, and waits <paramref name="slowMs"/> milliseconds in WM_WINDOWPOSCHANGING before each move or resize, like
+        /// a busy app such as Explorer. Anything that moves it waits that long for it.
+        /// </summary>
+        public static Rig Open(string layout, int slowMs)
+        {
             TrySetDpiAware();
-            var rig = new Rig(layout);
+            var rig = new Rig(layout, Math.Max(0, slowMs));
             rig._thread = new Thread(rig.Run) { IsBackground = true, Name = "MbBenchWindows" };
             rig._thread.Start();
             if (!rig._ready.Wait(15000))
@@ -321,6 +347,12 @@ namespace MagneticBorders.Bench
         /// <summary>Closes the windows and ends the window thread.</summary>
         public void Dispose()
         {
+            if (_slowThread != null && _slowThreadId != 0)
+            {
+                Native.PostThreadMessage(_slowThreadId, WmQuit, IntPtr.Zero, IntPtr.Zero);
+                _slowThread.Join(3000);
+                _slowThread = null;
+            }
             if (_thread != null && _threadId != 0)
             {
                 Native.PostThreadMessage(_threadId, WmQuit, IntPtr.Zero, IntPtr.Zero);
@@ -384,6 +416,8 @@ namespace MagneticBorders.Bench
             Native.GetWindowRect(_windows[0], out outer);
 
             var gaps = new List<int>(4096);
+            var fastGaps = new List<int>(4096);
+            var slowGaps = new List<int>(4096);
             int maxTravel = 0;
             bool sampling = false;
             bool stop = false;
@@ -396,7 +430,15 @@ namespace MagneticBorders.Bench
                         int dragged = Visible(_windows[0]).Right;
                         int travel = Math.Abs(dragged - startEdge);
                         if (travel > maxTravel) { maxTravel = travel; }
-                        if (recordLag) { gaps.Add(WorstGap(dragged)); }
+                        if (recordLag)
+                        {
+                            gaps.Add(WorstGap(dragged, -1));
+                            if (_slowIndex >= 0)
+                            {
+                                fastGaps.Add(WorstGap(dragged, _slowIndex));
+                                slowGaps.Add(GapOf(_slowIndex, dragged));
+                            }
+                        }
                     }
                     Thread.Sleep(recordLag ? 1 : 3);
                 }
@@ -461,7 +503,7 @@ namespace MagneticBorders.Bench
             {
                 throw new RigException("the dragged window did not follow the injected mouse input (moved " + maxTravel + " px; " + diagnostics + ")");
             }
-            return new DragResult { Steps = offsets.Count, DurationMs = durationMs, MaxTravelPx = maxTravel, Gaps = gaps.ToArray() };
+            return new DragResult { Steps = offsets.Count, DurationMs = durationMs, MaxTravelPx = maxTravel, Gaps = gaps.ToArray(), FastGaps = fastGaps.ToArray(), SlowGaps = slowGaps.ToArray() };
         }
 
         /// <summary>
@@ -634,17 +676,73 @@ namespace MagneticBorders.Bench
             try { Native.SetProcessDpiAwarenessContext(new IntPtr(-4)); } catch (EntryPointNotFoundException) { }
         }
 
-        private int WorstGap(int draggedEdge)
+        // The largest gap between the dragged edge and a seam member's edge, leaving out window `skip` (-1 for none).
+        private int WorstGap(int draggedEdge, int skip)
         {
             int worst = 0;
             for (int k = 0; k < _members.Length; k++)
             {
-                Native.RECT r = Visible(_windows[_members[k]]);
-                int edge = _memberLeft[k] ? r.Left : r.Right;
-                int gap = Math.Abs(edge - draggedEdge);
+                if (_members[k] == skip) { continue; }
+                int gap = GapOf(_members[k], draggedEdge);
                 if (gap > worst) { worst = gap; }
             }
             return worst;
+        }
+
+        // The gap between the dragged edge and the seam edge of window `index`.
+        private int GapOf(int index, int draggedEdge)
+        {
+            int k = Array.IndexOf(_members, index);
+            Native.RECT r = Visible(_windows[index]);
+            int edge = _memberLeft[k] ? r.Left : r.Right;
+            return Math.Abs(edge - draggedEdge);
+        }
+
+        private static IntPtr SlowProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
+        {
+            // WINDOWPOS: hwnd, hwndInsertAfter, x, y, cx, cy, flags. Wait unless the change neither moves nor sizes.
+            if (msg == WmWindowPosChanging && lParam != IntPtr.Zero)
+            {
+                int flags = Marshal.ReadInt32(lParam, (2 * IntPtr.Size) + 16);
+                if ((flags & (int)(SwpNoMove | SwpNoSize)) != (int)(SwpNoMove | SwpNoSize))
+                {
+                    Thread.Sleep(Volatile.Read(ref s_slowMs));
+                }
+            }
+            return Native.DefWindowProc(hwnd, msg, wParam, lParam);
+        }
+
+        // Creates window `index` on its own thread with a message loop, so it behaves like another app's window.
+        private IntPtr CreateSlowWindow(int index, Native.RECT t, IntPtr instance)
+        {
+            IntPtr created = IntPtr.Zero;
+            Exception failure = null;
+            var ready = new ManualResetEventSlim(false);
+            _slowThread = new Thread(() =>
+            {
+                _slowThreadId = Native.GetCurrentThreadId();
+                IntPtr h = Native.CreateWindowEx(0, _className + "Slow", "MB Bench " + (index + 1) + " (slow)", 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+                if (h == IntPtr.Zero)
+                {
+                    failure = new InvalidOperationException("CreateWindowEx failed for the slow window (error " + Marshal.GetLastWin32Error() + ")");
+                    ready.Set();
+                    return;
+                }
+                Native.ShowWindow(h, 4);
+                created = h;
+                ready.Set();
+                Native.MSG msg;
+                while (Native.GetMessage(out msg, IntPtr.Zero, 0, 0) > 0)
+                {
+                    Native.TranslateMessage(ref msg);
+                    Native.DispatchMessage(ref msg);
+                }
+                Native.DestroyWindow(h);
+            }) { IsBackground = true, Name = "MbBenchSlowWindow" };
+            _slowThread.Start();
+            if (!ready.Wait(15000)) { throw new InvalidOperationException("timed out creating the slow window"); }
+            if (failure != null) { throw failure; }
+            return created;
         }
 
         private Native.RECT Visible(IntPtr hwnd)
@@ -811,15 +909,31 @@ namespace MagneticBorders.Bench
                 {
                     throw new InvalidOperationException("RegisterClassEx failed (error " + Marshal.GetLastWin32Error() + ")");
                 }
+                wc.lpfnWndProc = s_slowProc;
+                wc.lpszClassName = _className + "Slow";
+                if (Native.RegisterClassEx(ref wc) == 0)
+                {
+                    throw new InvalidOperationException("RegisterClassEx failed (error " + Marshal.GetLastWin32Error() + ")");
+                }
                 Native.RECT work;
                 if (!Native.SystemParametersInfo(0x0030, 0, out work, 0))
                 {
                     throw new InvalidOperationException("SystemParametersInfo failed (error " + Marshal.GetLastWin32Error() + ")");
                 }
                 BuildLayout(work);
+                if (_slowMs > 0 && _members.Length >= 2)
+                {
+                    _slowIndex = _members[_members.Length - 1];
+                    Volatile.Write(ref s_slowMs, _slowMs);
+                }
                 for (int i = 0; i < _targets.Length; i++)
                 {
                     Native.RECT t = _targets[i];
+                    if (i == _slowIndex)
+                    {
+                        _windows.Add(CreateSlowWindow(i, t, instance));
+                        continue;
+                    }
                     IntPtr h = Native.CreateWindowEx(0, _className, "MB Bench " + (i + 1), 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
                     if (h == IntPtr.Zero)
                     {
@@ -847,8 +961,12 @@ namespace MagneticBorders.Bench
                 Native.TranslateMessage(ref msg);
                 Native.DispatchMessage(ref msg);
             }
-            foreach (IntPtr h in _windows) { Native.DestroyWindow(h); }
+            for (int i = 0; i < _windows.Count; i++)
+            {
+                if (i != _slowIndex) { Native.DestroyWindow(_windows[i]); }
+            }
             Native.UnregisterClass(_className, instance);
+            Native.UnregisterClass(_className + "Slow", instance);
         }
 
         // Window rect minus visible frame, per side, so a visible rect can be turned into a SetWindowPos rect.
