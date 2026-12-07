@@ -57,9 +57,18 @@ You can reconfigure this in Advanced System Properties.
 
 ## Elevated administrative applications
 
-Windows blocks a normal program from moving an application window elevated to administrator. Windows "refuses" Magnetic Borders from changing the app window's size. When this happens, MB selects this app as excluded until MB restarts. The other windows keep working.
+Windows blocks a normal program from moving or resizing the windows of an app that runs as administrator (elevated). Magnetic Borders runs as a normal program, so for an elevated window:
 
-To couple an elevated window, you must elevate Magnetic Borders. This is risky and I don't recommend it.
+- When you resize a neighbor, the elevated window does not resize with it, and a gap opens between them.
+- When you drag the elevated window, it does not snap to other windows or to the edges of the screen.
+- When you resize the elevated window itself, its neighbors still resize with it, because Windows resizes the elevated window and Magnetic Borders only moves the others.
+- Other windows still snap to the elevated window's edges.
+
+The first time Windows refuses a move, Magnetic Borders leaves that window out until it restarts, so it does not keep trying. The other windows keep working.
+
+Some apps run elevated without a prompt, depending on how you start them: Device Manager and other Microsoft Management Console (`mmc.exe`) tools, Task Manager, and Registry Editor are common examples. The **Elevated** column in Task Manager may not show this. With [detailed logging](#turn-on-detailed-logging) on, a refused window writes `move: SetWindowPos failed hwnd=... error=5` (error 5 is "access denied"), then `move: skipped hwnd=... reason=banned`.
+
+To couple and snap elevated windows, start Magnetic Borders with **Run as administrator**. Everything then works with elevated windows too. I don't recommend it as a habit, because any bug would then run with administrator rights. A version that can do this without running as administrator is on the roadmap.
 
 ## A window snaps past an edge, or doesn't snap
 

@@ -103,6 +103,9 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-093 | A line that would leave the window narrower or shorter than its minimum size, including a learned minimum (RESIZE-037), must not hold. |
 | SNAP-094 | When the pointer hook cannot be installed, a resize must not be attracted. |
 
+??? note "Edge cases"
+    - A window of an elevated app, while Magnetic Borders is not elevated, does not follow the held cursor, and the move of SNAP-082 fails with access denied, which excludes the window (RESIZE-008). Such a window is not attracted. Other windows are still attracted to its edges.
+
 ## Test cases
 
 The snap trap (SNAP-044): two windows leave a slot exactly as wide as the dragged window, for example two windows at the left and right thirds of the screen and a third window as wide as the middle third. Drag the third window into the slot so it snaps to both sides, then keep dragging it left or right. It must move with the mouse and leave the slot. It must never jump back into the slot or shake. A slot a few pixels wider than the window must behave the same. The unit tests `AWindowThatFitsASlotCanBeDraggedOut` (C++) and `a_window_that_fits_a_slot_can_be_dragged_out` (Rust), and their narrower-window and per-axis variants, run this case in CI.

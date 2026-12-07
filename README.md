@@ -31,6 +31,10 @@ It's my long-term hope that this application would be considered for addition to
 
 **Magnetic attraction** snaps a window you are moving to a nearby window border, or the edge of your monitor. This mimics the app edge detection of macOS.
 
+## Known limitation: apps running as administrator
+
+Windows does not let a normal app move or resize the windows of an app that runs as administrator (elevated). Magnetic Borders runs as a normal app, so it cannot resize those windows along with their neighbors, and they do not snap when you drag them. Other windows still resize and snap next to them. Some apps run elevated without asking, depending on how you start them, for example Device Manager and other Microsoft Management Console tools, Task Manager, and Registry Editor. See [Elevated administrative applications](https://VoltageSolutions.github.io/MagneticBorders/troubleshooting/#elevated-administrative-applications) for details and the workaround.
+
 ## Installation
 
 Download the latest [release](https://github.com/VoltageSolutions/MagneticBorders/releases) and pick one:
