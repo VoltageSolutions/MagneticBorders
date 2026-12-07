@@ -818,19 +818,40 @@ namespace MagneticBorders.Bench
             {
                 var p = new Native.POINT { X = x, Y = y };
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
-                if (HitTest(hwnd, p) == HtRight) { return p; }
+                if (Hits(hwnd, p, HtRight)) { return p; }
             }
-            throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered)");
+            throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = v.Right + 2, Y = y }) + ")");
         }
 
-        // Asks the window what is at screen point `p`. A window that Windows scales works in its own coordinates, so the
-        // point is converted to them first.
+        // Asks the window what is at screen point `p` with WM_NCHITTEST.
         private static long HitTest(IntPtr hwnd, Native.POINT p)
+        {
+            IntPtr lParam = new IntPtr((p.Y << 16) | (p.X & 0xFFFF));
+            return Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64();
+        }
+
+        // The same point in the window's own coordinates. A window that Windows scales (one that is not per-monitor
+        // aware, on a scaled display) works in them; for other windows it is the same point.
+        private static Native.POINT Logical(IntPtr hwnd, Native.POINT p)
         {
             Native.POINT q = p;
             Native.PhysicalToLogicalPointForPerMonitorDPI(hwnd, ref q);
-            IntPtr lParam = new IntPtr((q.Y << 16) | (q.X & 0xFFFF));
-            return Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64();
+            return q;
+        }
+
+        // Whether the window answers `want` for screen point `p`, asked with the point as it is or in the window's own
+        // coordinates, since whether Windows converts the point of a sent WM_NCHITTEST differs by window.
+        private static bool Hits(IntPtr hwnd, Native.POINT p, long want)
+        {
+            return HitTest(hwnd, p) == want || HitTest(hwnd, Logical(hwnd, p)) == want;
+        }
+
+        // What the window answers at `p`, both ways, to explain a failed search.
+        private static string HitReport(IntPtr hwnd, Native.POINT p)
+        {
+            Native.POINT q = Logical(hwnd, p);
+            return "window dpi " + Native.GetDpiForWindow(hwnd) + ", hit test at " + p.X + "," + p.Y + " is " + HitTest(hwnd, p)
+                + ", at " + q.X + "," + q.Y + " is " + HitTest(hwnd, q);
         }
 
         // Brings the first window to the front, puts the cursor on its right border (or its title bar), and checks
@@ -864,9 +885,9 @@ namespace MagneticBorders.Bench
             {
                 var p = new Native.POINT { X = x, Y = y };
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
-                if (HitTest(hwnd, p) == HtCaption) { return p; }
+                if (Hits(hwnd, p, HtCaption)) { return p; }
             }
-            throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered)");
+            throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = x, Y = v.Top + 12 }) + ")");
         }
 
         // Cursor pixels per unit of relative movement on one axis, measured with the button up, then the cursor goes
