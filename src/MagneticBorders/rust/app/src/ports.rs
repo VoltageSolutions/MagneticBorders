@@ -35,6 +35,15 @@ pub trait WindowInventory {
 pub trait WindowMover {
     /// Applies all moves in one batch; returns frames actually applied (read back).
     fn apply(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)>;
+    /// Applies a live update during a drag. Like `apply`, but a slow window with a move in flight keeps only the
+    /// newest request (RESIZE-049). The default is `apply`.
+    fn apply_live(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
+        self.apply(moves)
+    }
+    /// Whether a window has a move it has not applied yet (RESIZE-049). The default is false.
+    fn busy(&mut self, _id: u64) -> bool {
+        false
+    }
 }
 
 /// Monotonic millisecond clock, used for throttling and log timestamps.

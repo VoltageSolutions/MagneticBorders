@@ -18,6 +18,9 @@
              the edge must end on the line, or goes twice as far, so it must end off the line, under the cursor. Reports the
              share of drags that ended right, how often and how far a held edge left the line, and engine CPU per drag.
              A drag that ends wrong is an error. Pointer acceleration is off and the pointer speed 1:1 during each drag.
+    slow     Drags on the grid layout with one neighbor that waits -SlowMs in WM_WINDOWPOSCHANGING before each move,
+             like a busy app such as Explorer. Reports the gap of the other neighbors and of the slow one separately, so
+             it shows whether one slow window holds up the rest of the seam.
     soak     Many short drags; reports the slope of private bytes, handles, GDI, and USER objects per 1,000 drags.
     size     Exe and folder size on disk.
 
@@ -42,6 +45,8 @@
   pwsh tests/bench/bench.ps1 -Engines cpp,rust -Scenarios idle,size
 .EXAMPLE
   pwsh tests/bench/bench.ps1 -Runs 1 -Warmups 0 -Scenarios attract -AttractDrags 5
+.EXAMPLE
+  pwsh tests/bench/bench.ps1 -Runs 3 -Warmups 0 -Scenarios slow -SlowMs 50
 #>
 [CmdletBinding()]
 param(
@@ -52,7 +57,7 @@ param(
     [ValidateSet('x64', 'arm64')][string]$Arch = $(if ($env:PROCESSOR_ARCHITECTURE -eq 'ARM64') { 'arm64' } else { 'x64' }),
     [ValidateRange(1, 100)][int]$Runs = 5,
     [ValidateRange(0, 10)][int]$Warmups = 1,
-    [string[]]$Scenarios = @('startup', 'idle', 'drag', 'attract', 'soak', 'size'),
+    [string[]]$Scenarios = @('startup', 'idle', 'drag', 'attract', 'slow', 'soak', 'size'),
     [int]$IdleSeconds = 300,
     [int]$Drags = 20,
     [string[]]$Layouts = @('pair', 'grid'),
@@ -61,6 +66,7 @@ param(
     [int]$StepPx = 4,
     [int]$StepMs = 8,
     [int]$AttractDrags = 10,
+    [ValidateRange(1, 1000)][int]$SlowMs = 50,
     [int]$SoakDrags = 2000,
     [int]$SoakPoints = 20,
     [string]$OutDir,
@@ -74,7 +80,7 @@ function Split-List([string[]]$values, [string[]]$allowed, [string]$name) {
     return , $list
 }
 $Engines = Split-List $Engines @('cpp', 'rust') 'Engines'
-$Scenarios = Split-List $Scenarios @('startup', 'idle', 'drag', 'attract', 'soak', 'size') 'Scenarios'
+$Scenarios = Split-List $Scenarios @('startup', 'idle', 'drag', 'attract', 'slow', 'soak', 'size') 'Scenarios'
 $Layouts = Split-List $Layouts @('pair', 'row3', 'grid') 'Layouts'
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -231,8 +237,8 @@ function Measure-Idle($proc, [int]$seconds) {
 $script:InputMode = 'mouse'
 $script:InputNote = $null
 
-function Open-Rig([string]$layout) {
-    $rig = [MagneticBorders.Bench.Rig]::Open($layout)
+function Open-Rig([string]$layout, [int]$slowMs = 0) {
+    $rig = [MagneticBorders.Bench.Rig]::Open($layout, $slowMs)
     $rig.Simulated = ($script:InputMode -eq 'simulated')
     return $rig
 }
@@ -291,6 +297,42 @@ function Measure-Drag($proc, [string]$layout, [int]$count) {
         $metrics["drag_${layout}_lag_max_px"] = $lag.Max
         $metrics["drag_${layout}_disagree_pct"] = $lag.DisagreePct
         $metrics["drag_${layout}_lag_samples"] = $lag.Samples
+    }
+    return $metrics
+}
+
+# Drags on the grid with one slow neighbor. The fast gap is the worst gap of the other neighbors per sample.
+function Measure-Slow($proc, [int]$count) {
+    $metrics = [ordered]@{}
+    $rig = Open-Rig 'grid' $SlowMs
+    try {
+        if ($rig.SlowWindow -lt 0) { throw 'the grid layout has no slow window' }
+        $cpuBefore = Get-CpuMs $proc
+        $fast = [System.Collections.Generic.List[int]]::new()
+        $slow = [System.Collections.Generic.List[int]]::new()
+        $durations = [System.Collections.Generic.List[double]]::new()
+        for ($i = 0; $i -lt $count; $i++) {
+            $result = $rig.Drag($DragAmplitude, $StepPx, $StepMs, 300, $true)
+            $fast.AddRange($result.FastGaps)
+            $slow.AddRange($result.SlowGaps)
+            $durations.Add($result.DurationMs)
+        }
+        $cpuAfter = Get-CpuMs $proc
+    }
+    finally {
+        $rig.Dispose()
+    }
+    $metrics['slow_cpu_ms'] = ($cpuAfter - $cpuBefore) / $count
+    $metrics['slow_retried_drags'] = $rig.Retries
+    $metrics['slow_drag_ms'] = Get-Median $durations.ToArray()
+    foreach ($pair in @(@('fast', $fast), @('slow', $slow))) {
+        $name = $pair[0]
+        if ($pair[1].Count -eq 0) { continue }
+        $lag = [MagneticBorders.Bench.Rig]::Summarize($pair[1].ToArray())
+        $metrics["slow_${name}_lag_mean_px"] = $lag.Mean
+        $metrics["slow_${name}_lag_p95_px"] = $lag.P95
+        $metrics["slow_${name}_lag_max_px"] = $lag.Max
+        $metrics["slow_${name}_disagree_pct"] = $lag.DisagreePct
     }
     return $metrics
 }
@@ -465,6 +507,13 @@ function Invoke-EngineRun([string]$name, [string]$exe, [int]$index, [bool]$warmu
                 }
             }
         }
+        if (($Scenarios -contains 'slow') -and $desktopOk) {
+            try { foreach ($kv in (Measure-Slow $proc $Drags).GetEnumerator()) { $m[$kv.Key] = $kv.Value } }
+            catch {
+                if (Test-RigError $_) { $desktopOk = $false; $rec.notes.Add("skipped: no interactive desktop (slow): $($_.Exception.GetBaseException().Message)") }
+                else { $rec.notes.Add("error: slow: $($_.Exception.Message)") }
+            }
+        }
         if (($Scenarios -contains 'soak') -and $desktopOk) {
             try { foreach ($kv in (Measure-Soak $proc $SoakDrags $SoakPoints $rec.notes).GetEnumerator()) { $m[$kv.Key] = $kv.Value } }
             catch {
@@ -529,6 +578,16 @@ function New-Catalog {
         Add-Row "attract_${n}_hold_off_pct" "Attract ($what): held samples off the line" '%' 1
         Add-Row "attract_${n}_hold_max_px" "Attract ($what): held edge farthest off the line" 'px' 0
         Add-Row "attract_${n}_cpu_ms" "Attract ($what): engine CPU per drag" 'ms' 1
+    }
+    Add-Row 'slow_cpu_ms' "Slow neighbor ($SlowMs ms): engine CPU per drag" 'ms' 1
+    Add-Row 'slow_retried_drags' "Slow neighbor ($SlowMs ms): drags that needed a second press" '' 0
+    Add-Row 'slow_drag_ms' "Slow neighbor ($SlowMs ms): drag duration (median)" 'ms' 0
+    foreach ($n in @('fast', 'slow')) {
+        $who = if ($n -eq 'fast') { 'other neighbors' } else { 'slow window' }
+        Add-Row "slow_${n}_lag_mean_px" "Slow neighbor ($SlowMs ms): $who gap mean" 'px' 2
+        Add-Row "slow_${n}_lag_p95_px" "Slow neighbor ($SlowMs ms): $who gap p95" 'px' 1
+        Add-Row "slow_${n}_lag_max_px" "Slow neighbor ($SlowMs ms): $who gap max" 'px' 0
+        Add-Row "slow_${n}_disagree_pct" "Slow neighbor ($SlowMs ms): $who samples with a gap" '%' 1
     }
     Add-Row 'soak_private_kb_per_1k' 'Soak: private bytes per 1,000 drags' 'KB' 1
     Add-Row 'soak_ws_kb_per_1k' 'Soak: working set per 1,000 drags' 'KB' 1

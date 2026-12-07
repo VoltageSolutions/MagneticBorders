@@ -213,9 +213,9 @@ void DragController::learn_minimums(const std::vector<Move>& requested,
     }
 }
 
-void DragController::apply(const std::vector<Move>& moves) {
+void DragController::apply(const std::vector<Move>& moves, bool live) {
     if (moves.empty()) return;
-    const auto applied = mover_.apply(moves);
+    const auto applied = live ? mover_.apply_live(moves) : mover_.apply(moves);
     pending_ = false;
     for (const auto& m : moves)
         if (m.id != dragged_) requested_[m.id] = m.frame;
@@ -236,7 +236,7 @@ void DragController::apply_frame(const Rect& frame) {
         }
         say(line);
     }
-    apply(planned.moves);
+    apply(planned.moves, true);
 }
 
 void DragController::on_location_change(WindowId id) {
@@ -486,6 +486,7 @@ std::string DragController::find_mismatches() {
     std::vector<std::pair<WindowId, Rect>> sorted(requested_.begin(), requested_.end());
     std::ranges::sort(sorted, {}, &std::pair<WindowId, Rect>::first);
     for (const auto& [id, want] : sorted) {
+        if (mover_.busy(id)) continue;  // RESIZE-049: its size is not known yet
         const auto actual = inventory_.frame_of(id);
         if (!actual) continue;
         if (actual->width() == want.width() && actual->height() == want.height()) continue;
@@ -496,6 +497,10 @@ std::string DragController::find_mismatches() {
     }
     learn_minimums(req, got);
     return details;
+}
+
+bool DragController::any_busy() {
+    return std::ranges::any_of(requested_, [&](const auto& r) { return mover_.busy(r.first); });
 }
 
 void DragController::on_timer(TimerKind kind) {
@@ -521,7 +526,7 @@ void DragController::on_settle() {
     const Rect frame = inventory_.frame_of(dragged_).value_or(last_frame_);
     last_frame_ = frame;
     const Planned planned = plan_for(frame);
-    if (!details.empty()) apply(planned.moves);
+    if (!details.empty() || any_busy()) apply(planned.moves);
     std::string line = "settled +" + std::to_string(since_start());
     for (std::size_t i = 0; i < seams_.size(); ++i) {
         const int pos = edge_coord(frame, seams_[i].edge);

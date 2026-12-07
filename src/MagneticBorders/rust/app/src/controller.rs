@@ -206,13 +206,15 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     }
 
     /// Plans for `frame`, records the requests, and applies the plan in one batch, with the dragged window's frame
-    /// added when `dragged` is set. Learns minimums from the result. Returns the clamps.
+    /// added when `dragged` is set. `live` marks an update during the drag, where a slow window keeps only the newest
+    /// request (RESIZE-049). Learns minimums from the result. Returns the clamps.
     fn apply_plan(
         &mut self,
         seams: &mut [Seam],
         requested: &mut HashMap<u64, Rect>,
         frame: Rect,
         dragged: Option<(u64, Rect)>,
+        live: bool,
     ) -> Vec<i32> {
         let (mut moves, clamps) = Self::plan_all(seams, frame);
         for (id, r) in &moves {
@@ -222,7 +224,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         if moves.is_empty() {
             return clamps;
         }
-        let applied = self.mover.apply(&moves);
+        let applied = if live { self.mover.apply_live(&moves) } else { self.mover.apply(&moves) };
         for (id, got) in applied {
             if let Some((_, want)) = moves.iter().find(|(i, _)| *i == id) {
                 self.learn(seams, id, *want, got);
@@ -237,6 +239,9 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         ids.sort_unstable();
         let mut out: Vec<(u64, Rect, Rect)> = Vec::new();
         for id in ids {
+            if self.mover.busy(id) {
+                continue; // RESIZE-049: its size is not known yet
+            }
             let want = requested[&id];
             let Some(got) = self.inventory.frame_of(id) else { continue };
             if got.width() != want.width() || got.height() != want.height() {
@@ -244,6 +249,11 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             }
         }
         out
+    }
+
+    /// Whether a requested member has a move it has not applied yet (RESIZE-049).
+    fn any_busy(&mut self, requested: &HashMap<u64, Rect>) -> bool {
+        requested.keys().any(|&id| self.mover.busy(id))
     }
 
     /// The ` id<id> req=WxH got=WxH` details of the mismatches (ENG-094, ENG-096).
@@ -266,7 +276,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     fn do_apply(&mut self, r: &mut Resize, frame: Rect, now: u64) {
         r.last_apply = Some(now);
         r.pending = None;
-        let clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame, None);
+        let clamps = self.apply_plan(&mut r.seams, &mut r.requested, frame, None, true);
         let msg = r
             .seams
             .iter()
@@ -593,10 +603,10 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         }
         let frame = self.inventory.frame_of(r.id).unwrap_or(r.latest);
         r.latest = frame;
-        let clamps = if mm.is_empty() {
+        let clamps = if mm.is_empty() && !self.any_busy(&r.requested) {
             Self::plan_all(&r.seams, frame).1
         } else {
-            self.apply_plan(&mut r.seams, &mut r.requested, frame, None)
+            self.apply_plan(&mut r.seams, &mut r.requested, frame, None, false)
         };
         let ms = self.clock.now_ms().saturating_sub(r.t0);
         let mut msg = format!("settled +{ms}");
@@ -632,7 +642,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
         // RESIZE-047: one batch puts the members and the dragged edge back.
         let clamps = Self::plan_all(&v.seams, v.snapped).1;
         let target = Self::clamped_frame(&v.seams, &clamps, v.snapped);
-        self.apply_plan(&mut v.seams, &mut v.requested, target, Some((v.id, target)));
+        self.apply_plan(&mut v.seams, &mut v.requested, target, Some((v.id, target)), false);
         self.info_at(v.t0, &format!("end +{ms} fixed{details}"));
     }
 }
@@ -753,14 +763,14 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
         let mut clamps = Self::plan_all(&r.seams, frame).1;
         let mut snapped = Self::clamped_frame(&r.seams, &clamps, frame);
         let dragged = (snapped != frame).then_some((id, snapped));
-        self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged);
+        self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged, false);
         // Minimums learned from that batch may tighten the clamp (RESIZE-037).
         let tightened = Self::plan_all(&r.seams, frame).1;
         if tightened != clamps {
             clamps = tightened;
             snapped = Self::clamped_frame(&r.seams, &clamps, frame);
             let dragged = (snapped != frame).then_some((id, snapped));
-            self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged);
+            self.apply_plan(&mut r.seams, &mut r.requested, frame, dragged, false);
         }
         let result = if snapped == frame { "ok" } else { "snapped-back" };
         self.info_at(r.t0, &format!("resize end id={id} {result}{snaps}"));
@@ -865,9 +875,24 @@ mod tests {
         /// The test clock, advanced by `cost` milliseconds per batch.
         clock: Rc<Cell<u64>>,
         cost: Rc<Cell<u64>>,
+        /// Parallel to `batches`: whether the batch came through `apply_live`.
+        live: Rc<RefCell<Vec<bool>>>,
+        /// Windows reported busy (RESIZE-049).
+        busy: Rc<RefCell<std::collections::HashSet<u64>>>,
     }
     impl WindowMover for Mov {
+        fn apply_live(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
+            let out = self.apply(moves);
+            if let Some(last) = self.live.borrow_mut().last_mut() {
+                *last = true;
+            }
+            out
+        }
+        fn busy(&mut self, id: u64) -> bool {
+            self.busy.borrow().contains(&id)
+        }
         fn apply(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
+            self.live.borrow_mut().push(false);
             self.batches.borrow_mut().push(moves.to_vec());
             self.clock.set(self.clock.get() + self.cost.get());
             moves
@@ -955,6 +980,8 @@ mod tests {
         hook: Hook,
         results: Results,
         cost: Rc<Cell<u64>>,
+        live: Rc<RefCell<Vec<bool>>>,
+        busy: Rc<RefCell<std::collections::HashSet<u64>>>,
     }
 
     impl Rig {
@@ -990,6 +1017,8 @@ mod tests {
             Rc::new(RefCell::new(HookState { at: Some(Point { x: 300, y: 260 }), ..HookState::default() }));
         let results: Results = Rc::default();
         let cost: Rc<Cell<u64>> = Rc::default();
+        let live: Rc<RefCell<Vec<bool>>> = Rc::default();
+        let busy: Rc<RefCell<std::collections::HashSet<u64>>> = Rc::default();
         let mut c = DragController::new(
             Inv { snap: snap.clone(), frames: frames.clone(), results: results.clone() },
             Mov {
@@ -998,6 +1027,8 @@ mod tests {
                 force: force.clone(),
                 clock: time.clone(),
                 cost: cost.clone(),
+                live: live.clone(),
+                busy: busy.clone(),
             },
             Clk(time.clone()),
             Tmr(armed.clone()),
@@ -1008,7 +1039,7 @@ mod tests {
         if with_hook {
             c = c.with_pointer_hook(Box::new(Fake(hook.clone())));
         }
-        Rig { c, snap, frames, batches, time, armed, force, lines, hook, results, cost }
+        Rig { c, snap, frames, batches, time, armed, force, lines, hook, results, cost, live, busy }
     }
 
     fn win(id: u64, x: i32, w: i32, min_w: i32) -> WinInfo {
@@ -1297,6 +1328,49 @@ mod tests {
         r.c.on_location_change(1);
         r.c.on_move_size_end(2);
         assert!(!r.armed.borrow().iter().any(|a| a.0 == TimerKind::Verify));
+    }
+
+    #[test]
+    fn live_updates_are_live_and_the_end_is_not() {
+        // RESIZE-049
+        let mut r = rig(two(), None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 2000, 1440));
+        r.c.on_location_change(1);
+        r.c.on_move_size_end(1);
+        assert_eq!(*r.live.borrow(), vec![true, false]);
+    }
+
+    #[test]
+    fn settle_applies_for_a_busy_member_without_learning_from_it() {
+        // RESIZE-044, RESIZE-049
+        let mut r = rig(two(), None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 2000, 1440));
+        r.c.on_location_change(1);
+        r.set(2, Rect::new(1900, 0, 3440, 1440)); // still where an earlier move put it
+        r.busy.borrow_mut().insert(2);
+        r.time.set(1200);
+        r.c.on_timer(TimerKind::Settle);
+        let b = r.batches.borrow();
+        assert_eq!(b.len(), 2);
+        assert!(!r.live.borrow()[1]);
+        assert_eq!(b[1], vec![(2, Rect::new(2000, 0, 3440, 1440))]); // no minimum learned from the lag
+    }
+
+    #[test]
+    fn verify_skips_a_busy_member() {
+        // RESIZE-047, RESIZE-049
+        let mut r = rig(two(), None);
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 2000, 1440));
+        r.c.on_location_change(1);
+        r.c.on_move_size_end(1);
+        r.set(2, Rect::new(2100, 0, 3440, 1440));
+        r.busy.borrow_mut().insert(2);
+        let n = r.batches.borrow().len();
+        r.c.on_timer(TimerKind::Verify);
+        assert_eq!(r.batches.borrow().len(), n);
     }
 
     #[test]

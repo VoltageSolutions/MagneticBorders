@@ -85,8 +85,9 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-080 | When verbose logging turns on, the engine must write one `diag: system` line and one `diag: monitor` line per monitor. At startup these come after the startup line and before the first drag. |
 | ENG-081 | With verbose logging on, every move batch must write one `move: batch` line, then one `move: hwnd` line per window in the batch. |
 | ENG-082 | With verbose logging on, a window left out of a batch must write a `move: skipped` line. |
-| ENG-083 | With verbose logging on, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback must write a `move: SetWindowPos failed` line. |
-| ENG-084 | While verbose logging is off, the mover must not read back window rectangles, measure time or build any of these lines. |
+| ENG-083 | With verbose logging on, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback or for a slow window must write a `move: SetWindowPos failed` line. |
+| ENG-098 | With verbose logging on, a slow window moved on its own must write a `move: posted` line, and a slow window that keeps a request while its last move is in flight must write a `move: waiting` line. |
+| ENG-084 | While verbose logging is off, the mover must not build any of these lines. It reads window rectangles and measures batch time only to find slow windows (RESIZE-048, RESIZE-049). |
 | ENG-085 | Both engines must write the same text after the log prefix. The prefix (time stamp and level) may differ. |
 | ENG-086 | With verbose logging on, taking the snapshot at the start of a drag must write one `diag: window` line per candidate window, the dragged window included when it is eligible. |
 | ENG-087 | With verbose logging on, the end of a move (not a resize) must write one `diag: move result` line after the `move end` line. |
@@ -146,7 +147,9 @@ move: hwnd=0x3c4d requested=960,0,1920,1000 actual=960,0,1940,1000 delta=0,0,20,
 | `move: hwnd` | One window after the batch. `requested` is the visual frame the engine asked for and `actual` is the visual frame read back right after (`DWMWA_EXTENDED_FRAME_BOUNDS`), or `unavailable`. `delta` (actual minus requested) appears only when they differ, and `window_delta` (`GetWindowRect` minus the requested window rectangle) only when that differs. A `delta` means the app refused or corrected the size, for example at its minimum size or by snapping to a size step. |
 | `move: skipped` | A window left out of the batch. `reason` is `no-offsets` (never inventoried, so the window rectangle is unknown), `banned` (an earlier move failed, for example an elevated window) or `hung`. |
 | `move: deferred batch failed` | A call of the deferred batch failed. `step` is `begin`, `defer` (with the `hwnd` that failed) or `end`, and `error` is the Win32 error number. The engine then moves each window with `SetWindowPos`. |
-| `move: SetWindowPos failed` | A fallback move failed. The window is excluded until the engine restarts. Error 5 is access denied. |
+| `move: SetWindowPos failed` | A fallback move or a move of a slow window failed. The window is excluded until the engine restarts. Error 5 is access denied. |
+| `move: posted` | A slow window moved on its own with `SWP_ASYNCWINDOWPOS` (RESIZE-048). `requested` is the visual frame the engine asked for. It is not read back. |
+| `move: waiting` | A slow window whose last move is still in flight. `requested` is the newest request, which it keeps until the move lands or a final apply sends it (RESIZE-049). |
 
 ### Snap lines
 

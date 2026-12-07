@@ -12,6 +12,7 @@ Every run starts one engine, waits until the named pipe answers `{"cmd":"status"
 | Idle | CPU time, private bytes, working set, handles, threads, GDI objects, and USER objects, sampled every second (five minutes by default). | The engine is always running. Idle cost is the cost most people pay. |
 | Drag | Scripted drags of the border between test windows, sent with `SendInput`. Engine CPU time per drag, and the gap in pixels between the dragged edge and the edges that must follow it. | Lag during a drag is what people see. |
 | Attract | Magnetic attraction drags with real mouse input: a window moved to another window, a window moved to a side of the screen, and a border resized to another window. The share of drags whose edge ends in the right place, how often and how far a held edge leaves the line, and engine CPU time per drag. | Attraction is felt in every move. A held edge that shakes or ends off the line is what people notice. |
+| Slow neighbor | Drags in the `grid` layout where one window on the dragged line is slow to move. The gap of the other windows and the gap of the slow window, reported apart, and the median drag duration. | A busy app, such as File Explorer, can take tens of milliseconds to accept a move. This shows whether one slow window holds up every other window on the line. |
 | Soak | Thousands of short drags. The slope of private bytes, handles, GDI objects, and USER objects per 1,000 drags. | A leak that is invisible in one drag shows up here. |
 | Size | Exe size and folder size on disk. | Download size and the footprint of the shipped build. |
 
@@ -24,6 +25,10 @@ When Windows does not deliver injected mouse input, as on some hosted CI runners
 The same drags are counted by the engine. The `coupled_drags` field of the pipe status proves the engine engaged: the table shows the share of drags that it coupled.
 
 The gap includes the time the window system needs to apply a move, which is the same for every engine. Compare engines to each other. Do not read the absolute gap as engine latency.
+
+### How a slow window is simulated
+
+In the slow neighbor scenario, the last window on the dragged line of the `grid` layout runs on its own thread with its own message loop, like a window of another app. Before each change that moves or sizes it, its window procedure waits `-SlowMs` milliseconds (50 by default) in `WM_WINDOWPOSCHANGING`. Any call that moves it waits that long for it. The other windows answer at once. The table reports the worst gap of the other windows and the gap of the slow window separately. A fast gap close to the one in the plain `grid` drag means the slow window does not hold up the rest of the line.
 
 ### How attraction is checked
 
@@ -64,10 +69,16 @@ Use a quiet machine. Close or minimize other apps, plug in the power, and leave 
     pwsh tests/bench/compare.ps1
     ```
 
-The harness uses the builds in `artifacts/local/x64/` first and `artifacts/<target>/x64/` second. Pass `-CppExe` and `-RustExe` to name other files. Other useful parameters are `-Engines`, `-Runs`, `-Scenarios`, `-IdleSeconds`, `-Drags`, `-Layouts`, `-AttractDrags`, `-SoakDrags`, and `-OutDir`. To run only the attraction checks:
+The harness uses the builds in `artifacts/local/x64/` first and `artifacts/<target>/x64/` second. Pass `-CppExe` and `-RustExe` to name other files. Other useful parameters are `-Engines`, `-Runs`, `-Scenarios`, `-IdleSeconds`, `-Drags`, `-Layouts`, `-AttractDrags`, `-SlowMs`, `-SoakDrags`, and `-OutDir`. To run only the attraction checks:
 
 ```powershell
 pwsh tests/bench/bench.ps1 -Runs 1 -Warmups 0 -Scenarios attract -AttractDrags 5
+```
+
+To run only the slow neighbor drags:
+
+```powershell
+pwsh tests/bench/bench.ps1 -Runs 3 -Warmups 0 -Scenarios slow
 ```
 
 For the length of the run, the harness replaces `%LOCALAPPDATA%\MagneticBorders\settings.json` with the default settings and puts the original back at the end. Pass `-KeepSettings` to leave the file alone.

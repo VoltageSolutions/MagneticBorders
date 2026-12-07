@@ -3,7 +3,7 @@
 use crate::diagnostics::*;
 use crate::misc::AppLog;
 use crate::util::*;
-use mb_app::{Log, WindowMover};
+use mb_app::{Log, SlowWindows, WindowMover};
 use mb_core::Rect;
 use std::time::Instant;
 use windows::Win32::Foundation::RECT;
@@ -25,22 +25,69 @@ impl BatchFailure {
     }
 }
 
-/// `WindowMover` over Win32. Falls back to per-window `SetWindowPos` and bans windows that refuse to move.
+/// `WindowMover` over Win32. Falls back to per-window `SetWindowPos` and bans windows that refuse to move. Moves slow
+/// windows with `SWP_ASYNCWINDOWPOS` outside the batch, at most one move in flight each (RESIZE-048, RESIZE-049).
 /// With a diagnostics log it also writes the `move:` lines described in `docs/spec/engine.md`.
 pub struct Win32Mover {
     shared: Shared,
     diagnostics: Option<AppLog>,
+    slow: SlowWindows,
+    started: Instant,
+}
+
+/// The window rectangle, or an empty rect when it cannot be read.
+fn window_rect_now(id: u64) -> Rect {
+    let mut r = RECT::default();
+    if unsafe { GetWindowRect(hwnd_of(id), &raw mut r) }.is_ok() {
+        from_rect(r)
+    } else {
+        Rect::new(0, 0, 0, 0)
+    }
 }
 
 impl Win32Mover {
     /// Creates the mover sharing offsets and the ban list with the inventory.
     pub fn new(shared: Shared) -> Self {
-        Self { shared, diagnostics: None }
+        Self { shared, diagnostics: None, slow: SlowWindows::default(), started: Instant::now() }
     }
 
     /// Like `new`, and writes the verbose `move:` lines to `log`.
     pub fn with_diagnostics(shared: Shared, log: AppLog) -> Self {
-        Self { shared, diagnostics: Some(log) }
+        Self { shared, diagnostics: Some(log), slow: SlowWindows::default(), started: Instant::now() }
+    }
+
+    /// Milliseconds since the mover was created.
+    fn now_ms(&self) -> u64 {
+        self.started.elapsed().as_millis() as u64
+    }
+
+    /// Moves a slow window without waiting for it (RESIZE-048). A live update waits for the move in flight and keeps
+    /// only the newest request; a final apply is sent behind it (RESIZE-049).
+    fn move_slow(&mut self, id: u64, frame: Rect, rect: Rect, flags: SET_WINDOW_POS_FLAGS, live: bool) {
+        let current = window_rect_now(id);
+        let now = self.now_ms();
+        if !self.slow.landed(id, current, now) && live {
+            self.slow.wait(id, rect);
+            if let Some(log) = self.diag() {
+                log.debug(&waiting_line(id, frame));
+            }
+            return;
+        }
+        self.slow.take_waiting(id);
+        let res = unsafe {
+            SetWindowPos(hwnd_of(id), None, rect.l, rect.t, rect.width(), rect.height(), flags | SWP_ASYNCWINDOWPOS)
+        };
+        if let Err(e) = res {
+            if let Some(log) = self.diag() {
+                log.debug(&set_window_pos_failure_line(id, win32_code(&e)));
+            }
+            self.shared.banned.borrow_mut().insert(id);
+            return;
+        }
+        self.slow.posted(id, rect, current, now);
+        if let Some(log) = self.diag() {
+            log.debug(&posted_line(id, frame));
+        }
     }
 
     /// The log for the verbose `move:` lines while its debug output is on (ENG-008).
@@ -99,6 +146,29 @@ impl Win32Mover {
 
 impl WindowMover for Win32Mover {
     fn apply(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
+        self.apply_batch(moves, false)
+    }
+
+    fn apply_live(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
+        self.apply_batch(moves, true)
+    }
+
+    fn busy(&mut self, id: u64) -> bool {
+        if self.slow.waiting(id) {
+            return true;
+        }
+        if !self.slow.in_flight(id) {
+            return false;
+        }
+        let now = self.now_ms();
+        !self.slow.landed(id, window_rect_now(id), now)
+    }
+}
+
+impl Win32Mover {
+    /// Applies the moves: slow windows without waiting (RESIZE-048), the others in one batch. `live` marks an update
+    /// during the drag (RESIZE-049).
+    fn apply_batch(&mut self, moves: &[(u64, Rect)], live: bool) -> Vec<(u64, Rect)> {
         let flags = SWP_NOACTIVATE | SWP_NOZORDER | SWP_NOOWNERZORDER;
         let mut items: Vec<(u64, Rect)> = Vec::with_capacity(moves.len());
         let mut frames: Vec<Rect> = Vec::new();
@@ -119,6 +189,10 @@ impl WindowMover for Win32Mover {
                 }
                 continue;
             };
+            if self.slow.slow(id) {
+                self.move_slow(id, f, rect, flags, live); // RESIZE-048: never holds up the batch
+                continue;
+            }
             items.push((id, rect));
             if self.diag().is_some() {
                 frames.push(f);
@@ -145,6 +219,8 @@ impl WindowMover for Win32Mover {
             }
         }
         let elapsed_us = started.elapsed().as_micros();
+        let ids: Vec<u64> = items.iter().map(|&(id, _)| id).collect();
+        self.slow.batch_took(&ids, (elapsed_us / 1000) as u64); // RESIZE-048
         let actual: Vec<Option<Rect>> = items.iter().map(|&(id, _)| frame_bounds(hwnd_of(id))).collect();
         if let Some(log) = self.diag() {
             Self::log_batch(log, &items, &frames, &actual, (deferred, flags.0, elapsed_us));
