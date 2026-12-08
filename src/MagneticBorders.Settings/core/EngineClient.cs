@@ -1,5 +1,7 @@
+using System.Buffers;
 using System.IO.Pipes;
 using System.Text;
+using System.Text.Json;
 
 namespace MagneticBorders.Settings.Core;
 
@@ -16,7 +18,7 @@ public interface IEngineClient
 /// </summary>
 public sealed class PipeEngineClient : IEngineClient
 {
-    /// <summary>Pipe name shared by all three engines.</summary>
+    /// <summary>Pipe name shared by the engines and the settings app.</summary>
     public const string PipeName = "MagneticBorders";
     private readonly string _pipe;
     private readonly int _timeoutMs;
@@ -28,6 +30,20 @@ public sealed class PipeEngineClient : IEngineClient
         _timeoutMs = timeoutMs;
     }
 
+    /// <summary>The request line for a command: {"cmd":...} and a newline, written by a JSON writer so any text is escaped.</summary>
+    public static byte[] Request(string cmd)
+    {
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var w = new Utf8JsonWriter(buffer))
+        {
+            w.WriteStartObject();
+            w.WriteString("cmd", cmd);
+            w.WriteEndObject();
+        }
+        buffer.Write("\n"u8);
+        return buffer.WrittenSpan.ToArray();
+    }
+
     /// <summary>Connects, writes {"cmd":...}, reads one line and parses it. A missing engine, timeout, or I/O error yields PipeResponse.Failure("engine not reachable").</summary>
     public async Task<PipeResponse> SendAsync(string cmd, CancellationToken ct = default)
     {
@@ -37,7 +53,7 @@ public sealed class PipeEngineClient : IEngineClient
             cts.CancelAfter(_timeoutMs);
             await using var client = new NamedPipeClientStream(".", _pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
             await client.ConnectAsync(cts.Token).ConfigureAwait(false);
-            var req = Encoding.UTF8.GetBytes("{\"cmd\":\"" + cmd + "\"}\n");
+            var req = Request(cmd);
             await client.WriteAsync(req, cts.Token).ConfigureAwait(false);
             await client.FlushAsync(cts.Token).ConfigureAwait(false);
             using var reader = new StreamReader(client, new UTF8Encoding(false), false, 4096, leaveOpen: true);

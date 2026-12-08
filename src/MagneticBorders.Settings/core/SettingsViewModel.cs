@@ -7,7 +7,8 @@ namespace MagneticBorders.Settings.Core;
 /// <summary>
 /// The one view model behind both the flyout and the full window (CommunityToolkit.Mvvm source generators
 /// produce the properties and commands). Changing a setting marks it dirty and schedules a save after the
-/// debounce delay on a System.Threading.Timer thread; FlushSave writes under a lock. Status polling and
+/// debounce delay. The delay runs on a System.Threading.Timer, which posts the save to the UI thread, so FlushSave
+/// reads the properties and ExcludedApps on the thread that changes them; it writes under a lock. Status polling and
 /// engine commands are awaited with ConfigureAwait(true), so their continuations (and the property changes
 /// that follow) run back on the UI thread. FlushSave posts the properties it changes to the synchronization
 /// context the view model was created on. It never writes over a settings file it cannot read, and a failed
@@ -23,8 +24,10 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     private readonly IStartupEntry _startup;
     /// <summary>True while StartAtLogin is set from the startup entry, so that change is not written back.</summary>
     private bool _readingStartup;
-    /// <summary>One-shot debounce timer; fires FlushSave on a thread-pool thread.</summary>
+    /// <summary>One-shot debounce timer; posts FlushSave to the UI thread (runs it on the timer thread when there is no UI context, as in tests).</summary>
     private readonly Timer _saveTimer;
+    /// <summary>How long QuitEngineAsync polls for the engine to stop answering, in milliseconds (2000 in the app).</summary>
+    private readonly int _quitWaitMs;
     /// <summary>Debounce delay in milliseconds (300 in the app).</summary>
     private readonly int _debounceMs;
     /// <summary>Guards reload and save so they do not interleave.</summary>
@@ -50,15 +53,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     /// Creates the view model, loads settings.json, and reads the startup entry. appVersion defaults to the entry
     /// assembly version. Without a startup entry, start at login is off and cannot be changed.
     /// </summary>
-    public SettingsViewModel(ISettingsStore store, IEngineClient engine, int debounceMs = 300, string? appVersion = null, IStartupEntry? startup = null)
+    public SettingsViewModel(ISettingsStore store, IEngineClient engine, int debounceMs = 300, string? appVersion = null, IStartupEntry? startup = null, int quitWaitMs = 2000)
     {
+        _quitWaitMs = quitWaitMs;
         AppVersion = appVersion ?? AppInfo.FromEntryAssembly().Version;
         _store = store;
         _engine = engine;
         _startup = startup ?? new NoStartupEntry();
         _debounceMs = debounceMs;
         _ui = SynchronizationContext.Current;
-        _saveTimer = new Timer(_ => FlushSave(), null, Timeout.Infinite, Timeout.Infinite);
+        _saveTimer = new Timer(_ => SaveFromTimer(), null, Timeout.Infinite, Timeout.Infinite);
         ReloadFromDisk();
         ReadStartup();
     }
@@ -331,9 +335,9 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     }
 
     /// <summary>
-    /// Writes pending changes now (also used by tests, by each poll after a failure, and on shutdown). A file that has
-    /// become unreadable drops the change (UI-060); any other failure keeps it pending and sets SaveError (UI-065).
-    /// Never throws.
+    /// Writes pending changes now (also used by tests, by each poll after a failure, and on shutdown). Call it on the UI
+    /// thread. A file that has become unreadable drops the change (UI-060); any other failure keeps it pending and sets
+    /// SaveError (UI-065). Never throws.
     /// </summary>
     public void FlushSave()
     {
@@ -388,6 +392,16 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         }
     }
 
+    /// <summary>
+    /// The debounce timer's callback. FlushSave reads the bound properties and ExcludedApps, which the UI thread
+    /// changes, so it runs there: posted to the UI context, or directly when there is none.
+    /// </summary>
+    private void SaveFromTimer()
+    {
+        if (_ui is null) FlushSave();
+        else _ui.Post(_ => FlushSave(), null);
+    }
+
     /// <summary>Runs an action on the UI thread: directly when already there or when there is no UI context, otherwise posted.</summary>
     private void OnUi(Action action)
     {
@@ -435,13 +449,21 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
         Status = r.Ok ? r.Status : null;
     }
 
-    /// <summary>Sends "quit", waits 400 ms, then refreshes. Generates QuitEngineCommand.</summary>
+    /// <summary>
+    /// Sends "quit", then refreshes every 100 ms until the engine stops answering or the quit wait (2 s) runs out, so
+    /// the status does not show Running for an engine that is on its way out. Generates QuitEngineCommand.
+    /// </summary>
     [RelayCommand]
     public async Task QuitEngineAsync()
     {
         await _engine.SendAsync("quit").ConfigureAwait(true);
-        await Task.Delay(400).ConfigureAwait(true);
-        await RefreshAsync().ConfigureAwait(true);
+        var deadline = Environment.TickCount64 + _quitWaitMs;
+        while (true)
+        {
+            await RefreshAsync().ConfigureAwait(true);
+            if (Status is null || Environment.TickCount64 >= deadline) return;
+            await Task.Delay(100).ConfigureAwait(true);
+        }
     }
 
     /// <summary>Adds NewApp to ExcludedApps (appends ".exe" when there is no dot; skips case-insensitive duplicates) and clears the box. Generates AddAppCommand.</summary>
