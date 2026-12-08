@@ -19,8 +19,8 @@ pub use diagnostics::log_system_diagnostics;
 pub use events::EventSource;
 pub use inventory::Win32Inventory;
 pub use misc::{
-    alloc_console, drag_full_windows_enabled, message_box, run_message_loop, set_dpi_awareness, set_run_at_login,
-    AppLog, ConsoleLog, MonotonicClock, SingleInstance,
+    alloc_console, drag_full_windows_enabled, error_box, message_box, run_message_loop, set_dpi_awareness, AppLog,
+    ConsoleLog, MonotonicClock, SingleInstance,
 };
 pub use mover::Win32Mover;
 pub use pointer::Win32PointerHook;

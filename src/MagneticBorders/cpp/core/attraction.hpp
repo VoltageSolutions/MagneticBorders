@@ -32,7 +32,7 @@ enum class ReleaseReason {
 
 /// Tunables of one attraction, already scaled to physical pixels.
 struct AttractionConfig {
-    /// Pull-in distance in pixels (SNAP-010).
+    /// Pull-in distance in pixels (SNAP-010). At 0 an edge only stops when it reaches a line (SNAP-045).
     int pull_in{16};
     /// Breakaway distance in pixels (SNAP-011). Values below pull_in are raised to pull_in (SNAP-043).
     int breakaway{24};
@@ -42,6 +42,13 @@ struct AttractionConfig {
     bool screen_edges{true};
     /// Other windows are targets (SNAP-032).
     bool windows{true};
+    /// The edges that follow the drag and may be held, indexed by Edge: all four for a move, the grabbed edges for
+    /// a resize (SNAP-090). Only these edges move when an axis is held.
+    std::array<bool, 4> edges{true, true, true, true};
+    /// Smallest width and height a hold may leave the window, for a resize (SNAP-093). 0 means no limit.
+    int min_w{0};
+    /// See min_w.
+    int min_h{0};
 };
 
 /// Which sides of the work area are targets for the same side of the dragged window (SNAP-031).
@@ -121,8 +128,8 @@ public:
     Attraction(const AttractionConfig& config, const std::vector<Rect>& others, const Rect& work,
                const SideTargets& sides);
 
-    /// Takes the free position at time `now_ms` and returns the held position: the free position with each held
-    /// edge moved onto its line. The size never changes.
+    /// Takes the free position at time `now_ms` and returns the held position: the free position with the moving
+    /// edges of each held axis shifted so the held edge lies on its line. For a move the size never changes.
     [[nodiscard]] Rect update(const Rect& free, std::uint64_t now_ms);
 
     /// True when at least one edge is held after the last update.
@@ -139,6 +146,19 @@ public:
     [[nodiscard]] double speed() const noexcept { return speed_; }
     /// Returns the engage and release events since the last call and clears them.
     [[nodiscard]] std::vector<AttractionEvent> take_events();
+    /// Blocks every line within the pull-in distance of a moving edge of `frame`, as if each had just been released
+    /// (SNAP-042). A resize calls it with the frame at the start, so an edge that starts on a line can leave it freely
+    /// (SNAP-092).
+    void block_start(const Rect& frame);
+    /// The tunables, after SNAP-043.
+    [[nodiscard]] const AttractionConfig& config() const noexcept { return cfg_; }
+    /// True when an edge of the axis follows the drag (vertical: left or right; else top or bottom).
+    [[nodiscard]] bool moves_axis(bool vertical) const noexcept;
+    /// The coordinate of `r` that stands for the axis: the left (top) edge when it follows the drag, else the right
+    /// (bottom) edge. Speed and the pointer grip are measured on it.
+    [[nodiscard]] int anchor(const Rect& r, bool vertical) const noexcept;
+    /// Returns r with the moving edges shifted by (dx, dy).
+    [[nodiscard]] Rect shift(Rect r, int dx, int dy) const noexcept;
 
 private:
     /// A held edge: which edge, the line, what it is held on and, for window targets, which window.
@@ -169,6 +189,13 @@ private:
     struct Axis {
         /// The held edge, if any.
         std::optional<Held> held;
+        /// After a breakaway: +1 when the window broke away toward larger coordinates, -1 toward smaller ones, 0
+        /// when no breakaway is being guarded (SNAP-044).
+        int guard{0};
+        /// The edge that broke away; the guard is measured on it.
+        Edge guard_edge{Edge::Left};
+        /// Where the guard started: the axis' free position (left or top) in the first update after the breakaway.
+        std::optional<int> guard_from;
     };
     /// One free position with its time.
     struct Sample {
@@ -185,9 +212,10 @@ private:
     /// Resolves one axis against `free` and returns the shift to add to it. `ref` is the position used for the
     /// other-axis conditions of window targets.
     int resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& free);
-    /// Finds the best target for a free edge of the axis, or nullopt.
+    /// Finds the best target for a free edge of the axis, or nullopt. With `guard` set, a target that would move the
+    /// window against that direction is skipped (SNAP-044).
     [[nodiscard]] std::optional<Candidate> best_candidate(bool vertical, const Rect& ref,
-                                                          const Rect& free) const;
+                                                          const Rect& free, int guard) const;
     /// True when a window target for `edge` still satisfies its condition (SNAP-033, SNAP-034) and the part of
     /// the other window it depends on is visible near the dragged window (SNAP-038).
     [[nodiscard]] bool window_target_valid(Edge edge, TargetKind kind, const Rect& ref,
@@ -207,6 +235,9 @@ private:
     std::deque<Sample> samples_;
     double speed_{0.0};
     Rect current_{};
+    /// True once update() has returned a position; current_ is then the position last shown, which SNAP-045 compares
+    /// the new free position with. Before the first update current_ is an empty rectangle and nothing is compared.
+    bool shown_{false};
     std::uint64_t snaps_{0};
     std::vector<AttractionEvent> events_;
 };

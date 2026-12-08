@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <map>
+#include <set>
 #include <utility>
 
 #include "app/drag_controller.hpp"
@@ -26,23 +27,35 @@ struct FakeInventory : WindowInventory {
     }
 };
 
+/// Manually advanced clock.
+struct FakeClock : Clock {
+    std::uint64_t t{1000};
+    std::uint64_t now_ms() override { return t; }
+};
+
 /// Mover that records batches and echoes requested frames.
 struct FakeMover : WindowMover {
     std::vector<std::vector<Move>> batches;
     std::map<WindowId, Rect> force;  // optional override of the applied frame
+    FakeClock* clock{nullptr};       // advanced by `cost` milliseconds per batch when set
+    std::uint64_t cost{0};
+    std::vector<bool> live;  // parallel to `batches`: whether the batch came through apply_live
+    std::set<WindowId> busy_ids;  // windows reported busy (RESIZE-049)
     std::vector<Move> apply(std::span<const Move> moves) override {
         batches.emplace_back(moves.begin(), moves.end());
+        live.push_back(false);
+        if (clock != nullptr) clock->t += cost;
         std::vector<Move> out(moves.begin(), moves.end());
         for (auto& m : out)
             if (const auto it = force.find(m.id); it != force.end()) m.frame = it->second;
         return out;
     }
-};
-
-/// Manually advanced clock.
-struct FakeClock : Clock {
-    std::uint64_t t{1000};
-    std::uint64_t now_ms() override { return t; }
+    std::vector<Move> apply_live(std::span<const Move> moves) override {
+        auto out = apply(moves);
+        live.back() = true;
+        return out;
+    }
+    bool busy(WindowId id) override { return busy_ids.contains(id); }
 };
 
 /// Timer that records armed kinds without firing.
@@ -91,7 +104,7 @@ TEST_F(Fixture, ResizeAppliesNeighbourInOneBatch) {
 }
 
 TEST_F(Fixture, MoveIsIgnoredWithAttractionOff) {  // SNAP-001
-    ctl.set_snap_active(false);
+    ctl.set_attraction_active(false);
     ctl.on_move_size_start(1);
     inv.frames[1] = {50, 50, 1770, 1490};
     ctl.on_location_change(1);
@@ -123,6 +136,38 @@ TEST_F(Fixture, ThrottleSkipsAndEndAppliesLatest) {
     ctl.on_move_size_end(1);
     ASSERT_EQ(mover.batches.size(), 2u);
     EXPECT_EQ(mover.batches[1][0].frame.l, 1850);
+}
+
+TEST_F(Fixture, ThrottleWindowStartsWhenTheBatchStarts) {  // RESIZE-040
+    mover.clock = &clock;
+    mover.cost = 6;
+    ctl.on_move_size_start(1);
+    drag_a_to(1800);
+    EXPECT_EQ(clock.t, 1006u);
+    clock.t = 1009;
+    drag_a_to(1810);
+    EXPECT_EQ(mover.batches.size(), 2u);  // 9 ms after the first batch started
+}
+
+TEST_F(Fixture, CornerDragKeepsTheEdgeThatHasASeam) {  // RESIZE-027, RESIZE-028
+    inv.snap.windows[1].frame = {1720, 0, 3440, 1000};
+    ctl.on_move_size_start(1);
+    inv.frames[1] = {0, 0, 1820, 1340};
+    ctl.on_location_change(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, (Rect{1820, 0, 3440, 1000}));
+}
+
+TEST_F(Fixture, EndReplansWhenTheBatchTeachesAMinimum) {  // RESIZE-037, RESIZE-045
+    ctl.on_move_size_start(1);
+    drag_a_to(1820);
+    mover.force[2] = {1760, 0, 3440, 1440};  // the app keeps 1680 px
+    ctl.on_move_size_end(1);
+    const auto& last = mover.batches.back();
+    const auto dragged = std::ranges::find(last, WindowId{1}, &Move::id);
+    ASSERT_NE(dragged, last.end());
+    EXPECT_EQ(dragged->frame, (Rect{0, 0, 1760, 1440}));
 }
 
 TEST_F(Fixture, SnapBackWhenNeighbourHitsMinimum) {
@@ -200,12 +245,12 @@ TEST_F(Fixture, VerifyReappliesOverwrittenSnapBack) {
     EXPECT_EQ(it->frame, (Rect{0, 0, 1840, 1440}));
 }
 
-TEST_F(Fixture, CountersTrackResizeAndGluedDrags) {
+TEST_F(Fixture, CountersTrackResizeAndCoupledDrags) {
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     ctl.on_move_size_end(1);
     EXPECT_EQ(ctl.drags(), 1u);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
     ctl.on_move_size_start(1);
     inv.frames[1] = {50, 50, 1770, 1490};  // a move: not counted
     ctl.on_location_change(1);
@@ -213,14 +258,14 @@ TEST_F(Fixture, CountersTrackResizeAndGluedDrags) {
     EXPECT_EQ(ctl.drags(), 1u);
 }
 
-TEST_F(Fixture, InactiveGlueIgnoresDrags) {
-    ctl.set_glue_active(false);
+TEST_F(Fixture, InactiveCouplingIgnoresDrags) {
+    ctl.set_coupling_active(false);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     ctl.on_move_size_end(1);
     EXPECT_TRUE(mover.batches.empty());
     EXPECT_EQ(ctl.drags(), 0u);
-    ctl.set_glue_active(true);
+    ctl.set_coupling_active(true);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     EXPECT_EQ(mover.batches.size(), 1u);
@@ -228,15 +273,15 @@ TEST_F(Fixture, InactiveGlueIgnoresDrags) {
 
 TEST_F(Fixture, ToleranceChangeAppliesOnNextDrag) {
     inv.snap.windows[1].frame = {1740, 0, 3440, 1440};  // 20 px gap
-    ctl.set_glue_tolerance(12);
+    ctl.set_coupling_tolerance(12);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
     ctl.on_move_size_end(1);
-    EXPECT_EQ(ctl.glued_drags(), 0u);
-    ctl.set_glue_tolerance(24);
+    EXPECT_EQ(ctl.coupled_drags(), 0u);
+    ctl.set_coupling_tolerance(24);
     ctl.on_move_size_start(1);
     drag_a_to(1820);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
 }
 
 namespace {
@@ -291,7 +336,7 @@ TEST_F(QuadFixture, CornerDragBuildsTwoSeamsAndMergesMovesPerWindow) {
         }
     }
     EXPECT_EQ(ctl.drags(), 1u);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
 }
 
 TEST_F(QuadFixture, VerboseLogsStartAndApply) {
@@ -299,8 +344,8 @@ TEST_F(QuadFixture, VerboseLogsStartAndApply) {
     inv.frames[4] = {820, 720, 1440, 1440};
     ctl.on_location_change(4);
     EXPECT_TRUE(log.contains("[Test +"));
-    EXPECT_TRUE(log.contains("resize start id=4 left->["));
-    EXPECT_TRUE(log.contains("apply pos=820 clamp=820 members=3"));
+    EXPECT_TRUE(log.contains("resize start id=4 left=[1,2,3]"));
+    EXPECT_TRUE(log.contains("apply left=820 clamp=820 members=3"));
 }
 
 TEST_F(QuadFixture, SettleLogsClampAndGap) {
@@ -360,7 +405,7 @@ TEST_F(QuadFixture, HighDpiScalesTolerance) {
     ctl.on_move_size_start(3);
     inv.frames[3] = {0, 720, 820, 1440};
     ctl.on_location_change(3);
-    EXPECT_EQ(ctl.glued_drags(), 1u);
+    EXPECT_EQ(ctl.coupled_drags(), 1u);
 }
 
 TEST_F(Fixture, UnknownDraggedFrameIsIgnored) {
@@ -393,7 +438,7 @@ TEST_F(Fixture, TimersWithoutDragDoNothing) {
 }
 
 TEST_F(Fixture, EndAfterIgnoredDragClearsState) {
-    ctl.set_glue_active(false);
+    ctl.set_coupling_active(false);
     ctl.on_move_size_start(1);
     ctl.on_move_size_end(1);
     EXPECT_FALSE(timer.is_armed(TimerKind::Verify));
@@ -442,6 +487,39 @@ TEST_F(Fixture, SettleWithoutMismatchDoesNotReapply) {
     inv.frames[2] = {2000, 0, 3440, 1440};
     ctl.on_timer(TimerKind::Settle);
     EXPECT_EQ(mover.batches.size(), 1u);
+}
+
+TEST_F(Fixture, LiveUpdatesAreLiveAndTheEndIsNot) {  // RESIZE-049
+    ctl.on_move_size_start(1);
+    drag_a_to(2000);
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.live.size(), 2u);
+    EXPECT_TRUE(mover.live[0]);
+    EXPECT_FALSE(mover.live[1]);
+}
+
+TEST_F(Fixture, SettleAppliesForABusyMemberWithoutLearningFromIt) {  // RESIZE-044, RESIZE-049
+    ctl.on_move_size_start(1);
+    drag_a_to(2000);
+    inv.frames[1] = {0, 0, 2000, 1440};
+    inv.frames[2] = {1900, 0, 3440, 1440};  // still where an earlier move put it
+    mover.busy_ids.insert(2);
+    ctl.on_timer(TimerKind::Settle);
+    ASSERT_EQ(mover.batches.size(), 2u);
+    EXPECT_FALSE(mover.live[1]);
+    EXPECT_EQ(mover.batches[1][0].frame.l, 2000);  // no minimum learned from the lag
+}
+
+TEST_F(Fixture, VerifySkipsABusyMember) {  // RESIZE-047, RESIZE-049
+    ctl.on_move_size_start(1);
+    drag_a_to(2000);
+    ctl.on_move_size_end(1);
+    inv.frames[1] = {0, 0, 2000, 1440};
+    inv.frames[2] = {2100, 0, 3440, 1440};
+    mover.busy_ids.insert(2);
+    const auto before = mover.batches.size();
+    ctl.on_timer(TimerKind::Verify);
+    EXPECT_EQ(mover.batches.size(), before);
 }
 
 TEST_F(Fixture, FlushOutsideResizeIsIgnored) {
@@ -628,7 +706,7 @@ TEST_F(MoveFixture, TheEndDoesNothingWhenNothingIsHeldOrTheFrameIsUnreadable) { 
 }
 
 TEST_F(MoveFixture, AttractionOffIgnoresMoves) {  // SNAP-001
-    ctl.set_snap_active(false);
+    ctl.set_attraction_active(false);
     ctl.on_move_size_start(1);
     move_to(kNear);
     ctl.on_move_size_end(1);
@@ -637,7 +715,7 @@ TEST_F(MoveFixture, AttractionOffIgnoresMoves) {  // SNAP-001
 }
 
 TEST_F(MoveFixture, AttractionStillHandlesMovesWhenCouplingIsOff) {
-    ctl.set_glue_active(false);
+    ctl.set_coupling_active(false);
     ctl.on_move_size_start(1);
     move_to(kNear);
     ASSERT_EQ(mover.batches.size(), 1u);
@@ -652,8 +730,8 @@ TEST_F(MoveFixture, AttractionStillHandlesMovesWhenCouplingIsOff) {
     EXPECT_EQ(mover.batches.size(), before);
 }
 
-TEST_F(MoveFixture, ResizesStayGluedWhenAttractionIsOff) {
-    ctl.set_snap_active(false);
+TEST_F(MoveFixture, ResizesStayCoupledWhenAttractionIsOff) {
+    ctl.set_attraction_active(false);
     inv.snap.windows = {{1, {0, 0, 500, 800}, 1, 1}, {2, {500, 0, 1000, 800}, 1, 1}};
     inv.frames[1] = {0, 0, 500, 800};
     ctl.on_move_size_start(1);
@@ -684,16 +762,16 @@ TEST_F(MoveFixture, DistancesAreScaledByTheDpi) {  // SNAP-010
 }
 
 TEST_F(MoveFixture, OptionsApplyOnTheNextDrag) {  // SNAP-032, SNAP-043
-    SnapOptions o;
+    AttractionOptions o;
     o.windows = false;
-    ctl.set_snap_options(o);
+    ctl.set_attraction_options(o);
     ctl.on_move_size_start(1);
     move_to(kNear);
     EXPECT_TRUE(mover.batches.empty());
     ctl.on_move_size_end(1);
     o.windows = true;
     o.distance_px = 0;
-    ctl.set_snap_options(o);
+    ctl.set_attraction_options(o);
     ctl.on_move_size_start(1);
     move_to(kNear);
     EXPECT_TRUE(mover.batches.empty());  // 5 px is out of a 0 px pull-in
@@ -956,9 +1034,173 @@ TEST_F(PointerFixture, AnUnreadableCursorStopsTheHookAndFallsBack) {  // SNAP-07
     ASSERT_EQ(mover.batches.size(), 1u);
 }
 
-TEST_F(PointerFixture, AResizeNeverStartsTheHook) {  // SNAP-002
+TEST_F(PointerFixture, AResizeHoldsAFreeEdgeAtTheNextWindow) {  // SNAP-090, SNAP-091
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 450});  // the right edge was grabbed; it has no seam
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_TRUE(log.contains("resize start id=1 attract=right"));
+    // At the start the cursor at (300, 260) held the right edge at 400 (SNAP-079). Moving it to 395 puts the edge
+    // 5 px short of window 2 (at 500): the cursor goes 5 px further, so Windows sizes the window up to the line.
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+    EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
+    // Sideways movement goes through: the top and bottom edges do not follow this drag.
+    EXPECT_EQ(pointer(390, 300), (Point{400, 300}));
+    EXPECT_TRUE(mover.batches.empty());
+    ctl.on_move_size_end(1);
+    EXPECT_EQ(hook.stops, 1);
+    EXPECT_TRUE(log.contains("resize end id=1 ok snaps=1"));
+}
+
+TEST_F(PointerFixture, AResizeAttractsWithCouplingOff) {  // SNAP-090
+    ctl.set_coupling_active(false);
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 450});
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+}
+
+TEST_F(PointerFixture, TheGripComesFromTheStartOfTheDrag) {  // SNAP-079
+    ctl.on_move_size_start(
+        1);  // the cursor at (300, 260) grabs window 1 (200..400) 100 px right of its left
+    // A slow app: the cursor is 60 px further on when the window first reports, still 10 px from where it started.
+    hook.at = Point{360, 260};
+    move_to({210, 250, 410, 450});
+    // With the grip from the start, the cursor at 395 puts the right edge 5 px short of window 2 (at 500), so it is
+    // pulled in. A grip taken from the late report would put the edge at 445, out of reach.
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+    EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
+}
+
+TEST_F(PointerFixture,
+       AWindowThatDoesNotFollowTheCursorIsSnappedWhenDropped) {  // SNAP-081, SNAP-082
+    begin();                                                     // grip (100, 10)
+    // The window falls 60 px behind the cursor and then further, report after report.
+    EXPECT_EQ(pointer(360, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(pointer(370, 260), std::nullopt);
+    move_to({205, 250, 405, 450});
+    EXPECT_EQ(pointer(380, 260), std::nullopt);
+    move_to({210, 250, 410, 450});
+    // Nothing is held any more: the cursor goes where the mouse sends it, even 5 px short of window 2.
+    EXPECT_EQ(pointer(395, 260), std::nullopt);
+    EXPECT_FALSE(hook.moved);
+    // The window lands 5 px short of window 2 and is put on the line when it is dropped.
+    inv.frames[1] = kNear;
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].id, 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+    EXPECT_TRUE(log.contains("move end id=1 snaps=0 pointer lag dropped"));
+}
+
+TEST_F(PointerFixture, ALaggingWindowDroppedAwayFromALineIsLeftWhereItIs) {  // SNAP-082
+    begin();
+    (void)pointer(360, 260);
+    move_to({200, 250, 400, 450});
+    (void)pointer(370, 260);
+    move_to({205, 250, 405, 450});
+    (void)pointer(380, 260);
+    move_to({210, 250, 410, 450});
+    inv.frames[1] = {240, 250, 440, 450};
+    ctl.on_move_size_end(1);
+    EXPECT_TRUE(mover.batches.empty());
+    EXPECT_TRUE(log.contains("move end id=1 snaps=0 pointer lag"));
+    EXPECT_FALSE(log.contains("dropped"));
+}
+
+TEST_F(PointerFixture, AHeldWindowThatLandsOffTheLineIsPutOnItWhenDropped) {  // SNAP-082
+    begin();
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));  // held on window 2's edge at 500
+    // A slow app shows its window only after the release, 7 px past the line.
+    inv.frames[1] = {307, 250, 507, 450};
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+    EXPECT_TRUE(log.contains("move end id=1 snaps=1 pointer dropped"));
+}
+
+TEST_F(PointerFixture, AFollowingWindowIsNotSnappedWhenDropped) {  // SNAP-075, SNAP-082
+    begin();
+    inv.frames[1] = kNear;
+    ctl.on_move_size_end(1);
+    EXPECT_TRUE(mover.batches.empty());
+}
+
+TEST_F(PointerFixture, AResizeThatDoesNotFollowTheCursorIsSnappedWhenDropped) {  // SNAP-082
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 450});  // the right edge was grabbed at 400 by the cursor at 300
+    // The edge stays at 400 while the cursor goes on: 60 px behind and then further, report after report.
+    EXPECT_EQ(pointer(360, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(pointer(370, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(pointer(380, 260), std::nullopt);
+    move_to({200, 250, 400, 450});
+    inv.frames[1] = {200, 250, 494, 450};  // 6 px short of window 2
+    ctl.on_move_size_end(1);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].id, 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, (Rect{200, 250, 500, 450}));
+    EXPECT_TRUE(log.contains("resize end id=1 ok snaps=0 lag dropped"));
+}
+
+TEST_F(PointerFixture, WithoutACursorAtTheStartTheGripComesFromTheFirstReport) {  // SNAP-079
+    hook.at.reset();
+    ctl.on_move_size_start(1);
+    hook.at = Point{300, 260};
+    move_to({200, 250, 400, 450});
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+}
+
+TEST_F(PointerFixture, AResizeIsNotAttractedWithAttractionOff) {  // SNAP-001
+    ctl.set_attraction_active(false);
     ctl.on_move_size_start(1);
     move_to({200, 250, 420, 450});
     EXPECT_EQ(hook.starts, 0);
     EXPECT_EQ(ctl.on_pointer_move({1, 1}), std::nullopt);
+}
+
+TEST_F(PointerFixture, AnEdgeWithASeamIsLeftToCoupling) {  // SNAP-090, RESIZE-027
+    inv.snap.windows[1].frame = {400, 200, 600, 400};      // window 2 touches window 1's right edge
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 420, 470});  // a corner drag: right (coupled) and bottom (free)
+    EXPECT_TRUE(log.contains("resize start id=1 right=[2] attract=bottom"));
+    EXPECT_FALSE(mover.batches.empty());  // coupling moved window 2
+}
+
+TEST_F(PointerFixture, AnEdgeLeavesTheLineItStartsOn) {  // SNAP-092
+    inv.snap.windows[0].frame = {200, 250, 400, 800};    // the bottom edge sits on the screen edge
+    inv.frames[1] = inv.snap.windows[0].frame;
+    ctl.on_move_size_start(1);
+    move_to({200, 250, 400, 795});  // the bottom edge was grabbed and moves up
+    EXPECT_EQ(hook.starts, 1);
+    EXPECT_EQ(pointer(300, 250), std::nullopt);  // 15 px up: free, no pull back to the screen edge
+    EXPECT_FALSE(log.contains("snap hold"));
+}
+
+TEST_F(PointerFixture, AResizeIsNotHeldBelowTheMinimumSize) {  // SNAP-093
+    // Window 3 sits just below window 1 and ends at x = 380, so window 1's right edge may align with it.
+    inv.snap.windows.push_back({3, {0, 460, 380, 700}, 1, 1});
+    for (const int min_w : {170, 190}) {
+        inv.snap.windows[0].min_w = min_w;
+        log.lines.clear();
+        ctl.on_move_size_start(1);
+        move_to({200, 250, 398, 450});  // the right edge was grabbed and moves left
+        (void)pointer(286, 260);        // the free right edge reaches 384, 4 px from the line
+        // Holding at 380 leaves window 1 180 px wide: allowed above a 170 px minimum, refused below 190.
+        EXPECT_EQ(log.contains("snap hold right=380"), min_w == 170) << "min " << min_w;
+        ctl.on_move_size_end(1);
+    }
+}
+
+TEST_F(QuadFixture, CornerDragLogsOneSeamPerEdge) {  // RESIZE-028, ENG-092
+    ctl.on_move_size_start(4);
+    inv.frames[4] = {820, 820, 1440, 1440};
+    ctl.on_location_change(4);
+    EXPECT_TRUE(log.contains("resize start id=4 left=[1,2,3] top=[1,2,3]"));
+    EXPECT_TRUE(log.contains("apply left=820 clamp=820 members=3 top=820 clamp=820 members=3"));
 }

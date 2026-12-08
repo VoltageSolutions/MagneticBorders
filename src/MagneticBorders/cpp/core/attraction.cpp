@@ -13,15 +13,6 @@ constexpr std::uint64_t kSpeedWindowMs = 80;  // SNAP-013
 /// True when two half-open spans [a0, a1) and [b0, b1) overlap.
 bool spans_overlap(int a0, int a1, int b0, int b1) { return a0 < b1 && b0 < a1; }
 
-/// Returns r moved by (dx, dy).
-Rect shifted(Rect r, int dx, int dy) {
-    r.l += dx;
-    r.r += dx;
-    r.t += dy;
-    r.b += dy;
-    return r;
-}
-
 /// The two edges of an axis.
 std::array<Edge, 2> axis_edges(bool vertical) {
     return vertical ? std::array<Edge, 2>{Edge::Left, Edge::Right}
@@ -100,8 +91,28 @@ Attraction::Attraction(const AttractionConfig& config, const std::vector<Rect>& 
 
 std::vector<AttractionEvent> Attraction::take_events() { return std::exchange(events_, {}); }
 
+bool Attraction::moves_axis(bool vertical) const noexcept {
+    const auto on = [&](Edge e) { return cfg_.edges.at(static_cast<std::size_t>(e)); };
+    return vertical ? (on(Edge::Left) || on(Edge::Right)) : (on(Edge::Top) || on(Edge::Bottom));
+}
+
+int Attraction::anchor(const Rect& r, bool vertical) const noexcept {
+    const auto on = [&](Edge e) { return cfg_.edges.at(static_cast<std::size_t>(e)); };
+    if (vertical) return on(Edge::Left) || !on(Edge::Right) ? r.l : r.r;
+    return on(Edge::Top) || !on(Edge::Bottom) ? r.t : r.b;
+}
+
+Rect Attraction::shift(Rect r, int dx, int dy) const noexcept {
+    const auto on = [&](Edge e) { return cfg_.edges.at(static_cast<std::size_t>(e)); };
+    if (on(Edge::Left)) r.l += dx;
+    if (on(Edge::Right)) r.r += dx;
+    if (on(Edge::Top)) r.t += dy;
+    if (on(Edge::Bottom)) r.b += dy;
+    return r;
+}
+
 void Attraction::measure(const Rect& free, std::uint64_t now_ms) {
-    samples_.push_back({now_ms, free.l, free.t});
+    samples_.push_back({now_ms, anchor(free, true), anchor(free, false)});
     while (samples_.size() > 1 && now_ms - samples_.front().ms > kSpeedWindowMs)
         samples_.pop_front();
     const Sample& first = samples_.front();
@@ -151,15 +162,27 @@ bool Attraction::window_target_valid(Edge edge, TargetKind kind, const Rect& ref
 }
 
 std::optional<Attraction::Candidate> Attraction::best_candidate(bool vertical, const Rect& ref,
-                                                                const Rect& free) const {
+                                                                const Rect& free, int guard) const {
     std::optional<Candidate> best;
     const auto consider = [&](Edge edge, int line, TargetKind kind, int window) {
-        const int dist = std::abs(edge_coord(free, edge) - line);
-        if (dist > cfg_.pull_in || blocked(edge, line)) return;
+        const int coord = edge_coord(free, edge);
+        const int by = line - coord;
+        const int dist = std::abs(by);
+        // SNAP-045: an edge that reached or crossed the line since the position last shown stops on it, however far
+        // it went. Leaving a line it was shown on is not reaching it.
+        const int was = shown_ ? edge_coord(current_, edge) - line : 0;
+        const bool reached = shown_ && was != 0 && (coord == line || (was < 0) != (coord < line));
+        if ((dist > cfg_.pull_in && !reached) || blocked(edge, line)) return;
+        if (by * guard < 0) return;  // SNAP-044: never back against a breakaway
+        // SNAP-093: a resize must not be held below the window's minimum size.
+        const Rect after = vertical ? shift(free, by, 0) : shift(free, 0, by);
+        if (after.width() < std::max(cfg_.min_w, 1) || after.height() < std::max(cfg_.min_h, 1))
+            return;
         if (!best || better(dist, kind, best->dist, best->kind))
             best = Candidate{edge, line, kind, window, dist};
     };
     for (const Edge edge : axis_edges(vertical)) {
+        if (!cfg_.edges.at(static_cast<std::size_t>(edge))) continue;  // SNAP-090
         if (cfg_.screen_edges && sides_.allows(edge))
             consider(edge, edge_coord(work_, edge), TargetKind::Screen, -1);
         if (!cfg_.windows) continue;
@@ -175,7 +198,16 @@ std::optional<Attraction::Candidate> Attraction::best_candidate(bool vertical, c
     return best;
 }
 
+void Attraction::block_start(const Rect& frame) {
+    for (const bool vertical : {true, false}) {
+        // Each pass blocks the nearest line left, so this ends when no line is within reach.
+        while (const auto c = best_candidate(vertical, frame, frame, 0))
+            blocked_.at(static_cast<std::size_t>(c->edge)).push_back(c->line);
+    }
+}
+
 void Attraction::release(Axis& axis, ReleaseReason reason) {
+    if (!axis.held) return;
     const Held h = *axis.held;
     axis.held.reset();
     blocked_[static_cast<std::size_t>(h.edge)].push_back(h.line);
@@ -204,6 +236,9 @@ int Attraction::resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& 
         const int coord = edge_coord(free, h.edge);
         if (std::abs(coord - h.line) > cfg_.breakaway) {
             release(axis, ReleaseReason::Breakaway);
+            axis.guard = coord > h.line ? 1 : -1;  // SNAP-044
+            axis.guard_edge = h.edge;
+            axis.guard_from.reset();
         } else if (h.window >= 0 &&
                    !window_target_valid(h.edge, h.kind, ref,
                                         others_[static_cast<std::size_t>(h.window)])) {
@@ -215,8 +250,15 @@ int Attraction::resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& 
         // so the edge goes free before it can be caught again.
         return 0;
     }
+    // SNAP-044: the guard starts where the window is after the breakaway and ends once the free position has moved
+    // more than the pull-in distance from there.
+    if (axis.guard != 0) {
+        const int pos = edge_coord(free, axis.guard_edge);
+        if (!axis.guard_from) axis.guard_from = pos;
+        if (std::abs(pos - *axis.guard_from) > cfg_.pull_in) axis.guard = 0;
+    }
     if (speed_ > cfg_.max_speed) return 0;  // SNAP-012, SNAP-040
-    const auto c = best_candidate(vertical, ref, free);
+    const auto c = best_candidate(vertical, ref, free, axis.guard);
     if (!c) return 0;
     axis.held = Held{c->edge, c->line, c->kind, c->window};
     ++snaps_;
@@ -236,10 +278,11 @@ Rect Attraction::update(const Rect& free, std::uint64_t now_ms) {
     // position. When y changed, x is checked once more so a slide off a target is seen in the same update.
     int dy = 0;
     if (y_.held) dy = y_.held->line - edge_coord(free, y_.held->edge);
-    int dx = resolve(x_, true, shifted(free, 0, dy), free);
-    const int new_dy = resolve(y_, false, shifted(free, dx, 0), free);
-    if (new_dy != dy) dx = resolve(x_, true, shifted(free, 0, new_dy), free);
-    current_ = shifted(free, dx, new_dy);
+    int dx = resolve(x_, true, shift(free, 0, dy), free);
+    const int new_dy = resolve(y_, false, shift(free, dx, 0), free);
+    if (new_dy != dy) dx = resolve(x_, true, shift(free, 0, new_dy), free);
+    current_ = shift(free, dx, new_dy);
+    shown_ = true;  // SNAP-045 compares the next update with this position
     return current_;
 }
 

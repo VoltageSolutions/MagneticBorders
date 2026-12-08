@@ -184,13 +184,13 @@ TEST(HostSettingsFile, MissingFileReadsAsNothing) {
 
 TEST(HostSettingsFile, WriteReplacesAtomicallyAndReadsBack) {
     ASSERT_TRUE(host::write_settings_file(R"({"enabled":false})"));
-    ASSERT_TRUE(host::write_settings_file(R"({"enabled":true,"glue":{"tolerance_px":20}})"));
+    ASSERT_TRUE(host::write_settings_file(R"({"enabled":true,"coupling":{"tolerance_px":20}})"));
     const auto text = host::read_settings_file();
     ASSERT_TRUE(text);
     const auto parsed = parse_settings(*text);
     ASSERT_TRUE(parsed);
     EXPECT_TRUE(parsed->enabled);
-    EXPECT_EQ(parsed->glue_tolerance_px, 20);
+    EXPECT_EQ(parsed->coupling_tolerance_px, 20);
     EXPECT_FALSE(fs::exists(win32::settings_path().wstring() + L".tmp"));
 }
 

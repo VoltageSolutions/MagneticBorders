@@ -11,35 +11,33 @@ namespace mb {
 struct Settings {
     /// Master switch (`enabled`).
     bool enabled{true};
-    /// Glue switch (`glue.enabled`).
-    bool glue_enabled{true};
-    /// Glue tolerance in pixels (`glue.tolerance_px`).
-    int glue_tolerance_px{12};
-    /// Magnetic attraction switch (`snap.enabled`).
-    bool snap_enabled{true};
-    /// Pull-in distance in pixels (`snap.distance_px`, 0..64).
-    int snap_distance_px{16};
-    /// Breakaway distance in pixels (`snap.breakaway_px`, 0..128).
-    int snap_breakaway_px{24};
-    /// Snapping speed limit in pixels per second (`snap.max_speed`, 100..5000).
-    int snap_max_speed{600};
-    /// Work-area sides are targets (`snap.screen_edges`).
-    bool snap_screen_edges{true};
-    /// Other windows are targets (`snap.windows`).
-    bool snap_windows{true};
-    /// Executable names (UTF-8) of apps never glued (`excluded_apps`).
+    /// Coupling switch (`coupling.enabled`).
+    bool coupling_enabled{true};
+    /// Coupling tolerance in pixels (`coupling.tolerance_px`).
+    int coupling_tolerance_px{12};
+    /// Magnetic attraction switch (`attraction.enabled`).
+    bool attraction_enabled{true};
+    /// Pull-in distance in pixels (`attraction.distance_px`, 0..64).
+    int attraction_distance_px{16};
+    /// Breakaway distance in pixels (`attraction.breakaway_px`, 0..128).
+    int attraction_breakaway_px{24};
+    /// Snapping speed limit in pixels per second (`attraction.max_speed`, 100..5000).
+    int attraction_max_speed{600};
+    /// Work-area sides are targets (`attraction.screen_edges`).
+    bool attraction_screen_edges{true};
+    /// Other windows are targets (`attraction.windows`).
+    bool attraction_windows{true};
+    /// Executable names (UTF-8) of apps never coupled (`excluded_apps`).
     std::vector<std::string> excluded_apps;  // UTF-8
-    /// Run at login (`start_at_login`).
-    bool start_at_login{false};
     /// Verbose logging (`logging.verbose`).
     bool logging_verbose{false};
 
     /// Member-wise equality.
     friend bool operator==(const Settings&, const Settings&) = default;
-    /// True when magnetic coupling should act: enabled && glue_enabled.
-    [[nodiscard]] bool glue_active() const { return enabled && glue_enabled; }
-    /// True when magnetic attraction should act: enabled && snap_enabled (SNAP-001).
-    [[nodiscard]] bool snap_active() const { return enabled && snap_enabled; }
+    /// True when magnetic coupling should act: enabled && coupling_enabled.
+    [[nodiscard]] bool coupling_active() const { return enabled && coupling_enabled; }
+    /// True when magnetic attraction should act: enabled && attraction_enabled (SNAP-001).
+    [[nodiscard]] bool attraction_active() const { return enabled && attraction_enabled; }
 };
 
 /// Parses a settings document. Missing or ill-typed keys fall back to defaults; numbers are clamped into the range of their key (CFG-011).

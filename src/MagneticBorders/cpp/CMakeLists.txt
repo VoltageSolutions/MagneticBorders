@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.25)
-project(MagneticBorders VERSION 0.5.0 LANGUAGES CXX)
+project(MagneticBorders VERSION 0.6.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -67,7 +67,7 @@ mb_warnings(mb_core)
 # Version header generated from project(VERSION); mb_app and everything that links it can include "mb_version.hpp".
 configure_file(host/version.hpp.in ${CMAKE_BINARY_DIR}/generated/mb_version.hpp @ONLY)
 
-add_library(mb_app STATIC app/drag_controller.cpp app/settings.cpp app/pipe_protocol.cpp)
+add_library(mb_app STATIC app/drag_controller.cpp app/settings.cpp app/pipe_protocol.cpp app/slow_windows.cpp)
 target_include_directories(mb_app PUBLIC ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(mb_app PUBLIC mb_core nlohmann_json::nlohmann_json)
 mb_warnings(mb_app)
@@ -98,7 +98,7 @@ if(MB_BUILD_TESTS)
 
   set(MB_TEST_SOURCES
     tests/core_tests.cpp tests/attraction_tests.cpp tests/pointer_drag_tests.cpp tests/controller_tests.cpp tests/settings_tests.cpp
-    tests/move_diagnostics_tests.cpp tests/fixture_tests.cpp)
+    tests/move_diagnostics_tests.cpp tests/fixture_tests.cpp tests/slow_windows_tests.cpp)
   if(WIN32)
     list(APPEND MB_TEST_SOURCES tests/win32_tests.cpp host/settings.cpp)
   endif()
@@ -128,7 +128,7 @@ if(WIN32)
     win32/pipe_server.cpp
     win32/message_window.cpp
     win32/tray_icon.cpp
-    win32/run_key.cpp)
+)
   target_link_libraries(mb_win32 PUBLIC mb_app PRIVATE dwmapi shcore user32 shell32 advapi32)
   mb_warnings(mb_win32)
 

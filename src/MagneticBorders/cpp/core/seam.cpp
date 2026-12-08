@@ -25,7 +25,7 @@ std::optional<Seam> build_seam(std::span<const WinInfo> windows, WindowId dragge
     const auto it = std::ranges::find(windows, dragged_id, &WinInfo::id);
     if (it == windows.end()) return std::nullopt;
 
-    const int tol = cfg.glue_tolerance;
+    const int tol = cfg.coupling_tolerance;
     const bool vertical = is_vertical_line(edge);
     const int x = edge_coord(it->frame, edge);
     if (std::abs(x - edge_coord(work_area, edge)) <= tol) return std::nullopt;

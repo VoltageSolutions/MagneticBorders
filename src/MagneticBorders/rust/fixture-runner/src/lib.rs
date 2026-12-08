@@ -26,7 +26,7 @@ fn perr<T>(m: impl Into<String>) -> Result<T> {
 
 /// One parsed `.layout` test case: windows, one drag, and the expected result.
 pub struct Fixture {
-    /// Glue tolerance (default 12).
+    /// Coupling tolerance (default 12).
     pub tolerance: i32,
     /// Work area (default: effectively unbounded).
     pub work_area: Rect,
@@ -120,7 +120,7 @@ impl Fixture {
         let (di, edge, delta) = self.drag.unwrap();
         let mut out: Vec<Rect> = self.windows.iter().map(|w| w.frame).collect();
         let x = self.windows[di].frame.get(edge);
-        let cfg = Config { glue_tolerance: self.tolerance };
+        let cfg = Config { coupling_tolerance: self.tolerance };
         let pos = match build_seam(&self.windows, di as u64, edge, self.work_area, cfg) {
             Some(seam) => {
                 let plan = propagate(&seam, x + delta);

@@ -85,6 +85,16 @@ pub(crate) fn set_window_pos_failure_line(id: u64, error: u32) -> String {
     format!("move: SetWindowPos failed hwnd={} error={error}", hex_id(id))
 }
 
+/// Line for a slow window moved without waiting (RESIZE-048): the requested visual frame.
+pub(crate) fn posted_line(id: u64, requested: Rect) -> String {
+    format!("move: posted hwnd={} requested={}", hex_id(id), rect_text(requested))
+}
+
+/// Line for a slow window that keeps a live request while its last move is in flight (RESIZE-049).
+pub(crate) fn waiting_line(id: u64, requested: Rect) -> String {
+    format!("move: waiting hwnd={} requested={}", hex_id(id), rect_text(requested))
+}
+
 /// Line for a window left out of a batch. `reason` is `no-offsets`, `banned` or `hung`.
 pub(crate) fn skip_line(id: u64, reason: &str) -> String {
     format!("move: skipped hwnd={} reason={reason}", hex_id(id))
@@ -373,6 +383,9 @@ mod tests {
         );
         assert_eq!(set_window_pos_failure_line(0x10, 5), "move: SetWindowPos failed hwnd=0x10 error=5");
         assert_eq!(skip_line(0x10, "hung"), "move: skipped hwnd=0x10 reason=hung");
+        // RESIZE-048, RESIZE-049
+        assert_eq!(posted_line(0x10, Rect::new(0, 0, 960, 1000)), "move: posted hwnd=0x10 requested=0,0,960,1000");
+        assert_eq!(waiting_line(0x10, Rect::new(0, 0, 960, 1000)), "move: waiting hwnd=0x10 requested=0,0,960,1000");
     }
 
     #[test]

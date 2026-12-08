@@ -24,19 +24,19 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 | `Point` | struct | `core/src/geom.rs` | Physical-pixel point, used for cursor positions. | `PointerDrag`, `PointerHook` |
 | `Edge` | enum | `core/src/geom.rs` | Left, Top, Right, Bottom side of a rect. | `Rect`, `Seam` |
 | `WinInfo` | struct | `core/src/geom.rs` | One eligible window: id, frame, minimum size. | `build_seam`, `Snapshot` |
-| `Config` | struct | `core/src/geom.rs` | Glue tolerance for seam detection. | `build_seam` |
+| `Config` | struct | `core/src/geom.rs` | Coupling tolerance for seam detection. | `build_seam` |
 | `Side` | enum | `core/src/seam.rs` | Which edge of a member sits on the seam (same or opposite). | `Member` |
-| `Member` | struct | `core/src/seam.rs` | A window glued to the dragged edge, with its signed offset `d`. | `Seam` |
+| `Member` | struct | `core/src/seam.rs` | A window coupled to the dragged edge, with its signed offset `d`. | `Seam` |
 | `Seam` | struct | `core/src/seam.rs` | The edge, its position, and the members that move with it. | `build_seam`, `propagate` |
 | `Plan` | struct | `core/src/seam.rs` | New member frames and the clamped seam position. | `propagate`, `DragController` |
-| `build_seam` | fn | `core/src/seam.rs` | Finds members glued to a dragged edge, chained along the seam. | `Config`, `WinInfo` |
+| `build_seam` | fn | `core/src/seam.rs` | Finds members coupled to a dragged edge, chained along the seam. | `Config`, `WinInfo` |
 | `propagate` | fn | `core/src/seam.rs` | Computes member frames for a seam position, clamped to minimum sizes. | `Seam`, `Plan` |
 | `Attraction` | struct | `core/src/attraction.rs` | Per-drag state of magnetic attraction: takes free positions, returns held positions, tracks speed, holds, releases, and blocked lines. | `AttractionConfig`, `TargetWindow`, `SideTargets` |
 | `AttractionConfig`, `SideTargets` | structs | `core/src/attraction.rs` | Distances and switches scaled to physical pixels; which work-area sides are targets. | `Attraction` |
 | `TargetWindow`, `Span`, `make_target` | struct, struct, fn | `core/src/attraction.rs` | Another window with the visible spans of each edge (SNAP-038). | `Attraction` |
 | `AttractionEvent`, `TargetKind`, `ReleaseReason` | struct, enums | `core/src/attraction.rs` | One engage or release, for the log (SNAP-060). | `Attraction`, `DragController` |
 | `screen_side_targets` | fn | `core/src/attraction.rs` | Drops work-area sides that touch another monitor (SNAP-031). | `SideTargets` |
-| `PointerDrag` | struct | `core/src/pointer_drag.rs` | Runs an `Attraction` from mouse movement and returns where the cursor must go (SNAP-070 to SNAP-078). | `Attraction`, `Point` |
+| `PointerDrag` | struct | `core/src/pointer_drag.rs` | Runs an `Attraction` from mouse movement and returns where the cursor must go (SNAP-070 to SNAP-082). | `Attraction`, `Point` |
 
 ### mb-app
 
@@ -44,8 +44,8 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 |---|---|---|---|---|
 | `DragController` | struct | `app/src/controller.rs` | Generic drag state machine; the brain of the build. | all port traits, `Live` |
 | `State`, `Drag`, `Resize`, `Moving`, `Mode`, `Verify` | private enum and structs | `app/src/controller.rs` | Idle, Classifying, Resizing, Moving, Ignoring states, the move drag (`Mode::Pointer` holds the cursor, `Mode::Frame` moves the window back) and the post-drag verify record. | `DragController` |
-| `Live` | struct | `app/src/live.rs` | Shared `Cell` knobs (`active`, `tolerance_px`, `snap_active`, `snap`) and the `drags`, `glued_drags`, `move_drags`, and `snaps` counters. | host `App`, `DragController` |
-| `SnapOptions` | struct | `app/src/live.rs` | Magnetic attraction tunables in 96-dpi pixels, scaled per drag. | `Live`, `Settings` |
+| `Live` | struct | `app/src/live.rs` | Shared `Cell` knobs (`active`, `tolerance_px`, `attraction_active`, `attraction`) and the `drags`, `coupled_drags`, `move_drags`, and `snaps` counters. | host `App`, `DragController` |
+| `AttractionOptions` | struct | `app/src/live.rs` | Magnetic attraction tunables in 96-dpi pixels, scaled per drag. | `Live`, `Settings` |
 | `Snapshot` | struct | `app/src/ports.rs` | Windows, work area, every monitor's work area, the z-order stack, and dpi scale. | `WindowInventory` |
 | `WindowInventory` | trait | `app/src/ports.rs` | Port: snapshot and current frame lookup. | `Win32Inventory` |
 | `WindowMover` | trait | `app/src/ports.rs` | Port: apply a batch of moves, return read-back frames. | `Win32Mover` |
@@ -85,7 +85,7 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 | `SingleInstance` | struct | `win32/src/misc.rs` | Named mutex guard. | host |
 | `log_system_diagnostics` and the `*_line` fns | fns | `win32/src/diagnostics.rs` | The `diag: system` and `diag: monitor` lines, and the text of the verbose `move:` and `diag:` lines of the mover and the inventory. | host, `Win32Mover`, `Win32Inventory` |
 | `Win32Error` | enum | `win32/src/lib.rs` | Wraps `windows::core::Error` (thiserror). | `EventSource`, `Tray` |
-| misc functions | fns | `win32/src/misc.rs` | `run_message_loop`, `set_dpi_awareness`, `alloc_console`, `message_box`, `set_run_at_login`, `drag_full_windows_enabled`. | host |
+| misc functions | fns | `win32/src/misc.rs` | `run_message_loop`, `set_dpi_awareness`, `alloc_console`, `message_box`, and `drag_full_windows_enabled`. | host |
 
 ### mb-host
 
@@ -127,7 +127,7 @@ This section traces one resize from the first WinEvent to the Verify timer. Ever
 
 A move (the first location change leaves the size unchanged) runs magnetic attraction instead.
 
-1. `DragController::classify` calls `begin_move`. It scales the `SnapOptions` in `Live` by the dpi, builds a `TargetWindow` for every other window with `make_target` (using `Snapshot.stack` to find the covered parts of each edge), and asks `screen_side_targets` which work-area sides touch another monitor. These feed `mb_core::Attraction::new`.
+1. `DragController::classify` calls `begin_move`. It scales the `AttractionOptions` in `Live` by the dpi, builds a `TargetWindow` for every other window with `make_target` (using `Snapshot.stack` to find the covered parts of each edge), and asks `screen_side_targets` which work-area sides touch another monitor. These feed `mb_core::Attraction::new`.
 2. `start_pointer` reads the frame and calls `Win32PointerHook::start`, which installs a `WH_MOUSE_LL` hook, then reads the cursor. The attraction moves into a `PointerDrag` and the state becomes `Moving` with `Mode::Pointer`. When there is no hook, it cannot start, or the cursor is unreadable, the state is `Moving` with `Mode::Frame`.
 3. `on_mouse` (`win32/src/pointer.rs`) receives every mouse movement. It calls `with_engine`, which reaches `DragController::on_pointer_move` through the same `HANDLER` slot as the drag events. `PointerDrag::move_cursor` returns where the cursor must go. When that differs, the hook calls `SetCursorPos` and swallows the movement, so Windows moves the window to the held position itself.
 4. In `Mode::Frame`, `on_location_change` calls `on_move`, which feeds the free position to `Attraction::update` and applies the held position with `Win32Mover::apply`. A frame equal to the last held position is the controller's own move and is skipped.
@@ -137,11 +137,11 @@ A move (the first location change leaves the size unchanged) runs magnetic attra
 
 **Startup.** `app::run` in `host/src/main.rs` reads `%LOCALAPPDATA%\MagneticBorders\settings.json` and calls `mb_app::apply_reload` with the defaults as the previous value. A missing file gives defaults. A parse or read error keeps the previous value and returns a warning. `Settings::parse` is lenient: wrong types fall back to defaults and values clamp to their range (0 to 64 for the tolerance and the pull-in distance, 0 to 128 for the breakaway distance, 100 to 5000 for the snapping speed).
 
-**Applying.** `App::apply` copies the tolerance, the active flags (`glue_active` and `snap_active`) and the magnetic attraction tunables (`snap_options`) into `Live`, updates `Shared.excluded`, and sets or removes the run-at-login registry value. The controller reads `Live` at every drag, so changes take effect without a restart.
+**Applying.** `App::apply` copies the tolerance, the active flags (`coupling_active` and `attraction_active`), and the magnetic attraction tunables (`attraction_options`) into `Live`, and updates `Shared.excluded`. The controller reads `Live` at every drag, so changes take effect without a restart.
 
 **File changes.** `watch_thread` (`win32/src/app.rs`) waits on `ReadDirectoryChangesW` and posts `WM_SETTINGS` to the hidden window. `wndproc` debounces it with a 100 ms timer, then calls `AppHandler::on_settings_changed`, which is `App::reload`.
 
-**Pipe.** `pipe_thread` serves `\\.\pipe\MagneticBorders`, one client at a time. `serve_one` reads one line, boxes a `PipeReq`, and posts `WM_PIPE` to the hidden window. `wndproc` calls `AppHandler::on_pipe`, which calls `mb_app::handle_request` and then performs the returned `Action`. The reply goes back to the pipe thread through an `mpsc` channel with a 500 ms timeout. `quit` posts `WM_QUIT` after a short delay so the reply reaches the client.
+**Pipe.** `pipe_thread` serves `\\.\pipe\MagneticBorders`, one client at a time. `serve_client` reads one line at a time until the client closes the pipe. For each line it boxes a `PipeReq` and posts `WM_PIPE` to the hidden window. `wndproc` calls `AppHandler::on_pipe`, which calls `mb_app::handle_request` and then performs the returned `Action`. The reply goes back to the pipe thread through an `mpsc` channel with a 500 ms timeout. `quit` posts `WM_QUIT` after a short delay so the reply reaches the client.
 
 Other threads never touch application state. They only post messages.
 

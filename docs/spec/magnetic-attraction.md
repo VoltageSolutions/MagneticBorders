@@ -8,8 +8,8 @@ Magnetic Borders does not take over the drag. Windows runs the drag and keeps th
 
 | ID | Rule |
 |---|---|
-| SNAP-001 | Magnetic attraction must be active only when `enabled` and `snap.enabled` are both true. |
-| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` and whose first location change leaves width and height unchanged (a move, see RESIZE-016) may be handled. |
+| SNAP-001 | Magnetic attraction must be active only when `enabled` and `attraction.enabled` are both true. |
+| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` may be handled. A first location change that leaves width and height unchanged makes it a move (RESIZE-016). Any other makes it a resize, which follows the Resizing rules (SNAP-090 to SNAP-094). |
 | SNAP-003 | The dragged window must be eligible under RESIZE-001 to RESIZE-006. |
 | SNAP-004 | Magnetic attraction must never read the keyboard or key state. The mouse hook sees only mouse movement and button releases, and only during a move. There is no key that turns it off during a drag: a fast move is the way past an edge. |
 
@@ -19,9 +19,9 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 
 | ID | Rule |
 |---|---|
-| SNAP-010 | The **pull-in distance** must be `snap.distance_px` (default 16). An edge within this distance of a target line may snap to it. |
-| SNAP-011 | The **breakaway distance** must be `snap.breakaway_px` (default 24). A held edge is released when the window's free position is farther than this from the line. |
-| SNAP-012 | The **snapping speed** must be `snap.max_speed` in effective pixels per second (default 600), scaled to physical pixels by the dragged window's monitor DPI like the distances. An edge may only start snapping while the window moves at this speed or slower. |
+| SNAP-010 | The **pull-in distance** must be `attraction.distance_px` (default 16). An edge within this distance of a target line may snap to it. At 0 nothing snaps from a distance: an edge only stops where it reaches a line (SNAP-045), like window alignment on macOS. |
+| SNAP-011 | The **breakaway distance** must be `attraction.breakaway_px` (default 24). A held edge is released when the window's free position is farther than this from the line. |
+| SNAP-012 | The **snapping speed** must be `attraction.max_speed` in effective pixels per second (default 600), scaled to physical pixels by the dragged window's monitor DPI like the distances. An edge may only start snapping while the window moves at this speed or slower. |
 | SNAP-013 | The speed must be measured from the free positions of the last 80 ms of the drag. With fewer than two positions in that span, the speed is the last measured value, or 0 at the start of a drag. |
 | SNAP-014 | The speed limit must apply only to starting a snap. A held edge stays held at any speed until it breaks away. |
 
@@ -40,9 +40,9 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 
 | ID | Rule |
 |---|---|
-| SNAP-030 | When `snap.screen_edges` is true (default), each side of the work area of the dragged window's monitor (at drag start) must be a target for the same side of the window. The taskbar is outside the work area, so the window snaps against it. |
+| SNAP-030 | When `attraction.screen_edges` is true (default), each side of the work area of the dragged window's monitor (at drag start) must be a target for the same side of the window. The taskbar is outside the work area, so the window snaps against it. |
 | SNAP-031 | A work-area side that lies on another monitor's work area must not be a target, so a window moves between monitors freely. |
-| SNAP-032 | When `snap.windows` is true (default), the other eligible windows on the same monitor (RESIZE-007) must be targets. |
+| SNAP-032 | When `attraction.windows` is true (default), the other eligible windows on the same monitor (RESIZE-007) must be targets. |
 | SNAP-033 | **Edge to edge:** the dragged window's left side must target another window's right side, and right must target left (top and bottom likewise), when the two windows overlap on the other axis or are within the pull-in distance of overlapping. |
 | SNAP-034 | **Aligned:** the dragged window's left side must target another window's left side, and right must target right (top and bottom likewise), only when the two windows are stacked: on the other axis, the facing edges are within the pull-in distance of each other, apart or overlapping. |
 | SNAP-035 | An edge-to-edge or aligned target must stop being a target as soon as its condition no longer holds. A held edge on such a target is released, for example when the window slides off the end of the other window. |
@@ -54,10 +54,12 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 
 | ID | Rule |
 |---|---|
-| SNAP-040 | A free edge must start being held when a target line is within the pull-in distance, the speed is within the snapping speed, and the line was not just released (SNAP-042). |
+| SNAP-040 | A free edge must start being held when a target line is within the pull-in distance or the edge reached it (SNAP-045), the speed is within the snapping speed, and the line was not just released (SNAP-042). |
 | SNAP-041 | A held edge must be released when the free position is more than the breakaway distance from the line. Without the pointer hook, the window then jumps back to the free position, under the mouse. With the pointer hook, SNAP-073 applies instead. |
 | SNAP-042 | A released line must not hold that edge again until a later free position is more than the pull-in distance from the line. Nothing else may be held on that axis in the update that released it. |
-| SNAP-043 | When `snap.breakaway_px` is less than `snap.distance_px`, the pull-in distance must be used as the breakaway distance. |
+| SNAP-043 | When `attraction.breakaway_px` is less than `attraction.distance_px`, the pull-in distance must be used as the breakaway distance. |
+| SNAP-044 | After a breakaway, that axis must not start holding a line that would move the window back against the breakaway, until the free position has moved more than the pull-in distance from where it was in the first update after the breakaway. A line ahead, in the direction of the breakaway, may hold at once. A release because the target is gone (SNAP-035) sets no such guard. |
+| SNAP-045 | An edge reaches a line when the position Magnetic attraction last returned had the edge on one side of the line and the new free position has it on the line or past it. A reached line counts at any distance, so a step that jumps past a line stops on it. An edge that was on the line and moves off it has not reached it. The speed limit still applies (SNAP-012). |
 
 ## End of the drag
 
@@ -71,7 +73,7 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 
 | ID | Rule |
 |---|---|
-| SNAP-070 | When a drag is classified as a move, Magnetic Borders must install a low-level mouse hook (`WH_MOUSE_LL`) and remove it when the move ends. The hook must never run outside a move. |
+| SNAP-070 | When a drag is classified as a move, or as a resize with an attracted edge (SNAP-090), Magnetic Borders must install a low-level mouse hook (`WH_MOUSE_LL`) and remove it when the drag ends. The hook must never run outside such a drag. |
 | SNAP-071 | The free position must start at the window's frame when the hook starts. On a held axis, each mouse movement must add to the free position. On a free axis, the free position must follow the cursor. |
 | SNAP-072 | For each mouse movement, the cursor must go where the held position puts it: the cursor at hook start plus the held position's offset from the frame at hook start. When that differs from where Windows was about to put the cursor, the movement must be blocked and the cursor set there. Windows then moves the window to the held position, so Magnetic Borders never moves the window itself. |
 | SNAP-073 | When a movement releases an axis, the cursor must move by that movement only on that axis, so neither the cursor nor the window jumps. |
@@ -80,9 +82,30 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-076 | When the hook cannot be installed or the cursor cannot be read, Magnetic attraction must fall back to moving the window back to the held position after Windows moves it (SNAP-023 to SNAP-025, SNAP-050 to SNAP-052). |
 | SNAP-077 | While the hook runs, each location change must be paired with the cursor position returned by the last mouse movement. Windows puts the window at that cursor position minus the grip (the cursor's offset from the window's top-left corner), so the difference is the grip. When two location changes in a row give the same grip, each axis that is not held must take it for the cursor positions that follow. Nothing is moved. |
 | SNAP-078 | When two location changes in a row show a held axis off its target, that axis must take the grip they give and the cursor must be put where Windows places the window on the target, while the hook still runs. The axis must not correct again until a location change shows the window on the target, because reports from before the correction show the old position. When the location changes stop, the window position must be read once more after 50 ms, so a window that landed off its target and stands still is still seen twice. Nothing is corrected after the button release. |
+| SNAP-079 | The grip must start from the window's frame and the cursor read together when the drag starts, before a slow window can fall behind the cursor. When the cursor cannot be read then, both must be read when the hook starts. |
+| SNAP-080 | While the cursor moves, a report may change the grip on an axis by at most half the breakaway distance, and at least 2 px, so a window that lags behind the cursor does not teach its lag. A larger change must count only when a moved window changed size (Windows rescaled it for another monitor's DPI), or, on an axis that is not held, when the cursor stood still on that axis since the report before. A held axis must never take a larger change. |
+| SNAP-081 | When two reports in a row show the window more than twice the breakaway distance (at least 16 px) off the grip, beyond the distance the cursor went since the report before, the window does not follow the cursor. A report of a moved window that changed size does not count (SNAP-080). From then on the drag must hold nothing and learn no grip: the cursor goes where the mouse sends it. |
+| SNAP-082 | When a drag with the hook ends, and the window did not follow the cursor (SNAP-081) or an edge was held at the end, the window's final frame must be put through a new attraction, with no speed and no history, as if the drag had just reached it. When that moves the window onto a line within the pull-in distance, the window must be moved there once. A window already on its line is not moved. |
 
 ## Logging
 
 | ID | Rule |
 |---|---|
-| SNAP-060 | The log must record when an edge starts being held (edge, line, target kind, speed) and when it is released (edge, line, reason). Each move drag also writes a `move start` line and a `move end` line with the number of snaps, marked `pointer` when the mouse hook held the cursor or `applied` when the held position was applied at the end. |
+| SNAP-060 | The log must record when an edge starts being held (edge, line, target kind, speed) and when it is released (edge, line, reason). Each move drag also writes a `move start` line and a `move end` line with the number of snaps, marked `pointer` when the mouse hook held the cursor or `applied` when the held position was applied at the end. A `pointer` move adds `lag` when the window did not follow the cursor (SNAP-081) and `dropped` when the window was put on a line at the end (SNAP-082). |
+
+## Resizing
+
+| ID | Rule |
+|---|---|
+| SNAP-090 | During a resize, each grabbed edge (at most one per axis, RESIZE-017) that has no seam must be attracted like the edges of a moved window, with the same settings, targets, distances, speed, breakaway, and guard (SNAP-010 to SNAP-044). An edge with a seam is left to Magnetic coupling (RESIZE-027). Only the grabbed edges move when an edge is held; the other edges stay where they are. Attraction applies to a resize when Magnetic coupling is off, too. |
+| SNAP-091 | A resize must hold the cursor with the pointer hook (SNAP-070 to SNAP-082) from the location change that classifies the drag. Windows keeps a grabbed edge at a fixed offset from the cursor, so the grip is measured from the grabbed edges instead of the top-left corner. On an axis without a grabbed edge the cursor must move freely. |
+| SNAP-092 | A line within the pull-in distance of a grabbed edge when the resize starts must not hold that edge until the edge has moved more than the pull-in distance from it, as after a release (SNAP-042). An edge can always be dragged off the line it starts on. |
+| SNAP-093 | A line that would leave the window narrower or shorter than its minimum size, including a learned minimum (RESIZE-037), must not hold. |
+| SNAP-094 | When the pointer hook cannot be installed, a resize must not be attracted. |
+
+??? note "Edge cases"
+    - A window of an elevated app, while Magnetic Borders is not elevated, does not follow the held cursor, and the move of SNAP-082 fails with access denied, which excludes the window (RESIZE-008). Such a window is not attracted. Other windows are still attracted to its edges.
+
+## Test cases
+
+The snap trap (SNAP-044): two windows leave a slot exactly as wide as the dragged window, for example two windows at the left and right thirds of the screen and a third window as wide as the middle third. Drag the third window into the slot so it snaps to both sides, then keep dragging it left or right. It must move with the mouse and leave the slot. It must never jump back into the slot or shake. A slot a few pixels wider than the window must behave the same. The unit tests `AWindowThatFitsASlotCanBeDraggedOut` (C++) and `a_window_that_fits_a_slot_can_be_dragged_out` (Rust), and their narrower-window and per-axis variants, run this case in CI.

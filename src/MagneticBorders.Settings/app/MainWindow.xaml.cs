@@ -44,6 +44,12 @@ public sealed partial class MainWindow : Window
         SetForegroundWindow(_hwnd);
     }
 
+    /// <summary>Open file in the unreadable-settings banner (UI-061).</summary>
+    private void OnOpenSettingsFile(object sender, RoutedEventArgs e) => Shell.OpenFile(ViewModel.SettingsPath);
+
+    /// <summary>Open folder on the Log files card (UI-031).</summary>
+    private void OnOpenLogFolder(object sender, RoutedEventArgs e) => Shell.OpenFolder(App.LogDir);
+
     /// <summary>Remove button in the excluded-apps list; the exe name travels in the button Tag.</summary>
     private void OnRemoveApp(object sender, RoutedEventArgs e)
     {

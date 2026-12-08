@@ -30,8 +30,8 @@ public class SettingsStoreExtraTests
     public void Load_AcceptsCommentsAndTrailingCommas()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\n // note\n \"glue\": { \"tolerance_px\": 33, },\n}");
-        Assert.Equal(33, new SettingsStore(t.File).Load().GlueTolerancePx);
+        File.WriteAllText(t.File, "{\n // note\n \"coupling\": { \"tolerance_px\": 33, },\n}");
+        Assert.Equal(33, new SettingsStore(t.File).Load().CouplingTolerancePx);
     }
 
     [Fact]
@@ -39,16 +39,16 @@ public class SettingsStoreExtraTests
     {
         using var t = new TempDir();
         File.WriteAllText(t.File, "[1,2,3]");
-        Assert.Equal(12, new SettingsStore(t.File).Load().GlueTolerancePx);
+        Assert.Equal(12, new SettingsStore(t.File).Load().CouplingTolerancePx);
     }
 
     [Fact]
     public void Load_LockedFile_GivesDefaults()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"glue\":{\"tolerance_px\":50}}");
+        File.WriteAllText(t.File, "{\"coupling\":{\"tolerance_px\":50}}");
         using var hold = new FileStream(t.File, FileMode.Open, FileAccess.Read, FileShare.None);
-        Assert.Equal(12, new SettingsStore(t.File).Load().GlueTolerancePx);
+        Assert.Equal(12, new SettingsStore(t.File).Load().CouplingTolerancePx);
     }
 
     [Fact]
@@ -56,9 +56,9 @@ public class SettingsStoreExtraTests
     {
         using var t = new TempDir();
         var store = new SettingsStore(t.File);
-        store.Save(new AppSettings { GlueTolerancePx = 1 });
-        store.Save(new AppSettings { GlueTolerancePx = 2 });
-        Assert.Equal(2, store.Load().GlueTolerancePx);
+        store.Save(new AppSettings { CouplingTolerancePx = 1 });
+        store.Save(new AppSettings { CouplingTolerancePx = 2 });
+        Assert.Equal(2, store.Load().CouplingTolerancePx);
         Assert.Single(Directory.GetFiles(t.Dir));
     }
 
@@ -69,7 +69,7 @@ public class SettingsStoreExtraTests
         var store = new SettingsStore(t.File);
         await Task.WhenAll(Enumerable.Range(0, 8).Select(i => Task.Run(() =>
         {
-            for (var n = 0; n < 10; n++) store.Save(new AppSettings { GlueTolerancePx = i });
+            for (var n = 0; n < 10; n++) store.Save(new AppSettings { CouplingTolerancePx = i });
         })));
         Assert.NotNull(JsonNode.Parse(File.ReadAllText(t.File)));
         Assert.Single(Directory.GetFiles(t.Dir));
@@ -93,7 +93,7 @@ public class SettingsViewModelExtraTests
     private static ScriptedClient Down() => new(PipeResponse.Failure("engine not reachable"));
 
     private static ScriptedClient Up() =>
-        new(PipeResponse.Parse("{\"ok\":true,\"engine\":\"dotnet\",\"version\":\"1\",\"pid\":4,\"drags\":2,\"glued_drags\":1,\"uptime_s\":3}"));
+        new(PipeResponse.Parse("{\"ok\":true,\"engine\":\"dotnet\",\"version\":\"1\",\"pid\":4,\"drags\":2,\"coupled_drags\":1,\"uptime_s\":3}"));
 
     private static SettingsViewModel Make(TempDir t, IEngineClient? client = null, int debounceMs = 60_000) =>
         new(new SettingsStore(t.File), client ?? Down(), debounceMs, "9.9.9");
@@ -105,12 +105,12 @@ public class SettingsViewModelExtraTests
         using var vm = Make(t);
         Assert.Equal("9.9.9", vm.AppVersion);
         Assert.True(vm.Enabled);
-        Assert.Equal(12, vm.GlueTolerance);
-        Assert.Equal(16, vm.SnapDistance);
-        Assert.Equal(24, vm.SnapBreakaway);
-        Assert.Equal(600, vm.SnapMaxSpeed);
-        Assert.True(vm.SnapScreenEdges);
-        Assert.True(vm.SnapWindows);
+        Assert.Equal(12, vm.CouplingTolerance);
+        Assert.Equal(16, vm.AttractionDistance);
+        Assert.Equal(24, vm.AttractionBreakaway);
+        Assert.Equal(600, vm.AttractionMaxSpeed);
+        Assert.True(vm.AttractionScreenEdges);
+        Assert.True(vm.AttractionWindows);
         Assert.Empty(vm.ExcludedApps);
         Assert.False(vm.EngineRunning);
         Assert.Equal("", vm.NewApp);
@@ -128,12 +128,11 @@ public class SettingsViewModelExtraTests
     public void Ctor_LoadsExistingFile()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"enabled\":false,\"start_at_login\":true,\"snap\":{\"enabled\":false,\"distance_px\":40},\"excluded_apps\":[\"x.exe\"]}");
+        File.WriteAllText(t.File, "{\"enabled\":false,\"attraction\":{\"enabled\":false,\"distance_px\":40},\"excluded_apps\":[\"x.exe\"]}");
         using var vm = Make(t);
         Assert.False(vm.Enabled);
-        Assert.True(vm.StartAtLogin);
-        Assert.False(vm.SnapEnabled);
-        Assert.Equal(40, vm.SnapDistance);
+        Assert.False(vm.AttractionEnabled);
+        Assert.Equal(40, vm.AttractionDistance);
         Assert.Equal(new[] { "x.exe" }, vm.ExcludedApps);
         Assert.False(File.Exists(t.File + ".tmp"));
     }
@@ -152,60 +151,60 @@ public class SettingsViewModelExtraTests
     {
         using var t = new TempDir();
         using var vm = Make(t);
-        vm.GlueTolerance = 12.6;
-        vm.SnapDistance = 999;
+        vm.CouplingTolerance = 12.6;
+        vm.AttractionDistance = 999;
         vm.FlushSave();
         var s = new SettingsStore(t.File).Load();
-        Assert.Equal(13, s.GlueTolerancePx);
-        Assert.Equal(64, s.SnapDistancePx);
-        vm.GlueTolerance = -5;
+        Assert.Equal(13, s.CouplingTolerancePx);
+        Assert.Equal(64, s.AttractionDistancePx);
+        vm.CouplingTolerance = -5;
         vm.FlushSave();
-        Assert.Equal(0, new SettingsStore(t.File).Load().GlueTolerancePx);
+        Assert.Equal(0, new SettingsStore(t.File).Load().CouplingTolerancePx);
     }
 
     [Fact]
-    public void FlushSave_RoundsAndClampsNewSnapSliders()
+    public void FlushSave_RoundsAndClampsNewAttractionSliders()
     {
         using var t = new TempDir();
         using var vm = Make(t);
-        vm.SnapBreakaway = 500;
-        vm.SnapMaxSpeed = 20;
+        vm.AttractionBreakaway = 500;
+        vm.AttractionMaxSpeed = 20;
         vm.FlushSave();
         var s = new SettingsStore(t.File).Load();
-        Assert.Equal(128, s.SnapBreakawayPx);
-        Assert.Equal(100, s.SnapMaxSpeed);
-        vm.SnapBreakaway = 50.4;
-        vm.SnapMaxSpeed = 5400;
+        Assert.Equal(128, s.AttractionBreakawayPx);
+        Assert.Equal(100, s.AttractionMaxSpeed);
+        vm.AttractionBreakaway = 50.4;
+        vm.AttractionMaxSpeed = 5400;
         vm.FlushSave();
         s = new SettingsStore(t.File).Load();
-        Assert.Equal(50, s.SnapBreakawayPx);
-        Assert.Equal(5000, s.SnapMaxSpeed);
+        Assert.Equal(50, s.AttractionBreakawayPx);
+        Assert.Equal(5000, s.AttractionMaxSpeed);
     }
 
     [Fact]
-    public void NewSnapSettings_AreLoadedSavedAndKeepUnknownKeys()
+    public void NewAttractionSettings_AreLoadedSavedAndKeepUnknownKeys()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\"snap\":{\"breakaway_px\":60,\"max_speed\":900,\"screen_edges\":false,\"windows\":true,\"future\":5},\"other\":1}");
+        File.WriteAllText(t.File, "{\"attraction\":{\"breakaway_px\":60,\"max_speed\":900,\"screen_edges\":false,\"windows\":true,\"future\":5},\"other\":1}");
         using (var vm = Make(t))
         {
-            Assert.Equal(60, vm.SnapBreakaway);
-            Assert.Equal(900, vm.SnapMaxSpeed);
-            Assert.False(vm.SnapScreenEdges);
-            Assert.True(vm.SnapWindows);
-            vm.SnapScreenEdges = true;
-            vm.SnapWindows = false;
-            vm.SnapBreakaway = 10;
-            vm.SnapMaxSpeed = 1200;
+            Assert.Equal(60, vm.AttractionBreakaway);
+            Assert.Equal(900, vm.AttractionMaxSpeed);
+            Assert.False(vm.AttractionScreenEdges);
+            Assert.True(vm.AttractionWindows);
+            vm.AttractionScreenEdges = true;
+            vm.AttractionWindows = false;
+            vm.AttractionBreakaway = 10;
+            vm.AttractionMaxSpeed = 1200;
             vm.FlushSave();
         }
         var root = JsonNode.Parse(File.ReadAllText(t.File))!.AsObject();
-        Assert.Equal(5, root["snap"]!["future"]!.GetValue<int>());
+        Assert.Equal(5, root["attraction"]!["future"]!.GetValue<int>());
         Assert.Equal(1, root["other"]!.GetValue<int>());
-        Assert.Equal(10, root["snap"]!["breakaway_px"]!.GetValue<int>());
-        Assert.Equal(1200, root["snap"]!["max_speed"]!.GetValue<int>());
-        Assert.True(root["snap"]!["screen_edges"]!.GetValue<bool>());
-        Assert.False(root["snap"]!["windows"]!.GetValue<bool>());
+        Assert.Equal(10, root["attraction"]!["breakaway_px"]!.GetValue<int>());
+        Assert.Equal(1200, root["attraction"]!["max_speed"]!.GetValue<int>());
+        Assert.True(root["attraction"]!["screen_edges"]!.GetValue<bool>());
+        Assert.False(root["attraction"]!["windows"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -215,17 +214,15 @@ public class SettingsViewModelExtraTests
         using (var vm = Make(t))
         {
             vm.Enabled = false;
-            vm.StartAtLogin = true;
-            vm.GlueEnabled = false;
-            vm.SnapEnabled = false;
+            vm.CouplingEnabled = false;
+            vm.AttractionEnabled = false;
             vm.FlyoutBackdrop = FlyoutBackdrop.Solid;
             vm.FlushSave();
         }
         var s = new SettingsStore(t.File).Load();
         Assert.False(s.Enabled);
-        Assert.True(s.StartAtLogin);
-        Assert.False(s.GlueEnabled);
-        Assert.False(s.SnapEnabled);
+        Assert.False(s.CouplingEnabled);
+        Assert.False(s.AttractionEnabled);
         Assert.Equal(FlyoutBackdrop.Solid, s.FlyoutBackdrop);
     }
 
@@ -234,9 +231,9 @@ public class SettingsViewModelExtraTests
     {
         using var t = new TempDir();
         var vm = Make(t);
-        vm.GlueTolerance = 21;
+        vm.CouplingTolerance = 21;
         vm.Dispose();
-        Assert.Equal(21, new SettingsStore(t.File).Load().GlueTolerancePx);
+        Assert.Equal(21, new SettingsStore(t.File).Load().CouplingTolerancePx);
     }
 
     [Fact]
@@ -244,9 +241,9 @@ public class SettingsViewModelExtraTests
     {
         using var t = new TempDir();
         using var vm = Make(t, debounceMs: 30);
-        vm.GlueTolerance = 17;
+        vm.CouplingTolerance = 17;
         Assert.True(SpinWait.SpinUntil(() => File.Exists(t.File), TimeSpan.FromSeconds(10)));
-        Assert.True(SpinWait.SpinUntil(() => new SettingsStore(t.File).Load().GlueTolerancePx == 17, TimeSpan.FromSeconds(10)));
+        Assert.True(SpinWait.SpinUntil(() => new SettingsStore(t.File).Load().CouplingTolerancePx == 17, TimeSpan.FromSeconds(10)));
     }
 
     [Fact]
@@ -255,7 +252,7 @@ public class SettingsViewModelExtraTests
         using var t = new TempDir();
         File.WriteAllText(t.File, "{\"future\":{\"a\":1}}");
         using var vm = Make(t);
-        vm.GlueTolerance = 8;
+        vm.CouplingTolerance = 8;
         vm.FlushSave();
         var root = JsonNode.Parse(File.ReadAllText(t.File))!.AsObject();
         Assert.Equal(1, root["future"]!["a"]!.GetValue<int>());
@@ -350,10 +347,10 @@ public class SettingsViewModelExtraTests
     {
         using var t = new TempDir();
         using var vm = Make(t);
-        File.WriteAllText(t.File, "{\"enabled\":false,\"glue\":{\"tolerance_px\":44}}");
+        File.WriteAllText(t.File, "{\"enabled\":false,\"coupling\":{\"tolerance_px\":44}}");
         await vm.RefreshAsync();
         Assert.False(vm.Enabled);
-        Assert.Equal(44, vm.GlueTolerance);
+        Assert.Equal(44, vm.CouplingTolerance);
         vm.FlushSave();   // loading must not have marked it dirty
         Assert.Contains("44", File.ReadAllText(t.File), StringComparison.Ordinal);
     }
@@ -363,10 +360,10 @@ public class SettingsViewModelExtraTests
     {
         using var t = new TempDir();
         using var vm = Make(t);
-        vm.GlueTolerance = 30;
-        File.WriteAllText(t.File, "{\"glue\":{\"tolerance_px\":44}}");
+        vm.CouplingTolerance = 30;
+        File.WriteAllText(t.File, "{\"coupling\":{\"tolerance_px\":44}}");
         await vm.RefreshAsync();
-        Assert.Equal(30, vm.GlueTolerance);
+        Assert.Equal(30, vm.CouplingTolerance);
     }
 
     [Fact]

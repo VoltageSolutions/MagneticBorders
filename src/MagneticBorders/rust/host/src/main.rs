@@ -42,15 +42,11 @@ mod app {
         /// Pushes current settings into the live knobs.
         fn apply(&mut self) {
             let s = &self.settings;
-            self.live.tolerance_px.set(s.glue_tolerance_px);
-            self.live.active.set(s.glue_active());
-            self.live.snap_active.set(s.snap_active());
-            self.live.snap.set(s.snap_options());
+            self.live.tolerance_px.set(s.coupling_tolerance_px);
+            self.live.active.set(s.coupling_active());
+            self.live.attraction_active.set(s.attraction_active());
+            self.live.attraction.set(s.attraction_options());
             self.shared.set_excluded(&s.excluded_apps);
-            let exe = std::env::current_exe().ok();
-            if let Err(e) = set_run_at_login(if s.start_at_login { exe.as_deref() } else { None }) {
-                self.log.warn(&e);
-            }
             self.set_verbose(self.cli_verbose || self.settings.logging_verbose);
         }
 
@@ -76,10 +72,10 @@ mod app {
                 version: VERSION.into(),
                 pid: std::process::id(),
                 enabled: self.settings.enabled,
-                glue_enabled: self.settings.glue_enabled,
-                glue_tolerance_px: self.settings.glue_tolerance_px,
+                coupling_enabled: self.settings.coupling_enabled,
+                coupling_tolerance_px: self.settings.coupling_tolerance_px,
                 drags: self.live.drags.get(),
-                glued_drags: self.live.glued_drags.get(),
+                coupled_drags: self.live.coupled_drags.get(),
                 uptime_s: self.started.elapsed().as_secs(),
             }
         }
@@ -91,7 +87,7 @@ mod app {
             }
             if new != self.settings {
                 use mb_app::Log;
-                self.log.info(&format!("settings reloaded: {new:?}"));
+                self.log.info(&new.log_line());
                 self.settings = new;
                 self.apply();
             }
@@ -152,7 +148,8 @@ mod app {
 
     /// Starts the engine: single-instance check, settings, controller, hooks, tray, then blocks in the
     /// message loop until quit.
-    pub fn run() -> anyhow::Result<()> {
+    /// Runs the engine. Returns the exit code: 0, or 1 when another instance is running.
+    pub fn run() -> anyhow::Result<u8> {
         use mb_app::Log;
         let args: Vec<String> = std::env::args().collect();
         let console = args.iter().any(|a| a == "--console");
@@ -163,7 +160,7 @@ mod app {
         set_dpi_awareness();
         let Some(_instance) = SingleInstance::acquire() else {
             message_box("Magnetic Borders", "Magnetic Borders is already running.");
-            return Ok(());
+            return Ok(1);
         };
         let data = std::env::var_os("LOCALAPPDATA").map_or_default(PathBuf::from).join("MagneticBorders");
         let _ = std::fs::create_dir_all(&data);
@@ -182,13 +179,13 @@ mod app {
         if let Some(w) = warn {
             log.warn(&w);
         }
-        log.info(&format!("settings: {s:?}"));
+        log.info(&s.log_line());
         if !drag_full_windows_enabled() {
             log.warn("'Show window contents while dragging' is off; live magnetic coupling will not work.");
         }
 
         let shared = Shared::default();
-        let live = Rc::new(Live::new(s.glue_active(), s.glue_tolerance_px));
+        let live = Rc::new(Live::new(s.coupling_active(), s.coupling_tolerance_px));
         let controller = DragController::new(
             Win32Inventory::new(shared.clone(), &s.excluded_apps).with_diagnostics(log.clone()),
             Win32Mover::with_diagnostics(shared.clone(), log.clone()),
@@ -196,7 +193,7 @@ mod app {
             Win32Timer,
             log.clone(),
             "rust",
-            s.glue_tolerance_px,
+            s.coupling_tolerance_px,
         )
         .with_live(live.clone())
         .with_pointer_hook(Box::new(Win32PointerHook::new()));
@@ -217,7 +214,7 @@ mod app {
         log.info("running");
         run_message_loop();
         log.info("exiting");
-        Ok(())
+        Ok(0)
     }
 
     #[cfg(test)]
@@ -245,9 +242,16 @@ mod app {
     }
 }
 
+/// A start-up failure shows an error box and exits with code 2, like the C++ engine (ENG-098).
 #[cfg(windows)]
-fn main() -> anyhow::Result<()> {
-    app::run()
+fn main() -> std::process::ExitCode {
+    match app::run() {
+        Ok(code) => std::process::ExitCode::from(code),
+        Err(e) => {
+            mb_win32::error_box("Magnetic Borders - fatal error", &format!("{e:#}"));
+            std::process::ExitCode::from(2)
+        }
+    }
 }
 
 #[cfg(not(windows))]

@@ -15,7 +15,7 @@ pub struct Snapshot {
     /// Every visible, uncloaked, not minimized window that hides what is below it, in z-order from the top, on any
     /// monitor. Magnetic attraction uses it to find which parts of other windows can be seen (SNAP-038).
     pub stack: Vec<(u64, Rect)>,
-    /// Monitor dpi divided by 96; scales the glue tolerance and the snap distances.
+    /// Monitor dpi divided by 96; scales the coupling tolerance and the snap distances.
     pub dpi_scale: f64,
 }
 
@@ -35,6 +35,15 @@ pub trait WindowInventory {
 pub trait WindowMover {
     /// Applies all moves in one batch; returns frames actually applied (read back).
     fn apply(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)>;
+    /// Applies a live update during a drag. Like `apply`, but a slow window with a move in flight keeps only the
+    /// newest request (RESIZE-049). The default is `apply`.
+    fn apply_live(&mut self, moves: &[(u64, Rect)]) -> Vec<(u64, Rect)> {
+        self.apply(moves)
+    }
+    /// Whether a window has a move it has not applied yet (RESIZE-049). The default is false.
+    fn busy(&mut self, _id: u64) -> bool {
+        false
+    }
 }
 
 /// Monotonic millisecond clock, used for throttling and log timestamps.

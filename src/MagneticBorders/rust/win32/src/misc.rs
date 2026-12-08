@@ -56,7 +56,7 @@ pub fn set_dpi_awareness() {
     }
 }
 
-/// Whether "show window contents while dragging" is on; live gluing needs it.
+/// Whether "show window contents while dragging" is on; live coupling needs it.
 pub fn drag_full_windows_enabled() -> bool {
     let mut on = BOOL(1);
     unsafe {
@@ -127,46 +127,20 @@ pub fn alloc_console() {
 
 /// Shows a modal information box.
 pub fn message_box(title: &str, text: &str) {
+    show_box(title, text, MB_OK | MB_ICONINFORMATION);
+}
+
+/// Shows a modal error box.
+pub fn error_box(title: &str, text: &str) {
+    show_box(title, text, MB_OK | MB_ICONERROR);
+}
+
+fn show_box(title: &str, text: &str, style: MESSAGEBOX_STYLE) {
     let t: Vec<u16> = title.encode_utf16().chain(Some(0)).collect();
     let m: Vec<u16> = text.encode_utf16().chain(Some(0)).collect();
     unsafe {
-        MessageBoxW(
-            None,
-            windows::core::PCWSTR(m.as_ptr()),
-            windows::core::PCWSTR(t.as_ptr()),
-            MB_OK | MB_ICONINFORMATION,
-        );
+        MessageBoxW(None, windows::core::PCWSTR(m.as_ptr()), windows::core::PCWSTR(t.as_ptr()), style);
     }
-}
-
-const RUN_KEY: windows::core::PCWSTR = w!("Software\\Microsoft\\Windows\\CurrentVersion\\Run");
-const RUN_VALUE: windows::core::PCWSTR = w!("MagneticBorders");
-
-/// `Some(exe)` writes HKCU Run\MagneticBorders, `None` deletes it.
-pub fn set_run_at_login(exe: Option<&std::path::Path>) -> Result<(), String> {
-    use windows::Win32::System::Registry::*;
-    unsafe {
-        if let Some(p) = exe {
-            let data: Vec<u16> = format!("\"{}\"", p.display()).encode_utf16().chain(Some(0)).collect();
-            let e = RegSetKeyValueW(
-                HKEY_CURRENT_USER,
-                RUN_KEY,
-                RUN_VALUE,
-                REG_SZ.0,
-                Some(data.as_ptr().cast()),
-                (data.len() * 2) as u32,
-            );
-            if e.0 != 0 {
-                return Err(format!("RegSetKeyValueW failed: {}", e.0));
-            }
-        } else {
-            let e = RegDeleteKeyValueW(HKEY_CURRENT_USER, RUN_KEY, RUN_VALUE);
-            if e.0 != 0 && e.0 != 2 {
-                return Err(format!("RegDeleteKeyValueW failed: {}", e.0));
-            }
-        }
-    }
-    Ok(())
 }
 
 struct LogInner {

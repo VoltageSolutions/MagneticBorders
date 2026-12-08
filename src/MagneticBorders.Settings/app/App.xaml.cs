@@ -28,13 +28,24 @@ public partial class App : Application
     /// <summary>When the flyout last closed; used to ignore the tray click that deactivated it.</summary>
     private DateTime _flyoutClosedAt = DateTime.MinValue;
 
-    /// <summary>The single view model shared by the flyout and the main window (real settings file, real pipe client).</summary>
+    /// <summary>
+    /// The single view model shared by the flyout and the main window (real settings file, real pipe client, and the
+    /// real startup entry; the smoke test leaves the startup entry alone).
+    /// </summary>
     public static SettingsViewModel ViewModel { get; } = new(
         new SettingsStore(Program.SmokeDir is null ? null : Path.Join(Program.SmokeDir, "settings.json")),
-        new PipeEngineClient(), appVersion: AppInfo.FromEntryAssembly().Version);
+        new PipeEngineClient(),
+        appVersion: AppInfo.FromEntryAssembly().Version,
+        startup: Program.SmokeDir is null ? RunKeyStartupEntry.ForInstalledApp(AppContext.BaseDirectory) : null);
 
     /// <summary>Log file of the crash and diagnostic lines: the default one, or settings.log in the smoke-test folder.</summary>
     internal static string? CrashLogPath => Program.SmokeDir is null ? null : Path.Join(Program.SmokeDir, "settings.log");
+
+    /// <summary>Folder of the log files: %LOCALAPPDATA%\MagneticBorders\logs, or the smoke-test folder.</summary>
+    internal static string LogDir => Program.SmokeDir ?? SettingsStore.LogDir;
+
+    /// <summary>Excluded app the smoke test adds and removes while the settings window is open (UI-043).</summary>
+    private const string SmokeApp = "smoke-added.exe";
 
     /// <summary>How long the smoke test lets each window load and lay out before it moves on.</summary>
     private static readonly TimeSpan SmokeStep = TimeSpan.FromSeconds(2);
@@ -116,8 +127,8 @@ public partial class App : Application
     }
 
     /// <summary>
-    /// Smoke test (<c>--smoke</c>): opens the settings window, then the flyout, letting each load and lay out, and
-    /// exits with code 0. The flyout may close itself early when Windows refuses it the foreground; the app then
+    /// Smoke test (<c>--smoke</c>): opens the settings window, which lists the excluded app Program seeded, adds and
+    /// removes a second excluded app, then opens the flyout, letting each step load and lay out, and exits with code 0. The flyout may close itself early when Windows refuses it the foreground; the app then
     /// exits with 0 as soon as it closes, which still means both windows loaded. Any unhandled exception exits with 1 (see Crashed), and not finishing in time exits with 2.
     /// This catches start-up failures that only the published Native AOT build has.
     /// </summary>
@@ -137,15 +148,25 @@ public partial class App : Application
         ShowMain();
         After(SmokeStep, () =>
         {
-            // Flyout first: closing the last open window ends the app.
-            ShowFlyout();
-            _main?.Close();
+            // The Excluded apps list changes under Native AOT: one item added, then removed.
+            ViewModel.NewApp = SmokeApp;
+            ViewModel.AddApp();
             After(SmokeStep, () =>
             {
-                _flyout?.Close();
-                timeout.Stop();
-                Program.ExitCode = 0;
-                Exit();
+                ViewModel.RemoveApp(SmokeApp);
+                After(SmokeStep, () =>
+                {
+                    // Flyout first: closing the last open window ends the app.
+                    ShowFlyout();
+                    _main?.Close();
+                    After(SmokeStep, () =>
+                    {
+                        _flyout?.Close();
+                        timeout.Stop();
+                        Program.ExitCode = 0;
+                        Exit();
+                    });
+                });
             });
         });
     }

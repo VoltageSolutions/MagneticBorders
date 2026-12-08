@@ -1,6 +1,6 @@
 # Background app
 
-Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, a log file, and an optional start-at-login entry. Both behave the same. `--console` adds a console that mirrors the log.
+Each build is a background Windows app with a notification area icon, a context menu, a single-instance guard, and a log file. Both behave the same. `--console` adds a console that mirrors the log.
 
 ## Process
 
@@ -14,20 +14,20 @@ Each build is a background Windows app with a notification area icon, a context 
 | ENG-006 | The engine must log its build name, version, and pid at startup. |
 | ENG-008 | Verbose logging is on while `--verbose` was given or `logging.verbose` is `true` ([contract](contract.md)). A change to `logging.verbose` must take effect when the engine applies the new settings, without a restart. |
 | ENG-009 | When verbose logging turns on or off, the engine must write `verbose logging on (--verbose)`, `verbose logging on (logging.verbose)`, or `verbose logging off (logging.verbose)`. Starting with verbose logging off writes no line. |
-| ENG-007 | An unhandled startup error must show a message box titled `Magnetic Borders - fatal error`. |
+| ENG-007 | An unhandled startup error must show an error message box titled `Magnetic Borders - fatal error` and exit with code 2. |
 
 ## Single instance
 
 | ID | Rule |
 |---|---|
 | ENG-010 | The engine must hold the named mutex `Local\MagneticBorders.Instance`. Both engines use the same name. |
-| ENG-011 | A second launch of any build must show a message box "Magnetic Borders is already running." and exit. The text must not name the build. |
+| ENG-011 | A second launch of any build must show a message box "Magnetic Borders is already running." and exit with code 1. The text must not name the build. |
 
 ## Notification area icon
 
 | ID | Rule |
 |---|---|
-| ENG-020 | The engine must show a notification area icon with `Shell_NotifyIcon` and `NOTIFYICON_VERSION_4`, using the embedded icon. |
+| ENG-020 | The engine must show a notification area icon with `Shell_NotifyIcon` and `NOTIFYICON_VERSION_4`, using the embedded icon. The icon must set `NIF_SHOWTIP`, because version 4 icons show no tooltip without it. |
 | ENG-021 | The tooltip must be `Magnetic Borders`, followed by ` – disabled` (with an en dash) while `enabled` is false. |
 | ENG-022 | The engine must re-add the icon when `TaskbarCreated` arrives. |
 | ENG-023 | A left click must launch the settings app with `--flyout`. If the settings app is not found, it must open the context menu. |
@@ -57,7 +57,7 @@ Each build is a background Windows app with a notification area icon, a context 
 |---|---|
 | ENG-050 | The log file must be `%LOCALAPPDATA%\MagneticBorders\logs\<engine>.log`, where `<engine>` is `cpp` or `rust`. |
 | ENG-051 | The engine must truncate the log file at startup if it is larger than 1 MB. |
-| ENG-052 | The engine must count `drags` (resize drags seen) and `glued_drags` (drags that built a seam). |
+| ENG-052 | The engine must count `drags` (resize drags seen) and `coupled_drags` (drags that built a seam). |
 | ENG-053 | The version must come from one source per build system (see [CONTRIBUTING.md](https://github.com/VoltageSolutions/MagneticBorders/blob/main/CONTRIBUTING.md#versioning)). |
 | ENG-054 | While running, a log file that grows past 8 MB must be renamed to `<engine>.log.1`, replacing an older one, and a new `<engine>.log` started. |
 
@@ -65,9 +65,9 @@ Each build is a background Windows app with a notification area icon, a context 
 
 | ID | Rule |
 |---|---|
-| ENG-060 | When `start_at_login` is true, the running engine must write `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` with the quoted path of its own exe. |
-| ENG-061 | When `start_at_login` is false, the running engine must delete that value. |
-| ENG-062 | The engine must apply a change to `start_at_login` without a restart. |
+| ENG-060 | Retired. |
+| ENG-061 | Retired. |
+| ENG-062 | Retired. |
 
 ## Enabled switch
 
@@ -85,8 +85,9 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-080 | When verbose logging turns on, the engine must write one `diag: system` line and one `diag: monitor` line per monitor. At startup these come after the startup line and before the first drag. |
 | ENG-081 | With verbose logging on, every move batch must write one `move: batch` line, then one `move: hwnd` line per window in the batch. |
 | ENG-082 | With verbose logging on, a window left out of a batch must write a `move: skipped` line. |
-| ENG-083 | With verbose logging on, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback must write a `move: SetWindowPos failed` line. |
-| ENG-084 | While verbose logging is off, the mover must not read back window rectangles, measure time or build any of these lines. |
+| ENG-083 | With verbose logging on, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback or for a slow window must write a `move: SetWindowPos failed` line. |
+| ENG-098 | With verbose logging on, a slow window moved on its own must write a `move: posted` line, and a slow window that keeps a request while its last move is in flight must write a `move: waiting` line. |
+| ENG-084 | While verbose logging is off, the mover must not build any of these lines. It reads window rectangles and measures batch time only to find slow windows (RESIZE-048, RESIZE-049). |
 | ENG-085 | Both engines must write the same text after the log prefix. The prefix (time stamp and level) may differ. |
 | ENG-086 | With verbose logging on, taking the snapshot at the start of a drag must write one `diag: window` line per candidate window, the dragged window included when it is eligible. |
 | ENG-087 | With verbose logging on, the end of a move (not a resize) must write one `diag: move result` line after the `move end` line. |
@@ -94,6 +95,12 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-089 | With verbose logging on, a mouse button release seen by the pointer hook during a move must write `diag: pointer release cursor=x,y expected=x,y`: the position of the release event and the last cursor position the engine set or let through. |
 | ENG-090 | With verbose logging on, a grip learned from a location change (SNAP-077) must write `diag: pointer grip before=x,y after=x,y`: the cursor's offset from the window's top-left corner before and after. A grip that stays the same writes nothing. |
 | ENG-091 | With verbose logging on, a held axis that landed off its target (SNAP-078) must write `diag: pointer settle cursor=x,y window=l,t,r,b`: the cursor position MB sets and the window position it puts the window at. |
+| ENG-092 | Every resize line must start with `[<build> +<ms>ms] `, where `<ms>` counts from the start of the drag. |
+| ENG-093 | A resize that builds a seam or attracts an edge must write `resize start id=<id>`, then ` <edge>=[<ids>]` per seam with the member ids separated by commas, then ` attract=<edges>` with the attracted edges separated by commas when there are any (SNAP-090). |
+| ENG-094 | With verbose logging on, every throttled batch of a resize must write `apply`, then ` <edge>=<pos> clamp=<pos> members=<count>` per seam. |
+| ENG-095 | When Settle fires during a resize, the engine must write `settled +<ms>`, then ` <edge>=<pos> clamp=<pos> gap=<px>` per seam, then ` id<id> req=<w>x<h> got=<w>x<h>` per member whose size differs from the request, in id order. |
+| ENG-096 | The end of a resize must write `resize end id=<id> ok`, or `resize end id=<id> snapped-back` when the dragged edge was moved to the clamp. A resize that held the cursor adds `snaps=<n>`, then `lag` when the window did not follow the cursor (SNAP-081) and `dropped` when it was put on a line at the end (SNAP-082). When Verify fires, the engine must write `end +<ms> ok`, or `end +<ms> fixed` followed by the ENG-095 member details and ` dragged <edge>=<pos> want=<pos>` per seam whose dragged edge is off the clamp. When the resize attracted an edge, ` snaps=<n>` follows `ok` or `snapped-back`. A resize without a seam writes only the `resize end` line. |
+| ENG-097 | Loading settings at startup, and every change on reload, must write `settings: enabled=<true or false> magnetic_coupling=<on or off> tolerance_px=<n> magnetic_attraction=<on or off> attraction_distance_px=<n> attraction_breakaway_px=<n> attraction_max_speed=<n> attraction_screen_edges=<on or off> attraction_windows=<on or off> excluded_apps=<count> verbose_logging=<on or off>`. |
 
 ### Capture a log
 
@@ -138,9 +145,11 @@ move: hwnd=0x3c4d requested=960,0,1920,1000 actual=960,0,1940,1000 delta=0,0,20,
 |---|---|
 | `move: batch` | One applied batch. `mode` is `deferred` (one `BeginDeferWindowPos` and `EndDeferWindowPos` batch) or `individual` (the deferred batch failed and each window got its own `SetWindowPos`). `flags` are the `SetWindowPos` flags (`0x0214` is `SWP_NOACTIVATE`, `SWP_NOZORDER` and `SWP_NOOWNERZORDER`). `elapsed_us` is the time to apply the batch in microseconds, without the read back. `mismatches` counts windows whose read back frame differs from the request. |
 | `move: hwnd` | One window after the batch. `requested` is the visual frame the engine asked for and `actual` is the visual frame read back right after (`DWMWA_EXTENDED_FRAME_BOUNDS`), or `unavailable`. `delta` (actual minus requested) appears only when they differ, and `window_delta` (`GetWindowRect` minus the requested window rectangle) only when that differs. A `delta` means the app refused or corrected the size, for example at its minimum size or by snapping to a size step. |
-| `move: skipped` | A window left out of the batch. `reason` is `no-offsets` (never inventoried; the Rust engine uses zero offsets instead and never writes this reason), `banned` (an earlier move failed, for example an elevated window) or `hung`. |
+| `move: skipped` | A window left out of the batch. `reason` is `no-offsets` (never inventoried, so the window rectangle is unknown), `banned` (an earlier move failed, for example an elevated window) or `hung`. |
 | `move: deferred batch failed` | A call of the deferred batch failed. `step` is `begin`, `defer` (with the `hwnd` that failed) or `end`, and `error` is the Win32 error number. The engine then moves each window with `SetWindowPos`. |
-| `move: SetWindowPos failed` | A fallback move failed. The window is excluded until the engine restarts. Error 5 is access denied. |
+| `move: SetWindowPos failed` | A fallback move or a move of a slow window failed. The window is excluded until the engine restarts. Error 5 is access denied. |
+| `move: posted` | A slow window moved on its own with `SWP_ASYNCWINDOWPOS` (RESIZE-048). `requested` is the visual frame the engine asked for. It is not read back. |
+| `move: waiting` | A slow window whose last move is still in flight. `requested` is the newest request, which it keeps until the move lands or a final apply sends it (RESIZE-049). |
 
 ### Snap lines
 
@@ -167,6 +176,24 @@ diag: move result id=395786 frame=1000,100,1890,890 rect=990,100,1900,900 held=1
 | `dragged` | `yes` for the dragged window, otherwise `no`. |
 
 `diag: move result` compares `frame` with `held`. A `frame` that differs from `held` after a `move end` line shows that the window did not end where attraction held it.
+
+### Resize lines
+
+```text
+[cpp +0ms] resize start id=395786 right=[1052040,264412]
+[cpp +4ms] apply right=1210 clamp=1210 members=2
+[cpp +612ms] settled +612 right=1402 clamp=1372 gap=30 id264412 req=490x1000 got=520x1000
+[cpp +655ms] resize end id=395786 snapped-back
+[cpp +716ms] end +716 ok
+```
+
+| Line | Meaning |
+|---|---|
+| `resize start` | The seams of the drag (ENG-093). A corner drag has one seam per grabbed edge. A grabbed edge without a seam is not listed. |
+| `apply` | One batch while dragging (ENG-094). `clamp` differs from the edge position when a member's minimum stops the seam. |
+| `settled` | The mouse stood still for 150 ms (ENG-095). `gap` is how far the dragged edge is past the clamp. The `id` details name members whose app refused the requested size. |
+| `resize end` | `snapped-back` means the dragged edge was put on the clamp (ENG-096). |
+| `end` | The Verify pass. `fixed` means a member or the dragged edge had moved and one more batch put them back. |
 
 ### Reading the lines
 

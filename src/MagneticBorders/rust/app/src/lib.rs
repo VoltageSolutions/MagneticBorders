@@ -7,15 +7,17 @@ mod live;
 mod pipe;
 mod ports;
 mod settings;
+pub mod slow;
 
 pub use controller::DragController;
-pub use live::{Live, SnapOptions};
+pub use live::{AttractionOptions, Live};
 pub use pipe::{handle_request, Action, EngineState, Reply};
 pub use ports::{
     Clock, DragEvents, EngineEvents, Log, PointerEvents, PointerHook, Snapshot, Timer, TimerKind, WindowInventory,
     WindowMover,
 };
 pub use settings::{apply_reload, with_enabled, Settings};
+pub use slow::SlowWindows;
 
 /// Engine version, taken from the workspace package version.
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");

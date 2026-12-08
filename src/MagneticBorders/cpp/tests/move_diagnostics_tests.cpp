@@ -49,6 +49,13 @@ TEST(MoveDiagnostics, FailureAndSkipLines) {
     EXPECT_EQ(diag::skip_line(0x10, "hung"), "move: skipped hwnd=0x10 reason=hung");
 }
 
+TEST(MoveDiagnostics, SlowWindowLines) {  // RESIZE-048, RESIZE-049
+    EXPECT_EQ(diag::posted_line(0x10, {0, 0, 960, 1000}),
+              "move: posted hwnd=0x10 requested=0,0,960,1000");
+    EXPECT_EQ(diag::waiting_line(0x10, {0, 0, 960, 1000}),
+              "move: waiting hwnd=0x10 requested=0,0,960,1000");
+}
+
 TEST(MoveDiagnostics, CandidateLine) {
     EXPECT_EQ(diag::border({990, 100, 1910, 900}, {1000, 100, 1900, 890}), (Rect{-10, 0, 10, 10}));
     EXPECT_EQ(diag::candidate_line(12, {1000, 100, 1900, 890}, {990, 100, 1910, 900}, 120,
