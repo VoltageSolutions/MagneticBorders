@@ -8,6 +8,15 @@ Windows has a rule called User Interface Privilege Isolation. A normal program c
 
 MB finds out the hard way. The first move that fails marks that window as banned until Magnetic Borders restarts. The other windows in the seam keep working.
 
+What still works depends on who moves the window:
+
+- **Coupling**, when a neighbor of the elevated window is dragged: MB would have to move the elevated window, so it stays put and a gap opens.
+- **Coupling**, when the elevated window itself is resized: Windows resizes it, and MB only moves the neighbors, so this works.
+- **Attraction** of other windows to the elevated window: MB only reads its position, so this works.
+- **Attraction** of the elevated window while it is dragged: it does not follow the held cursor, and the [snap on release](attraction.md) is refused, so it does not snap.
+
+Some apps run elevated without a prompt, depending on how they are started, such as Device Manager and other `mmc.exe` consoles, Task Manager, and Registry Editor.
+
 === "C++"
 
     ```cpp
@@ -23,7 +32,7 @@ MB finds out the hard way. The first move that fails marks that window as banned
     self.shared.banned.borrow_mut().insert(id);
     ```
 
-To move elevated windows, Magnetic Borders itself must run elevated. That is not recommended, because any bug would then run with administrator rights.
+To move elevated windows, Magnetic Borders itself must run elevated. Then coupling and attraction work with them like with any other window. That is not recommended, because any bug would then run with administrator rights. A signed build with UI access, installed under Program Files, could move them without running elevated; it is on the roadmap.
 
 ## Hung apps
 

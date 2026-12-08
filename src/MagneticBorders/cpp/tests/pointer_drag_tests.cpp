@@ -1,4 +1,4 @@
-// GoogleTest cases for PointerDrag (SNAP-070 to SNAP-078 without the OS).
+// GoogleTest cases for PointerDrag (SNAP-070 to SNAP-082 without the OS).
 #include <gtest/gtest.h>
 
 #include <utility>
@@ -120,6 +120,147 @@ TEST(PointerDrag, DifferentReportsTeachNothing) {  // SNAP-077
     (void)r.nudge(10, 0);
     EXPECT_FALSE(r.d.observe({115, 400, 215, 500}).grip);  // the cursor moved on: 170 - 115 differs
     EXPECT_EQ(r.d.grip(), (Point{50, 10}));
+}
+
+TEST(PointerDrag, TheGripStepIsHalfTheBreakaway) {  // SNAP-080
+    EXPECT_EQ(Rig{}.d.grip_step(), 12);
+    AttractionConfig cfg;
+    cfg.pull_in = 0;
+    cfg.breakaway = 0;
+    EXPECT_EQ(Rig{cfg}.d.grip_step(), PointerDrag::kMinGripStep);
+}
+
+TEST(PointerDrag, ALaggingWindowDoesNotTeachItsLagWhileTheCursorMoves) {  // SNAP-080
+    Rig r;
+    (void)r.nudge(100, 0);  // cursor 250: the window belongs at 200
+    // A slow app trails the cursor by a steady 30 px while both move, so two reports in a row agree.
+    (void)r.d.observe({170, 400, 270, 500});
+    (void)r.nudge(10, 0);  // cursor 260
+    EXPECT_FALSE(r.d.observe({180, 400, 280, 500}).grip);
+    EXPECT_FALSE(r.d.lagging());
+    EXPECT_EQ(r.d.grip(), (Point{50, 10}));
+    // Pulled in to the left screen edge with the grip from the start, not the lag.
+    EXPECT_EQ(r.nudge(-205, 0), (Point{50, 410}));
+    EXPECT_TRUE(r.d.attraction().held_x());
+}
+
+TEST(PointerDrag, ALargeGripChangeCountsOnceTheCursorStoodStill) {  // SNAP-080
+    Rig r;
+    (void)r.nudge(100, 0);  // cursor 250
+    // The window really is 30 px further left of the cursor than at the start: the reports agree while the
+    // cursor stands still.
+    (void)r.d.observe({170, 400, 270, 500});
+    (void)r.d.observe({170, 400, 270, 500});
+    EXPECT_FALSE(r.d.observe({170, 400, 270, 500}).grip);  // learned on the second report already
+    EXPECT_EQ(r.d.grip(), (Point{80, 10}));
+}
+
+TEST(PointerDrag, ASmallGripChangeCountsWhileTheCursorMoves) {  // SNAP-077, SNAP-080
+    Rig r;
+    (void)r.nudge(10, 0);  // cursor 160
+    (void)r.d.observe({115, 400, 215, 500});
+    (void)r.nudge(0, 0);
+    const Observation seen = r.d.observe({115, 400, 215, 500});
+    ASSERT_TRUE(seen.grip);
+    EXPECT_EQ(seen.grip->after, (Point{45, 10}));
+}
+
+TEST(PointerDrag, AResizedWindowTeachesItsGripAtOnce) {  // SNAP-080
+    // Windows rescales a window that moves to a monitor with another DPI, so the grip really changes.
+    Rig r;
+    (void)r.nudge(100, 0);  // cursor 250
+    (void)r.d.observe({130, 400, 255, 525});
+    (void)r.nudge(0, 0);
+    const Observation seen = r.d.observe({130, 400, 255, 525});
+    ASSERT_TRUE(seen.grip);
+    EXPECT_EQ(seen.grip->after, (Point{120, 10}));
+}
+
+TEST(PointerDrag, AHeldAxisFarOffItsTargetIsNotCorrected) {  // SNAP-080
+    Rig r;
+    (void)r.nudge(-90, 0);  // held at x = 0, cursor x 50
+    // A slow app still shows the window 60 px to the right; the cursor stays where it holds the window.
+    (void)r.d.observe({60, 400, 160, 500});
+    const Observation seen = r.d.observe({60, 400, 160, 500});
+    EXPECT_FALSE(seen.cursor);
+    EXPECT_FALSE(seen.grip);
+    EXPECT_EQ(r.d.cursor(), (Point{50, 410}));
+}
+
+TEST(PointerDrag, TheLagLimitIsTwiceTheBreakaway) {  // SNAP-081
+    EXPECT_EQ(Rig{}.d.lag_limit(), 48);
+    AttractionConfig cfg;
+    cfg.pull_in = 0;
+    cfg.breakaway = 0;
+    EXPECT_EQ(Rig{cfg}.d.lag_limit(), PointerDrag::kMinLagPx);
+}
+
+TEST(PointerDrag, AWindowFarBehindTheCursorStopsTheHold) {  // SNAP-081
+    Rig r;
+    (void)r.nudge(100, 0);  // cursor 250: the window belongs at 200
+    // Two reports in a row show the window 70 px behind, more than the lag limit plus the cursor's travel.
+    (void)r.d.observe({130, 400, 230, 500});
+    EXPECT_FALSE(r.d.lagging());
+    (void)r.nudge(10, 0);  // cursor 260
+    const Observation seen = r.d.observe({140, 400, 240, 500});
+    EXPECT_FALSE(seen.grip);
+    EXPECT_FALSE(seen.cursor);
+    EXPECT_TRUE(r.d.lagging());
+    // From now on the cursor goes where the mouse sends it, even next to the screen edge, and nothing is learned.
+    EXPECT_EQ(r.nudge(-205, 0), (Point{55, 410}));
+    EXPECT_FALSE(r.d.attraction().held_x());
+    (void)r.d.observe({5, 400, 105, 500});
+    EXPECT_FALSE(r.d.observe({5, 400, 105, 500}).grip);
+    EXPECT_EQ(r.d.grip(), (Point{50, 10}));
+}
+
+TEST(PointerDrag, ALaggingDragPutsTheDroppedWindowOnALine) {  // SNAP-082
+    Rig r;
+    // Nothing held and not lagging, so the window is under the cursor.
+    EXPECT_FALSE(r.d.drop({5, 400, 105, 500}, 1000));
+    (void)r.nudge(100, 0);
+    (void)r.d.observe({130, 400, 230, 500});
+    (void)r.nudge(10, 0);
+    (void)r.d.observe({140, 400, 240, 500});
+    ASSERT_TRUE(r.d.lagging());
+    // Dropped 5 px from the left screen edge: put on it. Dropped far from every line: left where it is.
+    EXPECT_EQ(r.d.drop({5, 400, 105, 500}, 1000), (Rect{0, 400, 100, 500}));
+    EXPECT_FALSE(r.d.drop({300, 400, 400, 500}, 1000));
+}
+
+TEST(PointerDrag, AHeldWindowDroppedOffItsLineIsPutOnIt) {  // SNAP-082
+    Rig r;
+    (void)r.nudge(-90, 0);  // held at x = 0
+    EXPECT_EQ(r.d.drop({7, 400, 107, 500}, 1000), (Rect{0, 400, 100, 500}));
+    EXPECT_FALSE(r.d.drop({0, 400, 100, 500}, 1000));  // already on the line
+}
+
+TEST(PointerDrag, ALateReportDuringAFastMoveIsNotLag) {  // SNAP-081
+    Rig r;
+    (void)r.d.observe(kFrame);
+    // A fast move: each report shows the window where the cursor was 60 px earlier.
+    (void)r.nudge(60, 0);  // cursor 210
+    (void)r.d.observe(kFrame);
+    (void)r.nudge(60, 0);  // cursor 270
+    (void)r.d.observe({160, 400, 260, 500});
+    EXPECT_FALSE(r.d.lagging());
+}
+
+TEST(PointerDrag, OneReportFarOffIsNotLag) {  // SNAP-081
+    Rig r;
+    (void)r.nudge(100, 0);  // cursor 250
+    (void)r.d.observe({130, 400, 230, 500});
+    (void)r.d.observe({200, 400, 300, 500});  // the window caught up
+    (void)r.d.observe({130, 400, 230, 500});
+    EXPECT_FALSE(r.d.lagging());
+}
+
+TEST(PointerDrag, ARescaledWindowIsNotLag) {  // SNAP-080, SNAP-081
+    Rig r;
+    (void)r.nudge(100, 0);  // cursor 250
+    (void)r.d.observe({130, 400, 255, 525});
+    (void)r.d.observe({130, 400, 255, 525});
+    EXPECT_FALSE(r.d.lagging());
 }
 
 TEST(PointerDrag, AHeldAxisOnItsTargetChangesNothing) {  // SNAP-078

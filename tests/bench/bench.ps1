@@ -18,6 +18,9 @@
              the edge must end on the line, or goes twice as far, so it must end off the line, under the cursor. Reports the
              share of drags that ended right, how often and how far a held edge left the line, and engine CPU per drag.
              A drag that ends wrong is an error. Pointer acceleration is off and the pointer speed 1:1 during each drag.
+             More cases drag a window of another app's kind: per-monitor aware, system aware, or DPI unaware (which
+             Windows scales on a scaled display, like Device Manager), and a slow app that waits -AttractSlowMs before
+             each move, so it falls behind the cursor. -AttractCases picks the cases.
     slow     Drags on the grid layout with one neighbor that waits -SlowMs in WM_WINDOWPOSCHANGING before each move,
              like a busy app such as Explorer. Reports the gap of the other neighbors and of the slow one separately, so
              it shows whether one slow window holds up the rest of the seam.
@@ -47,6 +50,8 @@
   pwsh tests/bench/bench.ps1 -Runs 1 -Warmups 0 -Scenarios attract -AttractDrags 5
 .EXAMPLE
   pwsh tests/bench/bench.ps1 -Runs 3 -Warmups 0 -Scenarios slow -SlowMs 50
+.EXAMPLE
+  pwsh tests/bench/bench.ps1 -Runs 1 -Warmups 0 -Scenarios attract -AttractCases move_window_unaware,move_window_slow
 #>
 [CmdletBinding()]
 param(
@@ -66,6 +71,8 @@ param(
     [int]$StepPx = 4,
     [int]$StepMs = 8,
     [int]$AttractDrags = 10,
+    [string[]]$AttractCases = @('move_window', 'move_screen', 'resize_window', 'move_window_pm', 'move_window_system', 'move_window_unaware', 'resize_window_unaware', 'move_window_slow', 'resize_window_slow', 'move_window_slow_unaware'),
+    [ValidateRange(1, 1000)][int]$AttractSlowMs = 50,
     [ValidateRange(1, 1000)][int]$SlowMs = 50,
     [int]$SoakDrags = 2000,
     [int]$SoakPoints = 20,
@@ -81,6 +88,7 @@ function Split-List([string[]]$values, [string[]]$allowed, [string]$name) {
 }
 $Engines = Split-List $Engines @('cpp', 'rust') 'Engines'
 $Scenarios = Split-List $Scenarios @('startup', 'idle', 'drag', 'attract', 'slow', 'soak', 'size') 'Scenarios'
+$AttractCases = Split-List $AttractCases @('move_window', 'move_screen', 'resize_window', 'move_window_pm', 'move_window_system', 'move_window_unaware', 'resize_window_unaware', 'move_window_slow', 'resize_window_slow', 'move_window_slow_unaware') 'AttractCases'
 $Layouts = Split-List $Layouts @('pair', 'row3', 'grid') 'Layouts'
 
 $repo = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -343,19 +351,36 @@ $script:BreakawayPx = 24
 $script:AttractSide = $null
 $script:PointerScale = $null
 
-# Each case: a layout of BenchRig and the kind of drag (see Rig.Attract).
-$attractCases = @(
-    @{ Name = 'move_window'; Layout = 'apart'; Kind = 'move' }
-    @{ Name = 'move_screen'; Layout = 'edge'; Kind = 'move' }
-    @{ Name = 'resize_window'; Layout = 'apart'; Kind = 'resize' }
+# Each case: a layout of BenchRig, the kind of drag (see Rig.Attract), and a label for the summary. A case with
+# Awareness puts the dragged window on its own thread with that DPI awareness (see Rig.OpenDragged); Slow makes it
+# wait -AttractSlowMs before each move, so it falls behind the cursor like a slow app.
+$allAttractCases = @(
+    @{ Name = 'move_window'; Layout = 'apart'; Kind = 'move'; Label = 'move to a window' }
+    @{ Name = 'move_screen'; Layout = 'edge'; Kind = 'move'; Label = 'move to the screen edge' }
+    @{ Name = 'resize_window'; Layout = 'apart'; Kind = 'resize'; Label = 'resize to a window' }
+    @{ Name = 'move_window_pm'; Layout = 'apart'; Kind = 'move'; Awareness = 'pm'; Label = 'move to a window, per-monitor aware' }
+    @{ Name = 'move_window_system'; Layout = 'apart'; Kind = 'move'; Awareness = 'system'; Label = 'move to a window, system aware' }
+    @{ Name = 'move_window_unaware'; Layout = 'apart'; Kind = 'move'; Awareness = 'unaware'; Label = 'move to a window, DPI unaware' }
+    @{ Name = 'resize_window_unaware'; Layout = 'apart'; Kind = 'resize'; Awareness = 'unaware'; Label = 'resize to a window, DPI unaware' }
+    @{ Name = 'move_window_slow'; Layout = 'apart'; Kind = 'move'; Awareness = 'pmv2'; Slow = $true; Label = 'move to a window, slow app' }
+    @{ Name = 'resize_window_slow'; Layout = 'apart'; Kind = 'resize'; Awareness = 'pmv2'; Slow = $true; Label = 'resize to a window, slow app' }
+    @{ Name = 'move_window_slow_unaware'; Layout = 'apart'; Kind = 'move'; Awareness = 'unaware'; Slow = $true; Label = 'move to a window, slow DPI-unaware app' }
 )
+$selectedAttract = @($allAttractCases | Where-Object { $AttractCases -contains $_.Name })
 
 function Measure-Attract($proc, [int]$count, $notes) {
     $metrics = [ordered]@{}
-    foreach ($case in $attractCases) {
+    foreach ($case in $selectedAttract) {
         $name = $case.Name
-        $rig = Open-Rig $case.Layout
+        if ($case.Awareness) {
+            $rig = [MagneticBorders.Bench.Rig]::OpenDragged($case.Layout, $case.Awareness, $(if ($case.Slow) { $AttractSlowMs } else { 0 }))
+            $rig.Simulated = ($script:InputMode -eq 'simulated')
+        }
+        else {
+            $rig = Open-Rig $case.Layout
+        }
         try {
+            $metrics["attract_${name}_dpi"] = $rig.DraggedDpi
             if ($case.Layout -eq 'edge') { $script:AttractSide = $rig.Side }
             $cpuBefore = Get-CpuMs $proc
             $held = [System.Collections.Generic.List[object]]::new()
@@ -570,14 +595,16 @@ function New-Catalog {
         Add-Row "drag_${l}_lag_max_px" "Drag ($l): gap max" 'px' 0
         Add-Row "drag_${l}_disagree_pct" "Drag ($l): samples with a gap" '%' 1
     }
-    foreach ($case in $attractCases) {
+    foreach ($case in $selectedAttract) {
         $n = $case.Name
-        $what = switch ($n) { 'move_window' { 'move to a window' } 'move_screen' { 'move to the screen edge' } default { 'resize to a window' } }
+        $what = $case.Label
+        if ($case.Slow) { $what += " ($AttractSlowMs ms)" }
         Add-Row "attract_${n}_hold_ok_pct" "Attract ($what): held drags on the line (higher is better)" '%' 0
         Add-Row "attract_${n}_break_ok_pct" "Attract ($what): breakaways under the cursor (higher is better)" '%' 0
         Add-Row "attract_${n}_hold_off_pct" "Attract ($what): held samples off the line" '%' 1
         Add-Row "attract_${n}_hold_max_px" "Attract ($what): held edge farthest off the line" 'px' 0
         Add-Row "attract_${n}_cpu_ms" "Attract ($what): engine CPU per drag" 'ms' 1
+        Add-Row "attract_${n}_dpi" "Attract ($what): DPI Windows reports for the dragged window" '' 0
     }
     Add-Row 'slow_cpu_ms' "Slow neighbor ($SlowMs ms): engine CPU per drag" 'ms' 1
     Add-Row 'slow_retried_drags' "Slow neighbor ($SlowMs ms): drags that needed a second press" '' 0

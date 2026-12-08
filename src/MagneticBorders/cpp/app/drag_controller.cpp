@@ -64,6 +64,13 @@ void DragController::on_move_size_start(WindowId id) {
         state_ = State::Ignoring;
         return;
     }
+    // SNAP-079: the grip comes from the window and the cursor at the start, before a slow window can fall behind.
+    grip_start_.reset();
+    if (drag_attraction_ && hook_ != nullptr) {
+        const auto frame = inventory_.frame_of(id);
+        const auto cursor = hook_->cursor();
+        if (frame && cursor) grip_start_ = std::pair{*frame, *cursor};
+    }
     snapshot_ = inventory_.snapshot(id);
     for (auto& w : snapshot_.windows) {
         if (const auto it = learned_min_.find(w.id); it != learned_min_.end()) {
@@ -307,9 +314,11 @@ void DragController::begin_move() {
 
 void DragController::start_pointer() {
     if (hook_ == nullptr || !attraction_) return;
-    const auto frame = inventory_.frame_of(dragged_);
+    // SNAP-079: the window and the cursor read at the start of the drag, when available.
+    const auto frame =
+        grip_start_ ? std::optional{grip_start_->first} : inventory_.frame_of(dragged_);
     if (!frame || !hook_->start(*this)) return;  // SNAP-076: fall back to moving the window back
-    const auto cursor = hook_->cursor();
+    const auto cursor = grip_start_ ? std::optional{grip_start_->second} : hook_->cursor();
     if (!cursor) {
         hook_->stop();
         return;
@@ -324,6 +333,17 @@ void DragController::stop_pointer() {
     if (hook_ != nullptr) hook_->stop();
     hook_live_ = false;
     pointer_.reset();
+}
+
+std::optional<Rect> DragController::drop_snap(WindowId id) {
+    // SNAP-082: a window that did not follow the cursor, or that was dropped off the line it was held on, is put on a
+    // line within the pull-in distance, as if the drag had just reached it.
+    if (!pointer_) return std::nullopt;
+    const auto frame = inventory_.frame_of(id);
+    if (!frame) return std::nullopt;
+    const auto held = pointer_->drop(*frame, clock_.now_ms());
+    if (held) mover_.apply(std::vector<Move>{{id, *held}});
+    return held;
 }
 
 void DragController::observe_pointer(const Rect& frame) {
@@ -403,10 +423,14 @@ std::optional<Rect> DragController::held_position() {
 }
 
 void DragController::finish_pointer_move(WindowId id) {
-    // SNAP-075: Windows already put the window where the cursor is, so nothing is applied.
-    const auto held = opts_.verbose ? held_position() : std::nullopt;
+    // SNAP-075: Windows already put the window where the cursor is, so nothing is applied, unless the window did not
+    // follow the cursor or landed off its held line (SNAP-082).
+    const bool lag = pointer_ && pointer_->lagging();
+    const auto dropped = drop_snap(id);
+    const auto held = dropped ? dropped : opts_.verbose ? held_position() : std::nullopt;
     stop_pointer();
-    say("move end id=" + std::to_string(id) + " snaps=" + std::to_string(drag_snaps_) + " pointer");
+    say("move end id=" + std::to_string(id) + " snaps=" + std::to_string(drag_snaps_) + " pointer" +
+        (lag ? " lag" : "") + (dropped ? " dropped" : ""));
     if (opts_.verbose) inventory_.report_move_result(id, held);
 }
 
@@ -459,15 +483,20 @@ void DragController::on_move_size_end(WindowId id) {
         seams_.clear();
         return;
     }
-    // SNAP-075: Windows already sized the window to where the cursor is, so the attraction applies nothing.
+    // SNAP-075: Windows already sized the window to where the cursor is, so the attraction applies nothing, unless the
+    // window did not follow the cursor or landed off its held line (SNAP-082).
     const bool attracted = pointer_.has_value();
-    const std::string snaps = attracted ? " snaps=" + std::to_string(drag_snaps_) : "";
+    const bool lag = attracted && pointer_->lagging();
+    const auto dropped = attracted ? drop_snap(id) : std::nullopt;
+    const std::string snaps = attracted ? " snaps=" + std::to_string(drag_snaps_) +
+                                              (lag ? " lag" : "") + (dropped ? " dropped" : "")
+                                        : "";
     stop_pointer();
     if (seams_.empty()) {
         say("resize end id=" + std::to_string(id) + " ok" + snaps);
         return;
     }
-    const Rect frame = inventory_.frame_of(id).value_or(last_frame_);
+    const Rect frame = dropped ? *dropped : inventory_.frame_of(id).value_or(last_frame_);
     bool snapped = false;
     apply(final_moves(frame, snapped));
     // Minimums learned from that batch may tighten the clamp (RESIZE-037).

@@ -11,5 +11,5 @@ pub use attraction::{
     TargetKind, TargetWindow,
 };
 pub use geom::{Config, Edge, Point, Rect, WinInfo};
-pub use pointer_drag::{Observation, PointerDrag};
+pub use pointer_drag::{Observation, PointerDrag, LAG_REPORTS, MIN_GRIP_STEP, MIN_LAG_PX};
 pub use seam::{build_seam, propagate, Member, Plan, Seam, Side};

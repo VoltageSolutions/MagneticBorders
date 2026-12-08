@@ -102,6 +102,6 @@ A window is eligible when all of these hold.
 | RESIZE-062 | The engine must not inject code into other processes. |
 
 ??? note "Edge cases"
-    - Elevated windows fail the first move with access denied and are then excluded (RESIZE-008). The seam continues with the other members.
+    - Elevated windows fail the first move with access denied and are then excluded (RESIZE-008). The seam continues with the other members. When Magnetic Borders runs elevated, the moves succeed and elevated windows are coupled like any other.
     - Apps that refuse a size are handled by learned minimums (RESIZE-037). A window that refuses is not dropped from the seam.
     - A window that closes during a drag fails its move and is excluded until Magnetic Borders restarts.

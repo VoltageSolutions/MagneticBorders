@@ -20,6 +20,10 @@ Download the latest release from [GitHub](https://github.com/VoltageSolutions/Ma
 
 The installers are not signed yet, so Windows SmartScreen may ask before an installer starts.
 
+## Good to know
+
+Windows does not let Magnetic Borders move or resize the windows of apps that run as administrator, such as Device Manager or Task Manager when they run elevated. Those windows do not resize with their neighbors and do not snap when you drag them, but other windows still resize and snap next to them. See [Elevated administrative applications](troubleshooting.md#elevated-administrative-applications).
+
 ## Configure it
 
 Magnetic Borders lives in the notification area of your taskbar (the system tray). Click on the magnet icon to access a quick configuration toggle, or select to open the full Settings menu.

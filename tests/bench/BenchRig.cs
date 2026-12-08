@@ -161,6 +161,13 @@ namespace MagneticBorders.Bench
         internal static extern bool SetProcessDpiAwarenessContext(IntPtr context);
 
         [DllImport("user32.dll")]
+        internal static extern IntPtr SetThreadDpiAwarenessContext(IntPtr context);
+
+        [DllImport("user32.dll")]
+        [return: MarshalAs(UnmanagedType.Bool)]
+        internal static extern bool PhysicalToLogicalPointForPerMonitorDPI(IntPtr hwnd, ref POINT point);
+
+        [DllImport("user32.dll")]
         internal static extern uint GetDpiForSystem();
 
         [DllImport("user32.dll")]
@@ -277,19 +284,28 @@ namespace MagneticBorders.Bench
         private Thread _thread;
         private uint _threadId;
         private readonly int _slowMs;
+        private readonly string _draggedAwareness;
+        private readonly int _draggedSlowMs;
         private int _slowIndex = -1;
+        // The window that runs on its own thread, like another app's window, or -1.
+        private int _ownIndex = -1;
         private Thread _slowThread;
         private uint _slowThreadId;
         private Exception _error;
 
-        private Rig(string layout, int slowMs)
+        private Rig(string layout, int slowMs, string draggedAwareness, int draggedSlowMs)
         {
             _layout = layout;
             _slowMs = slowMs;
+            _draggedAwareness = draggedAwareness;
+            _draggedSlowMs = draggedSlowMs;
         }
 
         /// <summary>The index of the slow window, or -1 when no window is slow.</summary>
         public int SlowWindow { get { return _slowIndex; } }
+
+        /// <summary>The DPI Windows reports for the dragged window: 96 for a window that does not support scaling.</summary>
+        public int DraggedDpi { get { return (int)Native.GetDpiForWindow(_windows[0]); } }
 
         /// <summary>
         /// When true, Drag does not use the mouse. It announces the start and the end of a resize with NotifyWinEvent
@@ -329,8 +345,39 @@ namespace MagneticBorders.Bench
         /// </summary>
         public static Rig Open(string layout, int slowMs)
         {
+            return Start(new Rig(layout, Math.Max(0, slowMs), null, 0));
+        }
+
+        /// <summary>
+        /// Like <see cref="Open(string)"/>, with the dragged window (window 0) on its own thread, like another app's
+        /// window. <paramref name="awareness"/> is the DPI awareness it is created with: pmv2 (per monitor v2), pm
+        /// (per monitor), system, unaware, or gdiscaled (unaware, scaled by GDI). Windows scales a window that is not
+        /// per-monitor aware itself, as it does for apps such as Device Manager. With <paramref name="slowMs"/> above
+        /// 0 the window waits that long in WM_WINDOWPOSCHANGING before each move or resize, so during a drag it falls
+        /// behind the cursor.
+        /// </summary>
+        public static Rig OpenDragged(string layout, string awareness, int slowMs)
+        {
+            if (AwarenessContext(awareness) == IntPtr.Zero) { throw new ArgumentException("unknown DPI awareness: " + awareness); }
+            return Start(new Rig(layout, 0, awareness, Math.Max(0, slowMs)));
+        }
+
+        private static IntPtr AwarenessContext(string awareness)
+        {
+            switch (awareness)
+            {
+                case "unaware": return new IntPtr(-1);
+                case "system": return new IntPtr(-2);
+                case "pm": return new IntPtr(-3);
+                case "pmv2": return new IntPtr(-4);
+                case "gdiscaled": return new IntPtr(-5);
+                default: return IntPtr.Zero;
+            }
+        }
+
+        private static Rig Start(Rig rig)
+        {
             TrySetDpiAware();
-            var rig = new Rig(layout, Math.Max(0, slowMs));
             rig._thread = new Thread(rig.Run) { IsBackground = true, Name = "MbBenchWindows" };
             rig._thread.Start();
             if (!rig._ready.Wait(15000))
@@ -704,16 +751,18 @@ namespace MagneticBorders.Bench
             if (msg == WmWindowPosChanging && lParam != IntPtr.Zero)
             {
                 int flags = Marshal.ReadInt32(lParam, (2 * IntPtr.Size) + 16);
-                if ((flags & (int)(SwpNoMove | SwpNoSize)) != (int)(SwpNoMove | SwpNoSize))
+                int ms = Volatile.Read(ref s_slowMs);
+                if (ms > 0 && (flags & (int)(SwpNoMove | SwpNoSize)) != (int)(SwpNoMove | SwpNoSize))
                 {
-                    Thread.Sleep(Volatile.Read(ref s_slowMs));
+                    Thread.Sleep(ms);
                 }
             }
             return Native.DefWindowProc(hwnd, msg, wParam, lParam);
         }
 
-        // Creates window `index` on its own thread with a message loop, so it behaves like another app's window.
-        private IntPtr CreateSlowWindow(int index, Native.RECT t, IntPtr instance)
+        // Creates window `index` on its own thread with a message loop, so it behaves like another app's window. A
+        // non-zero `awareness` is the DPI awareness context the window is created with.
+        private IntPtr CreateSlowWindow(int index, Native.RECT t, IntPtr instance, IntPtr awareness)
         {
             IntPtr created = IntPtr.Zero;
             Exception failure = null;
@@ -721,7 +770,8 @@ namespace MagneticBorders.Bench
             _slowThread = new Thread(() =>
             {
                 _slowThreadId = Native.GetCurrentThreadId();
-                IntPtr h = Native.CreateWindowEx(0, _className + "Slow", "MB Bench " + (index + 1) + " (slow)", 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+                if (awareness != IntPtr.Zero) { Native.SetThreadDpiAwarenessContext(awareness); }
+                IntPtr h = Native.CreateWindowEx(0, _className + "Slow", "MB Bench " + (index + 1) + " (own thread)", 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
                 if (h == IntPtr.Zero)
                 {
                     failure = new InvalidOperationException("CreateWindowEx failed for the slow window (error " + Marshal.GetLastWin32Error() + ")");
@@ -768,10 +818,40 @@ namespace MagneticBorders.Bench
             {
                 var p = new Native.POINT { X = x, Y = y };
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
-                IntPtr lParam = new IntPtr((y << 16) | (x & 0xFFFF));
-                if (Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64() == HtRight) { return p; }
+                if (Hits(hwnd, p, HtRight)) { return p; }
             }
-            throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered)");
+            throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = v.Right + 2, Y = y }) + ")");
+        }
+
+        // Asks the window what is at screen point `p` with WM_NCHITTEST.
+        private static long HitTest(IntPtr hwnd, Native.POINT p)
+        {
+            IntPtr lParam = new IntPtr((p.Y << 16) | (p.X & 0xFFFF));
+            return Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64();
+        }
+
+        // The same point in the window's own coordinates. A window that Windows scales (one that is not per-monitor
+        // aware, on a scaled display) works in them; for other windows it is the same point.
+        private static Native.POINT Logical(IntPtr hwnd, Native.POINT p)
+        {
+            Native.POINT q = p;
+            Native.PhysicalToLogicalPointForPerMonitorDPI(hwnd, ref q);
+            return q;
+        }
+
+        // Whether the window answers `want` for screen point `p`, asked with the point as it is or in the window's own
+        // coordinates, since whether Windows converts the point of a sent WM_NCHITTEST differs by window.
+        private static bool Hits(IntPtr hwnd, Native.POINT p, long want)
+        {
+            return HitTest(hwnd, p) == want || HitTest(hwnd, Logical(hwnd, p)) == want;
+        }
+
+        // What the window answers at `p`, both ways, to explain a failed search.
+        private static string HitReport(IntPtr hwnd, Native.POINT p)
+        {
+            Native.POINT q = Logical(hwnd, p);
+            return "window dpi " + Native.GetDpiForWindow(hwnd) + ", hit test at " + p.X + "," + p.Y + " is " + HitTest(hwnd, p)
+                + ", at " + q.X + "," + q.Y + " is " + HitTest(hwnd, q);
         }
 
         // Brings the first window to the front, puts the cursor on its right border (or its title bar), and checks
@@ -805,10 +885,9 @@ namespace MagneticBorders.Bench
             {
                 var p = new Native.POINT { X = x, Y = y };
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
-                IntPtr lParam = new IntPtr((y << 16) | (x & 0xFFFF));
-                if (Native.SendMessage(hwnd, WmNcHitTest, IntPtr.Zero, lParam).ToInt64() == HtCaption) { return p; }
+                if (Hits(hwnd, p, HtCaption)) { return p; }
             }
-            throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered)");
+            throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = x, Y = v.Top + 12 }) + ")");
         }
 
         // Cursor pixels per unit of relative movement on one axis, measured with the button up, then the cursor goes
@@ -921,17 +1000,23 @@ namespace MagneticBorders.Bench
                     throw new InvalidOperationException("SystemParametersInfo failed (error " + Marshal.GetLastWin32Error() + ")");
                 }
                 BuildLayout(work);
-                if (_slowMs > 0 && _members.Length >= 2)
+                if (_draggedAwareness != null)
+                {
+                    _ownIndex = 0;
+                    Volatile.Write(ref s_slowMs, _draggedSlowMs);
+                }
+                else if (_slowMs > 0 && _members.Length >= 2)
                 {
                     _slowIndex = _members[_members.Length - 1];
+                    _ownIndex = _slowIndex;
                     Volatile.Write(ref s_slowMs, _slowMs);
                 }
                 for (int i = 0; i < _targets.Length; i++)
                 {
                     Native.RECT t = _targets[i];
-                    if (i == _slowIndex)
+                    if (i == _ownIndex)
                     {
-                        _windows.Add(CreateSlowWindow(i, t, instance));
+                        _windows.Add(CreateSlowWindow(i, t, instance, _draggedAwareness == null ? IntPtr.Zero : AwarenessContext(_draggedAwareness)));
                         continue;
                     }
                     IntPtr h = Native.CreateWindowEx(0, _className, "MB Bench " + (i + 1), 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
@@ -963,7 +1048,7 @@ namespace MagneticBorders.Bench
             }
             for (int i = 0; i < _windows.Count; i++)
             {
-                if (i != _slowIndex) { Native.DestroyWindow(_windows[i]); }
+                if (i != _ownIndex) { Native.DestroyWindow(_windows[i]); }
             }
             Native.UnregisterClass(_className, instance);
             Native.UnregisterClass(_className + "Slow", instance);

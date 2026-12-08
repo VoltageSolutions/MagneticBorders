@@ -258,7 +258,7 @@ fn better(a_dist: i32, a_kind: TargetKind, b_dist: i32, b_kind: TargetKind) -> b
 /// The attraction of one move drag. Feed it every free position with `update`; it returns the held position.
 /// The x axis (left and right edges) and the y axis (top and bottom edges) are independent, so a corner holds two
 /// lines. Single-threaded and pure: the caller supplies the clock.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Attraction {
     cfg: AttractionConfig,
     others: Vec<TargetWindow>,

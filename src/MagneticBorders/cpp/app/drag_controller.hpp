@@ -112,6 +112,8 @@ private:
     void start_pointer();
     void stop_pointer();
     void observe_pointer(const Rect& frame);
+    // Puts a window that did not follow the cursor, or that was dropped off its held line, on a line (SNAP-082).
+    std::optional<Rect> drop_snap(WindowId id);
     [[nodiscard]] Attraction* active_attraction();
     void on_move(const Rect& frame);
     void finish_move(WindowId id);
@@ -166,6 +168,8 @@ private:
     bool pending_{false};
     std::optional<Attraction> attraction_;  // set while Moving without the pointer hook
     std::optional<PointerDrag> pointer_;    // set while Moving with the pointer hook (SNAP-070)
+    std::optional<std::pair<Rect, Point>>
+        grip_start_;  // window and cursor at the drag start (SNAP-079)
     PointerHook* hook_{nullptr};
     bool hook_live_{
         false};         // the hook runs: the cursor is still held (it stops at the button release)
