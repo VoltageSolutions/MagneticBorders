@@ -316,8 +316,8 @@ trait Sink: Send + Sync {
 struct WindowSink(usize);
 
 impl WindowSink {
-    fn hwnd(&self) -> Option<HWND> {
-        Some(HWND(self.0 as *mut _))
+    fn hwnd(&self) -> HWND {
+        HWND(self.0 as *mut _)
     }
 }
 
@@ -325,7 +325,7 @@ impl Sink for WindowSink {
     fn request(&self, line: String) -> (String, bool) {
         let (tx, rx) = mpsc::channel();
         let boxed = Box::into_raw(Box::new(PipeReq { line, reply: tx }));
-        if unsafe { PostMessageW(self.hwnd(), WM_PIPE, WPARAM(0), LPARAM(boxed as isize)) }.is_err() {
+        if unsafe { PostMessageW(Some(self.hwnd()), WM_PIPE, WPARAM(0), LPARAM(boxed as isize)) }.is_err() {
             unsafe { drop(Box::from_raw(boxed)) };
             return (r#"{"ok":false,"error":"engine busy"}"#.to_string(), false);
         }
@@ -335,17 +335,17 @@ impl Sink for WindowSink {
 
     fn quit(&self) {
         unsafe {
-            let _ = PostMessageW(self.hwnd(), WM_PIPE_QUIT, WPARAM(0), LPARAM(0));
+            let _ = PostMessageW(Some(self.hwnd()), WM_PIPE_QUIT, WPARAM(0), LPARAM(0));
         }
     }
 
     fn settings_changed(&self) -> bool {
-        unsafe { PostMessageW(self.hwnd(), WM_SETTINGS, WPARAM(0), LPARAM(0)).is_ok() }
+        unsafe { PostMessageW(Some(self.hwnd()), WM_SETTINGS, WPARAM(0), LPARAM(0)).is_ok() }
     }
 
     fn warn(&self, message: String) {
         let boxed = Box::into_raw(Box::new(message));
-        if unsafe { PostMessageW(self.hwnd(), WM_WARNING, WPARAM(0), LPARAM(boxed as isize)) }.is_err() {
+        if unsafe { PostMessageW(Some(self.hwnd()), WM_WARNING, WPARAM(0), LPARAM(boxed as isize)) }.is_err() {
             drop(unsafe { Box::from_raw(boxed) });
         }
     }
@@ -781,9 +781,9 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mb-watch-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let recorder = Arc::new(Recorder::default());
-        let watched = Arc::clone(&recorder);
+        let sink = Arc::clone(&recorder);
         let path = dir.clone();
-        let watcher = std::thread::spawn(move || watch_thread(&path, watched.as_ref(), Duration::from_millis(50)));
+        let watcher = std::thread::spawn(move || watch_thread(&path, sink.as_ref(), Duration::from_millis(50)));
         assert!(eventually(|| recorder.warned("settings: could not watch the data folder") == 1));
         std::fs::create_dir_all(&dir).expect("create the folder");
         // Watching again reports once for changes made meanwhile.
