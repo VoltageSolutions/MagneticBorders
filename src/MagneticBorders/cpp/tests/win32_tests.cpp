@@ -543,25 +543,32 @@ TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     ASSERT_TRUE(static_cast<bool>(client));
-    // The owner and the DACL as SDDL: "O:<sid>D:P(A;;<rights>;;;<sid>)", one allow entry for the user and nothing
-    // inherited. The owner stays the user on the elevated CI runner too.
+    // Compared as SIDs: SDDL text may print a well-known account as an alias (the runner's built-in Administrator is
+    // "LA"). The owner stays the user on the elevated CI runner too.
+    PSID owner = nullptr;
+    PACL dacl = nullptr;
     PSECURITY_DESCRIPTOR sd = nullptr;
-    constexpr SECURITY_INFORMATION kInfo = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
-    ASSERT_EQ(GetSecurityInfo(client.get(), SE_KERNEL_OBJECT, kInfo, nullptr, nullptr, nullptr,
-                              nullptr, &sd),
+    ASSERT_EQ(GetSecurityInfo(client.get(), SE_KERNEL_OBJECT,
+                              OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+                              nullptr, &dacl, nullptr, &sd),
               static_cast<DWORD>(ERROR_SUCCESS));
-    LPWSTR text = nullptr;
-    ASSERT_TRUE(ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, kInfo,
-                                                                     &text, nullptr));
-    const std::wstring sddl{text};
-    LocalFree(text);
+    PSID me = nullptr;
+    ASSERT_TRUE(ConvertStringSidToSidW(win32::current_user_sid().c_str(), &me));
+    EXPECT_TRUE(EqualSid(owner, me));
+    // One allow entry, for the user, and nothing inherited.
+    ASSERT_NE(dacl, nullptr);
+    EXPECT_EQ(dacl->AceCount, 1);
+    void* ace = nullptr;
+    ASSERT_TRUE(GetAce(dacl, 0, &ace));
+    auto* allowed = static_cast<ACCESS_ALLOWED_ACE*>(ace);
+    EXPECT_EQ(allowed->Header.AceType, ACCESS_ALLOWED_ACE_TYPE);
+    EXPECT_TRUE(EqualSid(&allowed->SidStart, me));
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    ASSERT_TRUE(GetSecurityDescriptorControl(sd, &control, &revision));
+    EXPECT_NE(control & SE_DACL_PROTECTED, 0);
+    LocalFree(me);
     LocalFree(sd);
-    const std::wstring sid = win32::current_user_sid();
-    std::string shown;  // the SDDL is ASCII
-    for (const wchar_t c : sddl) shown.push_back(static_cast<char>(c));
-    EXPECT_TRUE(sddl.starts_with(L"O:" + sid + L"D:P(A;")) << shown;
-    EXPECT_EQ(std::count(sddl.begin(), sddl.end(), L'('), 1) << shown;
-    EXPECT_TRUE(sddl.ends_with(L";;;" + sid + L")")) << shown;
 }
 
 TEST(Win32Pipe, AClientThatNeverReadsDoesNotStallThePipe) {  // R-01

@@ -809,33 +809,17 @@ mod tests {
         assert_eq!(pipe_name(), format!(r"\\.\pipe\MagneticBorders-{sid}-{session}"));
     }
 
-    /// The owner and DACL of an open handle as SDDL.
-    fn security_of(h: HANDLE) -> String {
-        use windows::Win32::Security::Authorization::{
-            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
-        };
-        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
-        let info = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
-        let mut sd = PSECURITY_DESCRIPTOR::default();
-        unsafe {
-            let err = GetSecurityInfo(h, SE_KERNEL_OBJECT, info, None, None, None, None, Some(&raw mut sd));
-            assert!(err.is_ok(), "{err:?}");
-            let mut text = PWSTR::null();
-            ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, info, &raw mut text, None)
-                .expect("SDDL");
-            let sddl = text.to_string().expect("UTF-16");
-            let _ = LocalFree(Some(HLOCAL(text.0.cast())));
-            let _ = LocalFree(Some(HLOCAL(sd.0)));
-            sddl
-        }
-    }
-
     #[test]
     fn the_pipe_is_owned_by_and_open_to_the_current_user_only() {
-        // PIPE-002: "O:<sid>D:P(A;;<rights>;;;<sid>)", one allow entry for the user and nothing inherited. The owner
-        // stays the user on the elevated CI runner too.
+        // PIPE-002: compared as SIDs, since SDDL text may print a well-known account as an alias (the runner's
+        // built-in Administrator is "LA"). The owner stays the user on the elevated CI runner too.
         use std::os::windows::fs::OpenOptionsExt;
         use std::os::windows::io::AsRawHandle;
+        use windows::Win32::Security::Authorization::{ConvertStringSidToSidW, GetSecurityInfo, SE_KERNEL_OBJECT};
+        use windows::Win32::Security::{
+            EqualSid, GetAce, GetSecurityDescriptorControl, ACCESS_ALLOWED_ACE, ACL, DACL_SECURITY_INFORMATION,
+            OWNER_SECURITY_INFORMATION, PSID, SE_DACL_PROTECTED,
+        };
         const READ_WRITE_AND_READ_CONTROL: u32 = 0x8000_0000 | 0x4000_0000 | 0x0002_0000;
         let name = test_pipe("acl");
         let _recorder = start_pipe(&name);
@@ -846,11 +830,39 @@ mod tests {
             .access_mode(READ_WRITE_AND_READ_CONTROL)
             .open(&name)
             .expect("client");
-        let sddl = security_of(HANDLE(client.as_raw_handle()));
-        let sid = current_user_sid().expect("the current user's SID");
-        assert!(sddl.starts_with(&format!("O:{sid}D:P(A;")), "{sddl}");
-        assert_eq!(sddl.matches('(').count(), 1, "{sddl}");
-        assert!(sddl.ends_with(&format!(";;;{sid})")), "{sddl}");
+        let sid = wide(&current_user_sid().expect("the current user's SID"));
+        unsafe {
+            let mut owner = PSID::default();
+            let mut dacl: *mut ACL = std::ptr::null_mut();
+            let mut sd = PSECURITY_DESCRIPTOR::default();
+            let err = GetSecurityInfo(
+                HANDLE(client.as_raw_handle()),
+                SE_KERNEL_OBJECT,
+                OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
+                Some(&raw mut owner),
+                None,
+                Some(&raw mut dacl),
+                None,
+                Some(&raw mut sd),
+            );
+            assert!(err.is_ok(), "{err:?}");
+            let mut me = PSID::default();
+            ConvertStringSidToSidW(PCWSTR(sid.as_ptr()), &raw mut me).expect("the user's SID");
+            assert!(EqualSid(owner, me).is_ok(), "the owner is the user");
+            // One allow entry (type 0), for the user, and nothing inherited.
+            assert!(!dacl.is_null());
+            assert_eq!((*dacl).AceCount, 1);
+            let mut ace: *mut core::ffi::c_void = std::ptr::null_mut();
+            GetAce(dacl, 0, &raw mut ace).expect("the entry");
+            let allowed = ace.cast::<ACCESS_ALLOWED_ACE>();
+            assert_eq!((*allowed).Header.AceType, 0);
+            assert!(EqualSid(PSID((&raw mut (*allowed).SidStart).cast()), me).is_ok(), "the entry is for the user");
+            let (mut control, mut revision) = (0u16, 0u32);
+            GetSecurityDescriptorControl(sd, &raw mut control, &raw mut revision).expect("control");
+            assert_ne!(control & SE_DACL_PROTECTED.0, 0);
+            let _ = LocalFree(Some(HLOCAL(me.0)));
+            let _ = LocalFree(Some(HLOCAL(sd.0)));
+        }
     }
 
     #[test]
