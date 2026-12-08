@@ -114,6 +114,12 @@ public class PipeEngineClientTests
     public void DefaultPipeName_IsTheSharedContract() =>
         Assert.Equal("MagneticBorders", PipeEngineClient.PipeName);
 
+    [Theory]
+    [InlineData("status", "{\"cmd\":\"status\"}\n")]
+    [InlineData("a\"b\\c", "{\"cmd\":\"a\\u0022b\\\\c\"}\n")]
+    public void Request_IsOneJsonLineWithTheCommandEscaped(string cmd, string expected) =>
+        Assert.Equal(expected, Encoding.UTF8.GetString(PipeEngineClient.Request(cmd)));
+
     [Fact]
     public void DefaultPipeName_AddsTheUserAndTheSession()
     {

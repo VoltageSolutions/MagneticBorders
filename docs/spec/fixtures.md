@@ -1,6 +1,6 @@
 # Fixtures
 
-A fixture is a tiny `.layout` text file that describes windows, one drag, and the expected result. Every engine's `fixture-runner` runs the same files in `tests/fixtures/`. They keep the two languages in agreement.
+A fixture is a tiny `.layout` text file that describes windows, one drag, and the expected result. Every engine's `fixture-runner` runs the same files in `tests/fixtures/`. They keep the two languages in agreement. The format covers Magnetic coupling only: Magnetic attraction is covered by unit tests in each engine, kept in step by hand.
 
 ## Format
 

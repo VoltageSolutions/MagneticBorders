@@ -115,7 +115,7 @@ Closing (`CloseSafe` guarantees a single `Close`):
 
 **settings.json.** The default path is `%LOCALAPPDATA%\MagneticBorders\settings.json`, and Magnetic Borders watches it.
 
-- `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, `FlushSave` runs on a thread-pool thread under a lock.
+- `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, the timer posts `FlushSave` to the UI thread, which reads the settings there, the thread that changes them, and writes under a lock.
 - `FlushSave` reloads the file, applies the view model values (zones clamped to 0 through 64), and calls `SettingsStore.Save`.
 - `Save` reads the current JSON object, lets `AppSettings.WriteTo` overwrite only the keys the app knows (`schema`, `enabled`, `coupling`, `attraction`, `ui`, `excluded_apps`, and `logging`), and keeps everything else. Nested `coupling`, `attraction`, `ui`, and `logging` objects are merged, so unknown keys inside them survive too.
 - The result goes to a temp file in the same folder, then `File.Replace` swaps it in (`File.Move` for the first save). Magnetic Borders never reads a half-written file.
@@ -149,7 +149,7 @@ WinUI 3 has no XAML designer in Visual Studio, so design happens against the run
 
 | To... | Change... |
 |---|---|
-| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and all three builds. |
+| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and both engines. |
 | Add a control to the window | `src/MagneticBorders.Settings/app/MainWindow.xaml` |
 | Add a control to the flyout | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml` |
 | Change the flyout background choices | `FlyoutBackdrop` in `src/MagneticBorders.Settings/core/AppSettings.cs`, `FlyoutWindow.ApplyBackdrop`, and the Flyout card in `src/MagneticBorders.Settings/app/MainWindow.xaml` |

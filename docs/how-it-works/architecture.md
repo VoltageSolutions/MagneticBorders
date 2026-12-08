@@ -38,7 +38,7 @@ Every build is the same design in a different language. Each one is split into f
 
 | Part | Path | What it is |
 |---|---|---|
-| C++ build | `src/MagneticBorders/cpp/` | CMake and MSVC. `MagneticBorders.Cpp.exe`. The reference build. |
+| C++ build | `src/MagneticBorders/cpp/` | CMake and MSVC. `MagneticBorders.Cpp.exe`. The main engine. |
 | Rust build | `src/MagneticBorders/rust/` | A Cargo workspace using the `windows` crate. `magnetic-borders-rs.exe`. |
 | Settings app | `src/MagneticBorders.Settings/` | WinUI 3 with MVVM. `MagneticBorders.Settings.exe`, with `--flyout` or the full window. |
 | Common | `src/common/assets/` | Icon sources and brand art. |

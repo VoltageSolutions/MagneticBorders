@@ -91,7 +91,7 @@ public:
         : log_(win32::log_path(kEngineId), opts.console, false), registry_({}),
           inventory_(registry_), mover_(registry_),
           controller_(inventory_, mover_, clock_, timer_, log_,
-                      ControllerOptions{12, "MagneticBorders.Cpp", false}),
+                      ControllerOptions{12, kEngineId, false}),
           cli_verbose_(opts.verbose), started_(std::chrono::steady_clock::now()) {
         timer_.set_sink(controller_);
     }

@@ -27,11 +27,20 @@ public class SettingsStoreExtraTests
     }
 
     [Fact]
-    public void Load_AcceptsCommentsAndTrailingCommas()
+    public void Read_ACommentMakesTheFileUnreadable()
+    {
+        // S-02: the engines reject comments, so the app must too, or the two would disagree about the file.
+        using var t = new TempDir();
+        File.WriteAllText(t.File, "{\n // note\n \"coupling\": { \"tolerance_px\": 33 }\n}");
+        Assert.Equal(SettingsFileState.Unreadable, new SettingsStore(t.File).Read().State);
+    }
+
+    [Fact]
+    public void Read_ATrailingCommaMakesTheFileUnreadable()
     {
         using var t = new TempDir();
-        File.WriteAllText(t.File, "{\n // note\n \"coupling\": { \"tolerance_px\": 33, },\n}");
-        Assert.Equal(33, new SettingsStore(t.File).Load().CouplingTolerancePx);
+        File.WriteAllText(t.File, "{ \"coupling\": { \"tolerance_px\": 33, } }");
+        Assert.Equal(SettingsFileState.Unreadable, new SettingsStore(t.File).Read().State);
     }
 
     [Fact]
@@ -95,8 +104,23 @@ public class SettingsViewModelExtraTests
     private static ScriptedClient Up() =>
         new(PipeResponse.Parse("{\"ok\":true,\"engine\":\"dotnet\",\"version\":\"1\",\"pid\":4,\"drags\":2,\"coupled_drags\":1,\"uptime_s\":3}"));
 
-    private static SettingsViewModel Make(TempDir t, IEngineClient? client = null, int debounceMs = 60_000) =>
-        new(new SettingsStore(t.File), client ?? Down(), debounceMs, "9.9.9");
+    /// <summary>An engine that answers status until it is told to quit, then stops answering.</summary>
+    private sealed class QuittingClient : IEngineClient
+    {
+        private bool _quit;
+        public List<string> Sent { get; } = new();
+        public Task<PipeResponse> SendAsync(string cmd, CancellationToken ct = default)
+        {
+            Sent.Add(cmd);
+            if (cmd == "quit") _quit = true;
+            return _quit && cmd == "status"
+                ? Task.FromResult(PipeResponse.Failure("engine not reachable"))
+                : Up().SendAsync(cmd, ct);
+        }
+    }
+
+    private static SettingsViewModel Make(TempDir t, IEngineClient? client = null, int debounceMs = 60_000, int quitWaitMs = 2000) =>
+        new(new SettingsStore(t.File), client ?? Down(), debounceMs, "9.9.9", quitWaitMs: quitWaitMs);
 
     [Fact]
     public void Ctor_LoadsDefaults_AndExposesAppVersion()
@@ -246,6 +270,45 @@ public class SettingsViewModelExtraTests
         Assert.True(SpinWait.SpinUntil(() => new SettingsStore(t.File).Load().CouplingTolerancePx == 17, TimeSpan.FromSeconds(10)));
     }
 
+    /// <summary>A UI context stand-in that queues posted work until the test runs it, as a busy UI thread would.</summary>
+    private sealed class QueueContext : SynchronizationContext
+    {
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SendOrPostCallback, object?)> _posted = new();
+        public int Pending => _posted.Count;
+        public override void Post(SendOrPostCallback d, object? state) => _posted.Enqueue((d, state));
+        public void RunAll()
+        {
+            var previous = Current;
+            SetSynchronizationContext(this);
+            try { while (_posted.TryDequeue(out var w)) w.Item1(w.Item2); }
+            finally { SetSynchronizationContext(previous); }
+        }
+    }
+
+    [Fact]
+    public void Debounce_WithAUiContext_SavesOnTheUiThreadNotTheTimerThread()
+    {
+        // S-01: the save reads ExcludedApps, which the UI thread changes, so the timer must not read it itself.
+        using var t = new TempDir();
+        var ui = new QueueContext();
+        var previous = SynchronizationContext.Current;
+        SynchronizationContext.SetSynchronizationContext(ui);
+        SettingsViewModel vm;
+        try { vm = Make(t, debounceMs: 30); }
+        finally { SynchronizationContext.SetSynchronizationContext(previous); }
+        using (vm)
+        {
+            vm.NewApp = "game";
+            vm.AddAppCommand.Execute(null);
+            Assert.True(SpinWait.SpinUntil(() => ui.Pending > 0, TimeSpan.FromSeconds(10)));
+            Assert.False(File.Exists(t.File));  // nothing was read or written on the timer thread
+            vm.NewApp = "tool";
+            vm.AddAppCommand.Execute(null);  // the UI thread keeps changing the list meanwhile
+            ui.RunAll();
+            Assert.Equal(new[] { "game.exe", "tool.exe" }, new SettingsStore(t.File).Load().ExcludedApps);
+        }
+    }
+
     [Fact]
     public void Save_KeepsUnknownKeysAlreadyInTheFile()
     {
@@ -383,17 +446,31 @@ public class SettingsViewModelExtraTests
     public async Task QuitEngine_SendsQuitThenStatus()
     {
         using var t = new TempDir();
-        var client = Up();
+        var client = new QuittingClient();
         using var vm = Make(t, client);
         await vm.QuitEngineAsync();
         Assert.Equal(new[] { "quit", "status" }, client.Sent);
+        Assert.False(vm.EngineRunning);
+    }
+
+    [Fact]
+    public async Task QuitEngine_PollsUntilTheWaitRunsOutWhileTheEngineStillAnswers()
+    {
+        // S-04: a slow engine still answers for a while; the status is read again until the wait runs out.
+        using var t = new TempDir();
+        var client = Up();
+        using var vm = Make(t, client, quitWaitMs: 250);
+        await vm.QuitEngineAsync();
+        Assert.Equal("quit", client.Sent[0]);
+        Assert.True(client.Sent.Count(c => c == "status") >= 2);
+        Assert.True(vm.EngineRunning);
     }
 
     [Fact]
     public async Task Commands_AreExposedForBinding()
     {
         using var t = new TempDir();
-        var client = Up();
+        var client = new QuittingClient();
         using var vm = Make(t, client);
         await vm.RefreshCommand.ExecuteAsync(null);
         await vm.QuitEngineCommand.ExecuteAsync(null);
