@@ -84,7 +84,7 @@ The engine is the server and the settings app is the client. The pipe name is `\
 |---|---|
 | PIPE-001 | The protocol must be UTF-8, one JSON object per line, one response line per request line. The server must answer every line on a connection until the client closes it. |
 | PIPE-002 | The pipe must be reachable by the current user only (default DACL). |
-| PIPE-003 | The server must run on a background thread. Anything that touches engine state must be posted to the UI thread, and the reply must wait up to 500 ms for it. |
+| PIPE-003 | The server must run on a background thread. Anything that touches engine state must be posted to the UI thread, and the reply must wait up to 500 ms for it. When the UI thread does not answer in time, the reply is `{"ok":false,"error":"timeout"}`; Rust also answers `busy` or `engine busy` when it cannot post or handle the request. A client must treat any `ok:false` as a failure. |
 | PIPE-004 | Request handling must be a pure function from a request line and state to a response line and an action, so tests need no Win32. |
 | PIPE-005 | Every response must be a JSON object with an `ok` boolean. |
 
@@ -92,7 +92,7 @@ The engine is the server and the settings app is the client. The pipe name is `\
 
 | ID | Request | Response and effect |
 |---|---|---|
-| PIPE-010 | `{"cmd":"status"}` | `{"ok":true,"engine":"cpp","version":"0.2.0","pid":1234,"enabled":true,"coupling":{"enabled":true,"tolerance_px":12},"drags":17,"coupled_drags":9,"uptime_s":360}`. `engine` is `cpp` or `rust`. |
+| PIPE-010 | `{"cmd":"status"}` | `{"ok":true,"engine":"cpp","version":"<version>","pid":1234,"enabled":true,"coupling":{"enabled":true,"tolerance_px":12},"drags":17,"coupled_drags":9,"uptime_s":360}`. `engine` is `cpp` or `rust`, and `version` is the engine's version. The status reports coupling only; attraction is not part of it. |
 | PIPE-011 | Retired | There is no pause command. |
 | PIPE-012 | Retired | There is no resume command. |
 | PIPE-013 | `{"cmd":"reload"}` | `{"ok":true}`. The engine re-reads `settings.json` now. |

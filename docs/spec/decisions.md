@@ -26,7 +26,7 @@ Each engine has `core/` (pure geometry), `app/` (drag controller and the ports i
 
 ## D-006: Two engines, one behaviour
 
-The engine exists in C++ and Rust so the languages can be compared for clarity, memory, and responsiveness. Shared `.layout` fixtures in `tests/fixtures/` keep them in agreement: every engine must pass every fixture. C++ is the reference build because PowerToys' FancyZones and module interface are C++.
+The engine exists in C++ and Rust so the languages can be compared for clarity, memory, and responsiveness. Shared `.layout` fixtures in `tests/fixtures/` keep them in agreement: every engine must pass every fixture. C++ is the main engine (D-020).
 
 ## D-007: The trailing flush
 
@@ -44,9 +44,9 @@ This mirrors PowerToys: a small native runner owns the notification area icon an
 
 Services run in session 0 and cannot see or hook the user's desktop. Start at login (an `HKCU\...\Run` entry) gives the same always-on behaviour.
 
-## D-011: A local build watcher instead of CI, for now
+## D-011: A local build watcher beside CI
 
-Gitea has no Windows runners, so `eng/build-watcher.ps1` builds on the developer's Windows PC when a request file appears in `.build/`. Building on request rather than on every save avoids builds of half-written code, and the compact `status-*.json` keeps agents from reading whole logs. Continuous integration followed on GitHub Actions; see D-016.
+`eng/build-watcher.ps1` builds on the developer's Windows PC when a request file appears in `.build/`, so agents working elsewhere can build and test on Windows. Building on request rather than on every save avoids builds of half-written code, and the compact `status-*.json` keeps agents from reading whole logs. It calls the same entry point as CI (D-016).
 
 ## D-012: Repository layout follows PowerToys
 
@@ -66,7 +66,7 @@ An earlier build had a runtime pause next to the saved Enabled switch. Two switc
 
 ## D-016: One build entry point
 
-`build.ps1` is the only way to restore, lint, build, test, measure coverage, and publish a part (`cpp`, `rust`, `settings`, `docs`). Each part has a script in `eng/targets/` that defines only the steps that apply to it. The local build watcher and the GitHub workflows both call `run.ps1`, so a step that passes on the developer's PC passes in CI, and a failure in CI reproduces with the same command. A request to the watcher can name `targets`, `steps`, `arch`, and `ci`. Separate workflow scripts were rejected because two build paths drift apart.
+`build.ps1` is the only way to restore, lint, build, test, measure coverage, and publish a part (`cpp`, `rust`, `settings`, `docs`). Each part has a script in `eng/targets/` that defines only the steps that apply to it. The local build watcher and the GitHub workflows both call `build.ps1`, so a step that passes on the developer's PC passes in CI, and a failure in CI reproduces with the same command. A request to the watcher can name `targets`, `steps`, `arch`, and `ci`. Separate workflow scripts were rejected because two build paths drift apart.
 
 ## D-017: Quality bar
 
@@ -92,3 +92,7 @@ The speed limit, breakaway, and sliding follow macOS. macOS also lets the Option
 ## D-019: The settings app and the installer own the startup entry
 
 The settings app and the installer read and write Windows' Run entry directly. A copy of the choice in `settings.json` could disagree with Windows, and a reset file could change it. The settings app always registers the installed `MagneticBorders.exe`, so the toggle works only in an installed copy. The Run key is under the current user, so no administrator rights are needed.
+
+## D-020: C++ is the main engine, Rust the comparison build
+
+C++ is the engine Magnetic Borders ships first and the one a PowerToys module would use, since FancyZones and the PowerToys module interface are C++. Benchmarks on two PCs found no performance reason to choose between the two: they match on everything except quit time and exe size. Rust stays as a comparison build, implemented in parallel with the same behavior (PAR-002), so benchmarks between the two show where an implementation can improve. When the two disagree, the C++ behavior is the one the other follows, unless the spec says otherwise.

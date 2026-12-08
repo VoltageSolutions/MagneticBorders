@@ -4,7 +4,7 @@ The C++ and Rust engines must behave identically. Shared `.layout` fixtures defi
 
 ## Why two engines
 
-Magnetic Borders is built as the same engine in two languages to compare them for clarity, memory use, and responsiveness. C++ is the reference build and the PowerToys candidate, since FancyZones and the PowerToys module interface are C++.
+Magnetic Borders is built as the same engine in two languages to compare them for clarity, memory use, and responsiveness. C++ is the main engine and the PowerToys candidate, since FancyZones and the PowerToys module interface are C++. Rust is the comparison build (D-020).
 
 ## Behavior
 
@@ -13,8 +13,8 @@ Magnetic Borders is built as the same engine in two languages to compare them fo
 | PAR-001 | Both engines must pass every fixture in `tests/fixtures/`. |
 | PAR-002 | A behavior change must land in both engines in the same change, with a fixture when it is geometric. |
 | PAR-003 | Both engines must implement the same [contract](contract.md), so the settings app works with each. |
-| PAR-004 | Both engines must log the same events with the same shape (see RESIZE-050 to RESIZE-054). |
-| PAR-005 | Both engines must use the same mutex name, pipe name, data directory, and registry value. |
+| PAR-004 | Both engines must log the same events with the same shape (the log lines in the [engine spec](engine.md)). |
+| PAR-005 | Both engines must use the same mutex name, pipe name, and data directory. Neither engine touches the startup entry (D-019). |
 
 ## Structure
 
@@ -41,6 +41,7 @@ Magnetic Borders is built as the same engine in two languages to compare them fo
 |---|---|
 | PAR-030 | C++ must build with `/W4` and no warnings. |
 | PAR-031 | Rust must pass `cargo clippy` with no warnings. |
+| PAR-032 | Retired. |
 | PAR-033 | Each engine's unit tests must cover settings parsing, pipe request handling, and the controller with fake ports (trailing flush, Settle learning a minimum, Verify re-applying a snap-back). |
 
 ## Performance comparison
@@ -50,4 +51,4 @@ Magnetic Borders is built as the same engine in two languages to compare them fo
 | PAR-040 | Comparisons must run the same scripted workload on both engines. |
 | PAR-041 | A comparison must report at least working set, handle and GDI counts, idle CPU, neighbor lag (p50, p95, max), startup time, and exe size. |
 | PAR-042 | Neighbor lag should be under 20 ms at p95 for the test apps. |
-| PAR-043 | The drag path should not allocate after the first event. |
+| PAR-043 | Retired. |

@@ -6,12 +6,12 @@ Guidance for AI coding agents (Claude Code, Codex, Copilot, Cursor, Gemini CLI, 
 
 Magnetic Borders is a Windows 10/11 utility that couples touching window edges: drag the border between docked windows and every window on that border resizes with it, for any layout, including FancyZones. It never takes over window management and never reads modifier keys.
 
-The same engine is built twice, in C++ and Rust, so the languages can be compared. One shared WinUI 3 app provides the tray flyout and the settings window. The layout follows PowerToys: a small native engine owns the tray icon and hooks, and a separate WinUI 3 app owns all UI.
+The same engine is built twice, in C++ and Rust, so the languages can be compared. C++ is the main engine; Rust is the comparison build, kept in parity (D-020). One shared WinUI 3 app provides the tray flyout and the settings window. The layout follows PowerToys: a small native engine owns the tray icon and hooks, and a separate WinUI 3 app owns all UI.
 
 | Part | Path | Role |
 |---|---|---|
-| C++ engine | `src/MagneticBorders/cpp/` | Reference build (CMake + MSVC). `MagneticBorders.Cpp.exe`. The PowerToys candidate. |
-| Rust engine | `src/MagneticBorders/rust/` | Cargo workspace, `windows` crate. `magnetic-borders-rs.exe`. |
+| C++ engine | `src/MagneticBorders/cpp/` | Main engine (CMake + MSVC). `MagneticBorders.Cpp.exe`. The PowerToys candidate. |
+| Rust engine | `src/MagneticBorders/rust/` | Comparison build. Cargo workspace, `windows` crate. `magnetic-borders-rs.exe`. |
 | Settings app | `src/MagneticBorders.Settings/` | WinUI 3 (Windows App SDK), MVVM. `MagneticBorders.Settings.exe` (`--flyout` or full window). |
 | Common | `src/common/` | `assets/`: icon sources (`icon.svg`, `icon-small.svg`), `icon.ico`, brand wordmarks. Shared contract files and engine strings also live here. |
 | Fixtures | `tests/fixtures/` | Shared `.layout` test cases. Every engine must pass all of them. |

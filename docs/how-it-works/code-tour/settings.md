@@ -149,7 +149,7 @@ WinUI 3 has no XAML designer in Visual Studio, so design happens against the run
 
 | To... | Change... |
 |---|---|
-| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and all three builds. |
+| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and both engines. |
 | Add a control to the window | `src/MagneticBorders.Settings/app/MainWindow.xaml` |
 | Add a control to the flyout | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml` |
 | Change the flyout background choices | `FlyoutBackdrop` in `src/MagneticBorders.Settings/core/AppSettings.cs`, `FlyoutWindow.ApplyBackdrop`, and the Flyout card in `src/MagneticBorders.Settings/app/MainWindow.xaml` |
