@@ -2023,8 +2023,10 @@ mod tests {
         // report after the one that classified the move, as in the C++ build, so one more such report is not lag yet.
         let mut r = move_rig(true);
         r.c.on_move_size_start(1);
-        r.move_to(Rect::new(260, 250, 460, 450)); // classifies the move
-        r.move_to(Rect::new(260, 250, 460, 450)); // the first report observed
+        // The first report classifies the move; the second is the first one observed.
+        r.move_to(Rect::new(260, 250, 460, 450));
+        r.move_to(Rect::new(260, 250, 460, 450));
+
         // Not lagging: the cursor is still held, so the right edge stops 5 px short of window 2 and is pulled in.
         assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
     }
