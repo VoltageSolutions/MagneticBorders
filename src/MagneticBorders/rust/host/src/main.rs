@@ -113,7 +113,6 @@ mod app {
         }
 
         fn on_warning(&mut self, message: &str) {
-            use mb_app::Log;
             self.log.warn(message);
         }
 

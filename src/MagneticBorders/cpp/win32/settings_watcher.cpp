@@ -4,7 +4,7 @@
 namespace mb::win32 {
 
 SettingsWatcher::SettingsWatcher(const std::filesystem::path& dir, HWND target, UINT message,
-                                 Warn warn)
+                                 Warn warn, DWORD retry_ms)
     : stop_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {
     const HANDLE stop = stop_.get();
     const std::wstring d = dir.wstring();
