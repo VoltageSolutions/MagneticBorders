@@ -809,10 +809,48 @@ mod tests {
         assert_eq!(pipe_name(), format!(r"\\.\pipe\MagneticBorders-{sid}-{session}"));
     }
 
+    /// The owner and DACL of an open handle as SDDL.
+    fn security_of(h: HANDLE) -> String {
+        use windows::Win32::Security::Authorization::{
+            ConvertSecurityDescriptorToStringSecurityDescriptorW, GetSecurityInfo, SE_KERNEL_OBJECT,
+        };
+        use windows::Win32::Security::{DACL_SECURITY_INFORMATION, OWNER_SECURITY_INFORMATION};
+        let info = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+        let mut sd = PSECURITY_DESCRIPTOR::default();
+        unsafe {
+            let err = GetSecurityInfo(h, SE_KERNEL_OBJECT, info, None, None, None, None, Some(&raw mut sd));
+            assert!(err.is_ok(), "{err:?}");
+            let mut text = PWSTR::null();
+            ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, info, &raw mut text, None)
+                .expect("SDDL");
+            let sddl = text.to_string().expect("UTF-16");
+            let _ = LocalFree(Some(HLOCAL(text.0.cast())));
+            let _ = LocalFree(Some(HLOCAL(sd.0)));
+            sddl
+        }
+    }
+
     #[test]
-    fn the_pipe_descriptor_names_the_user_as_owner() {
-        // PIPE-002
-        assert!(user_only_descriptor().is_some());
+    fn the_pipe_is_owned_by_and_open_to_the_current_user_only() {
+        // PIPE-002: "O:<sid>D:P(A;;<rights>;;;<sid>)", one allow entry for the user and nothing inherited. The owner
+        // stays the user on the elevated CI runner too.
+        use std::os::windows::fs::OpenOptionsExt;
+        use std::os::windows::io::AsRawHandle;
+        const READ_WRITE_AND_READ_CONTROL: u32 = 0x8000_0000 | 0x4000_0000 | 0x0002_0000;
+        let name = test_pipe("acl");
+        let _recorder = start_pipe(&name);
+        assert!(ask(&name, "ready").is_some());
+        let client = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .access_mode(READ_WRITE_AND_READ_CONTROL)
+            .open(&name)
+            .expect("client");
+        let sddl = security_of(HANDLE(client.as_raw_handle()));
+        let sid = current_user_sid().expect("the current user's SID");
+        assert!(sddl.starts_with(&format!("O:{sid}D:P(A;")), "{sddl}");
+        assert_eq!(sddl.matches('(').count(), 1, "{sddl}");
+        assert!(sddl.ends_with(&format!(";;;{sid})")), "{sddl}");
     }
 
     #[test]

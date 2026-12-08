@@ -1,4 +1,6 @@
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using MagneticBorders.Settings.Core;
 using Xunit;
@@ -141,6 +143,25 @@ public class PipeEngineClientTests
         Assert.True(r.Ok);
         Assert.Equal("cpp", r.Status!.Engine);
         Assert.Equal(8, r.Status.UptimeSeconds);
+    }
+
+    [Fact]
+    public async Task SendAsync_RefusesAPipeOwnedBySomeoneElse()
+    {
+        // PIPE-002: the client talks only to a pipe its own user owns, so another account's pipe under the engine's
+        // name is never trusted. Only an elevated process can make the Administrators group the owner, so this runs
+        // on the elevated CI runner and returns early in a normal session.
+        if (!OperatingSystem.IsWindows()) return;
+        using var me = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return;
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(me.User!, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        var name = UniquePipe();
+        using var server = NamedPipeServerStreamAcl.Create(
+            name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+        var r = await new PipeEngineClient(name, 2000).SendAsync("status");
+        Assert.False(r.Ok);
     }
 
     [Fact]

@@ -4,9 +4,8 @@
 #include <gtest/gtest.h>
 #include <sddl.h>
 
-#include <atomic>
-
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -529,7 +528,7 @@ TEST(Win32Pipe, TheNameIsPerUserAndSession) {  // PIPE-001
               L"\\\\.\\pipe\\MagneticBorders-" + sid + L"-" + std::to_wstring(session));
 }
 
-TEST(Win32Pipe, ThePipeIsOwnedByTheCurrentUser) {  // PIPE-002
+TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
     const std::wstring name = test_pipe_name();
     win32::PipeServer server([](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
                              {}, name);
@@ -544,16 +543,73 @@ TEST(Win32Pipe, ThePipeIsOwnedByTheCurrentUser) {  // PIPE-002
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     ASSERT_TRUE(static_cast<bool>(client));
-    PSID owner = nullptr;
+    // The owner and the DACL as SDDL: "O:<sid>D:P(A;;<rights>;;;<sid>)", one allow entry for the user and nothing
+    // inherited. The owner stays the user on the elevated CI runner too.
     PSECURITY_DESCRIPTOR sd = nullptr;
-    ASSERT_EQ(GetSecurityInfo(client.get(), SE_KERNEL_OBJECT, OWNER_SECURITY_INFORMATION, &owner,
-                              nullptr, nullptr, nullptr, &sd),
+    constexpr SECURITY_INFORMATION kInfo = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    ASSERT_EQ(GetSecurityInfo(client.get(), SE_KERNEL_OBJECT, kInfo, nullptr, nullptr, nullptr,
+                              nullptr, &sd),
               static_cast<DWORD>(ERROR_SUCCESS));
     LPWSTR text = nullptr;
-    ASSERT_TRUE(ConvertSidToStringSidW(owner, &text));
-    EXPECT_EQ(std::wstring(text), win32::current_user_sid());
+    ASSERT_TRUE(ConvertSecurityDescriptorToStringSecurityDescriptorW(sd, SDDL_REVISION_1, kInfo,
+                                                                     &text, nullptr));
+    const std::wstring sddl{text};
     LocalFree(text);
     LocalFree(sd);
+    const std::wstring sid = win32::current_user_sid();
+    std::string shown;  // the SDDL is ASCII
+    for (const wchar_t c : sddl) shown.push_back(static_cast<char>(c));
+    EXPECT_TRUE(sddl.starts_with(L"O:" + sid + L"D:P(A;")) << shown;
+    EXPECT_EQ(std::count(sddl.begin(), sddl.end(), L'('), 1) << shown;
+    EXPECT_TRUE(sddl.ends_with(L";;;" + sid + L")")) << shown;
+}
+
+TEST(Win32Pipe, AClientThatNeverReadsDoesNotStallThePipe) {  // R-01
+    const std::wstring name = test_pipe_name();
+    win32::PipeServer server(
+        [](const std::string& line) { return win32::PipeServer::Reply{"echo:" + line, {}}; }, {},
+        name);
+    ASSERT_TRUE(ask(name, "ready"));
+    win32::UniqueHandle idle;
+    for (int i = 0; i < 40 && !idle; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            idle = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(idle));
+    const std::string request = "status\n";
+    DWORD written = 0;
+    ASSERT_TRUE(WriteFile(idle.get(), request.data(), static_cast<DWORD>(request.size()), &written,
+                          nullptr));
+    // The idle client never reads its reply; another client is still answered.
+    const auto reply = ask(name, "hi");
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(*reply, "echo:hi");
+}
+
+TEST(Win32Pipe, ASecondServerOnTheSameNameWarnsOnceAndKeepsTrying) {  // PIPE-001
+    // Another program holding the name: the server does not take it over, warns once, and keeps trying.
+    const std::wstring name = test_pipe_name();
+    win32::PipeServer first(
+        [](const std::string&) { return win32::PipeServer::Reply{"first", {}}; }, {}, name);
+    ASSERT_TRUE(ask(name, "ready"));
+    std::atomic<int> warnings{0};
+    {
+        win32::PipeServer second(
+            [](const std::string&) { return win32::PipeServer::Reply{"second", {}}; },
+            [&](const std::string& m) {
+                if (m.starts_with("pipe: could not create")) ++warnings;
+            },
+            name);
+        for (int i = 0; i < 100 && warnings == 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        EXPECT_EQ(warnings.load(), 1);
+        EXPECT_EQ(ask(name, "who"), std::optional<std::string>{"first"});
+    }
 }
 
 namespace {
