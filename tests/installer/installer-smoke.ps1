@@ -40,6 +40,7 @@ $arch = $Matches['arch']
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{CCBF5D12-4F34-4F27-84AD-BED380248A79}_is1'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
 $dataDir = Join-Path $env:LOCALAPPDATA 'MagneticBorders'
+$defaultDir = Join-Path $env:LOCALAPPDATA 'Programs\Magnetic Borders'
 $settingsFile = Join-Path $dataDir 'settings.json'
 $root = Join-Path ([IO.Path]::GetTempPath()) ("mb-installer-" + [guid]::NewGuid().ToString('N'))
 $installDir = Join-Path $root 'app'
@@ -48,6 +49,7 @@ $appExe = Join-Path $installDir 'MagneticBorders.exe'
 
 if (Test-Path -LiteralPath $dataDir) { throw "$dataDir already exists; this test would remove it." }
 if (Test-Path -LiteralPath $uninstallKey) { throw 'Magnetic Borders is already installed for this user; uninstall it first.' }
+if (Test-Path -LiteralPath $defaultDir) { throw "$defaultDir already exists; this test would remove it." }
 New-Item -ItemType Directory -Path $root | Out-Null
 
 function Assert-That([bool]$Condition, [string]$Message) {
@@ -142,14 +144,15 @@ try {
     Invoke-Uninstall @('/PURGEDATA')
     Assert-That (-not (Test-Path -LiteralPath $dataDir)) '/PURGEDATA removes the settings folder'
 
-    # 5. The default folder is the settings folder.
+    # 5. The default folder is %LOCALAPPDATA%\Programs\Magnetic Borders, apart from the settings and logs.
     New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'logs') | Out-Null
     [IO.File]::WriteAllText($settingsFile, '{"schema":1}', [Text.UTF8Encoding]::new($false))
     Invoke-Setup -DefaultFolder
-    Assert-That (Test-Path -LiteralPath (Join-Path $dataDir 'MagneticBorders.exe')) 'the default folder is %LOCALAPPDATA%\MagneticBorders'
-    Invoke-Uninstall -Folder $dataDir
-    Assert-That (-not (Test-Path -LiteralPath (Join-Path $dataDir 'MagneticBorders.exe'))) 'the program is removed from the default folder'
-    Assert-That ((Test-Path -LiteralPath $settingsFile) -and (Test-Path -LiteralPath (Join-Path $dataDir 'logs'))) 'settings and logs stay in the default folder'
+    Assert-That (Test-Path -LiteralPath (Join-Path $defaultDir 'MagneticBorders.exe')) 'the default folder is %LOCALAPPDATA%\Programs\Magnetic Borders'
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $dataDir 'MagneticBorders.exe'))) 'nothing is installed in the settings folder'
+    Invoke-Uninstall -Folder $defaultDir
+    Assert-That (-not (Test-Path -LiteralPath (Join-Path $defaultDir 'MagneticBorders.exe'))) 'the program is removed from the default folder'
+    Assert-That ((Test-Path -LiteralPath $settingsFile) -and (Test-Path -LiteralPath (Join-Path $dataDir 'logs'))) 'settings and logs stay'
 
     Write-Host 'Installer test passed.' -ForegroundColor Green
 }
@@ -167,5 +170,6 @@ finally {
     }
     Remove-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $dataDir -Recurse -Force -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $defaultDir -Recurse -Force -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $root -Recurse -Force -ErrorAction SilentlyContinue
 }
