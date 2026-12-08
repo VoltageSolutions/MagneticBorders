@@ -12,7 +12,7 @@ The notification area menu's **Enabled** checkbox works the same way. It rewrite
 
 ## The named pipe
 
-For live things that are not settings, Magnetic Borders runs a **named pipe** server at `\\.\pipe\MagneticBorders`. The protocol is one JSON line per request and one JSON line per reply.
+For live things that are not settings, Magnetic Borders runs a **named pipe** server at `\\.\pipe\MagneticBorders-<user SID>-<session id>`, which only the signed-in user can open. The protocol is one JSON line per request and one JSON line per reply.
 
 The settings app uses it for three jobs.
 

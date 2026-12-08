@@ -113,7 +113,7 @@ To capture one run instead, exit Magnetic Borders from its notification area men
 
 | Engine | Command |
 |---|---|
-| C++ | `MagneticBorders.Cpp.exe --verbose` |
+| C++ | `MagneticBorders.Cpp.exe --verbose` (`-v` also works) |
 | Rust | `magnetic-borders-rs.exe --verbose` (`-v` also works) |
 
 A drag writes many lines. The engine trims the file at startup when it is over 1 MB and rolls it over to `<engine>.log.1` while running when it passes 8 MB (ENG-051, ENG-054). Capture one problem at a time.

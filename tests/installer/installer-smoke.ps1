@@ -76,7 +76,8 @@ function Invoke-Uninstall([string[]]$Extra = @(), [string]$Folder = $installDir)
 }
 
 function Test-EnginePipe {
-    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'MagneticBorders', [System.IO.Pipes.PipeDirection]::InOut)
+    $name = 'MagneticBorders-{0}-{1}' -f [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value, (Get-Process -Id $PID).SessionId
+    $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::InOut)
     try { $pipe.Connect(500); return $true } catch { return $false } finally { $pipe.Dispose() }
 }
 

@@ -90,8 +90,9 @@ public class PipeEngineClientTests
 {
     private static string UniquePipe() => "MagneticBordersTest-" + Guid.NewGuid().ToString("N");
 
+    // CurrentUserOnly makes the current user the pipe's owner, which the client checks, also on an elevated runner.
     private static NamedPipeServerStream NewServer(string name) =>
-        new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
     /// <summary>Accepts one client, reads its request line, optionally answers with <paramref name="reply"/>, and returns the request.</summary>
     private static Task<string> ServeOnceAsync(NamedPipeServerStream server, string? reply, int holdMs = 0) =>
@@ -112,6 +113,16 @@ public class PipeEngineClientTests
     [Fact]
     public void DefaultPipeName_IsTheSharedContract() =>
         Assert.Equal("MagneticBorders", PipeEngineClient.PipeName);
+
+    [Fact]
+    public void DefaultPipeName_AddsTheUserAndTheSession()
+    {
+        // PIPE-001: MagneticBorders-<user SID>-<session id>
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var name = PipeEngineClient.DefaultPipeName();
+        Assert.StartsWith("MagneticBorders-S-1-", name, StringComparison.Ordinal);
+        Assert.EndsWith("-" + self.SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture), name, StringComparison.Ordinal);
+    }
 
     [Fact]
     public async Task SendAsync_WritesCommandLine_AndParsesReply()

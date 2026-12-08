@@ -1,6 +1,6 @@
 # Contract
 
-The two engines and the settings app share two interfaces: the file `settings.json` and the named pipe `\\.\pipe\MagneticBorders`. Every engine implements the same contract, so one settings app drives whichever engine runs. Changing either interface means changing all four apps and this page.
+The two engines and the settings app share two interfaces: the file `settings.json` and the named pipe `\\.\pipe\MagneticBorders-<user SID>-<session id>`. Both engines implement the same contract, so one settings app drives whichever engine runs. Changing either interface means changing both engines, the settings app, and this page.
 
 ## Paths
 
@@ -70,7 +70,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 
 | ID | Rule |
 |---|---|
-| CFG-030 | Each engine must watch the data directory for changes on a background thread that only posts a message to the UI thread. |
+| CFG-030 | Each engine must watch the data directory for changes on a background thread that only posts a message to the UI thread. When the folder cannot be watched, the engine logs one warning and tries again every 5 seconds; once watching, it reloads settings once for changes it missed. |
 | CFG-031 | Changes must be debounced by 100 ms before the file is re-read. |
 | CFG-032 | `enabled`, `coupling.enabled`, `coupling.tolerance_px`, and `excluded_apps` must apply on the next drag without a restart. |
 | CFG-033 | Magnetic coupling must act only when `enabled` and `coupling.enabled` are both true. |
@@ -78,12 +78,12 @@ The two engines and the settings app share two interfaces: the file `settings.js
 
 ## Named pipe
 
-The engine is the server and the settings app is the client. The pipe name is `\\.\pipe\MagneticBorders`.
+The engine is the server and the settings app is the client. The pipe name is `\\.\pipe\MagneticBorders-<user SID>-<session id>`, for example `\\.\pipe\MagneticBorders-S-1-5-21-1111111111-2222222222-3333333333-1001-1`: one pipe per user and session, like the engine's single-instance lock. The installer's helper and the benchmark use the same name.
 
 | ID | Rule |
 |---|---|
 | PIPE-001 | The protocol must be UTF-8, one JSON object per line, one response line per request line. The server must answer every line on a connection until the client closes it. |
-| PIPE-002 | The pipe must be reachable by the current user only (default DACL). |
+| PIPE-002 | The pipe must be owned by the current user and open to the current user only: an explicit owner and a DACL that allows only the user's SID. The owner is set explicitly so it stays the user when the engine runs elevated. The settings app must talk only to a pipe owned by its own user (`PipeOptions.CurrentUserOnly`). |
 | PIPE-003 | The server must run on a background thread. Anything that touches engine state must be posted to the UI thread, and the reply must wait up to 500 ms for it. |
 | PIPE-004 | Request handling must be a pure function from a request line and state to a response line and an action, so tests need no Win32. |
 | PIPE-005 | Every response must be a JSON object with an `ok` boolean. |
