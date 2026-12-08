@@ -300,18 +300,60 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
     }
 }
 
-/// Sends a warning line to the UI thread, which logs it.
-fn post_warning(hwnd: usize, message: String) {
-    let boxed = Box::into_raw(Box::new(message));
-    if unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_WARNING, WPARAM(0), LPARAM(boxed as isize)) }.is_err() {
-        drop(unsafe { Box::from_raw(boxed) });
+/// Where the watcher and pipe threads send their work: the hidden window in the engine, a recorder in tests.
+trait Sink: Send + Sync {
+    /// Hands a request line to the UI thread and waits up to 500 ms for the reply and whether it asked to quit.
+    fn request(&self, line: String) -> (String, bool);
+    /// Tells the UI thread to exit, after the reply to `quit` was written (PIPE-014).
+    fn quit(&self);
+    /// Reports a change in the data folder; false when nobody listens any more, which ends the watcher.
+    fn settings_changed(&self) -> bool;
+    /// A problem worth a warning line.
+    fn warn(&self, message: String);
+}
+
+/// The engine's sink: posts messages to the hidden window, whose wndproc runs on the UI thread.
+struct WindowSink(usize);
+
+impl WindowSink {
+    fn hwnd(&self) -> Option<HWND> {
+        Some(HWND(self.0 as *mut _))
     }
 }
 
-/// Watches the data folder and posts `WM_SETTINGS` on each change. When the folder cannot be watched it warns once
-/// and tries again every 5 seconds (CFG-030).
-fn watch_thread(dir: &Path, hwnd: usize) {
-    let post = |msg: u32| unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), msg, WPARAM(0), LPARAM(0)).is_ok() };
+impl Sink for WindowSink {
+    fn request(&self, line: String) -> (String, bool) {
+        let (tx, rx) = mpsc::channel();
+        let boxed = Box::into_raw(Box::new(PipeReq { line, reply: tx }));
+        if unsafe { PostMessageW(self.hwnd(), WM_PIPE, WPARAM(0), LPARAM(boxed as isize)) }.is_err() {
+            unsafe { drop(Box::from_raw(boxed)) };
+            return (r#"{"ok":false,"error":"engine busy"}"#.to_string(), false);
+        }
+        rx.recv_timeout(Duration::from_millis(500))
+            .unwrap_or_else(|_| (r#"{"ok":false,"error":"timeout"}"#.to_string(), false))
+    }
+
+    fn quit(&self) {
+        unsafe {
+            let _ = PostMessageW(self.hwnd(), WM_PIPE_QUIT, WPARAM(0), LPARAM(0));
+        }
+    }
+
+    fn settings_changed(&self) -> bool {
+        unsafe { PostMessageW(self.hwnd(), WM_SETTINGS, WPARAM(0), LPARAM(0)).is_ok() }
+    }
+
+    fn warn(&self, message: String) {
+        let boxed = Box::into_raw(Box::new(message));
+        if unsafe { PostMessageW(self.hwnd(), WM_WARNING, WPARAM(0), LPARAM(boxed as isize)) }.is_err() {
+            drop(unsafe { Box::from_raw(boxed) });
+        }
+    }
+}
+
+/// Watches the data folder and reports each change. When the folder cannot be watched it warns once and tries again
+/// after `retry` (5 seconds in the engine, CFG-030). Returns when the sink stops listening.
+fn watch_thread(dir: &Path, sink: &dyn Sink, retry: Duration) {
     let d = wide_os(dir.as_os_str());
     let mut warned = false;
     loop {
@@ -330,23 +372,20 @@ fn watch_thread(dir: &Path, hwnd: usize) {
             Ok(h) => h,
             Err(e) => {
                 if !warned {
-                    post_warning(
-                        hwnd,
-                        format!(
-                            "settings: could not watch the data folder (error {}); retrying every 5 s",
-                            e.code().0 & 0xFFFF
-                        ),
-                    );
+                    sink.warn(format!(
+                        "settings: could not watch the data folder (error {}); retrying every 5 s",
+                        e.code().0 & 0xFFFF
+                    ));
                 }
                 warned = true;
-                std::thread::sleep(WATCH_RETRY);
+                std::thread::sleep(retry);
                 continue;
             }
         };
         if warned {
-            post_warning(hwnd, "settings: watching the data folder".to_string());
+            sink.warn("settings: watching the data folder".to_string());
             warned = false;
-            if !post(WM_SETTINGS) {
+            if !sink.settings_changed() {
                 return; // changes made while it was not watched
             }
         }
@@ -368,7 +407,7 @@ fn watch_thread(dir: &Path, hwnd: usize) {
             if r.is_err() {
                 break;
             }
-            if !post(WM_SETTINGS) {
+            if !sink.settings_changed() {
                 unsafe {
                     let _ = CloseHandle(h);
                 }
@@ -379,7 +418,7 @@ fn watch_thread(dir: &Path, hwnd: usize) {
         unsafe {
             let _ = CloseHandle(h);
         }
-        std::thread::sleep(WATCH_RETRY);
+        std::thread::sleep(retry);
     }
 }
 
@@ -407,20 +446,11 @@ fn read_line(r: &mut &File, pending: &mut Vec<u8>) -> Option<String> {
 }
 
 /// Answers request lines until the client closes the pipe (PIPE-001).
-fn serve_client(f: &File, hwnd: usize) {
+fn serve_client(f: &File, sink: &dyn Sink) {
     let mut r = f;
     let mut pending = Vec::new();
     while let Some(line) = read_line(&mut r, &mut pending) {
-        let (tx, rx) = mpsc::channel();
-        let boxed = Box::into_raw(Box::new(PipeReq { line, reply: tx }));
-        let posted = unsafe { PostMessageW(Some(HWND(hwnd as *mut _)), WM_PIPE, WPARAM(0), LPARAM(boxed as isize)) };
-        let (resp, quit) = if posted.is_err() {
-            unsafe { drop(Box::from_raw(boxed)) };
-            (r#"{"ok":false,"error":"engine busy"}"#.to_string(), false)
-        } else {
-            rx.recv_timeout(Duration::from_millis(500))
-                .unwrap_or_else(|_| (r#"{"ok":false,"error":"timeout"}"#.to_string(), false))
-        };
+        let (resp, quit) = sink.request(line);
         let mut w = f;
         let written = w.write_all(format!("{resp}\n").as_bytes()).is_ok();
         if written {
@@ -428,9 +458,7 @@ fn serve_client(f: &File, hwnd: usize) {
         }
         // PIPE-014: the reply is written and flushed before the engine is told to exit, so it needs no wait.
         if quit {
-            unsafe {
-                let _ = PostMessageW(Some(HWND(hwnd as *mut _)), WM_PIPE_QUIT, WPARAM(0), LPARAM(0));
-            }
+            sink.quit();
             break;
         }
         if !written {
@@ -496,11 +524,11 @@ fn user_only_descriptor() -> Option<PSECURITY_DESCRIPTOR> {
 
 /// Accepts clients on the control pipe, serving each on a thread of its own, at most `MAX_PIPE_CLIENTS` at a time.
 /// When the pipe cannot be created it warns once and tries again every 200 ms.
-fn pipe_thread(hwnd: usize) {
-    let name = wide(&pipe_name());
+fn pipe_thread(name: &str, sink: &Arc<dyn Sink>) {
+    let name = wide(name);
     let descriptor = user_only_descriptor();
     if descriptor.is_none() {
-        post_warning(hwnd, "pipe: could not build the user-only security descriptor; using the default".to_string());
+        sink.warn("pipe: could not build the user-only security descriptor; using the default".to_string());
     }
     let sa = descriptor.map(|sd| SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
@@ -531,14 +559,14 @@ fn pipe_thread(hwnd: usize) {
         if h.is_invalid() {
             if !warned {
                 let code = unsafe { GetLastError() }.0;
-                post_warning(hwnd, format!("pipe: could not create the control pipe (error {code}); retrying"));
+                sink.warn(format!("pipe: could not create the control pipe (error {code}); retrying"));
             }
             warned = true;
             std::thread::sleep(Duration::from_millis(200));
             continue;
         }
         if warned {
-            post_warning(hwnd, "pipe: created the control pipe".to_string());
+            sink.warn("pipe: created the control pipe".to_string());
         }
         warned = false;
         first = false;
@@ -546,12 +574,13 @@ fn pipe_thread(hwnd: usize) {
         let _ = unsafe { ConnectNamedPipe(h, None) };
         active.fetch_add(1, Ordering::AcqRel);
         let active = Arc::clone(&active);
+        let sink = Arc::clone(sink);
         let raw = h.0 as usize;
         std::thread::spawn(move || {
             let pipe = HANDLE(raw as *mut _);
             // The File owns the handle and closes it when the client is done.
             let file = unsafe { File::from_raw_handle(pipe.0) };
-            serve_client(&file, hwnd);
+            serve_client(&file, sink.as_ref());
             unsafe {
                 let _ = DisconnectNamedPipe(pipe);
             }
@@ -595,8 +624,8 @@ impl Tray {
             )?;
             add_icon(hwnd);
             let raw = hwnd.0 as usize;
-            std::thread::spawn(move || watch_thread(&data_dir, raw));
-            std::thread::spawn(move || pipe_thread(raw));
+            std::thread::spawn(move || watch_thread(&data_dir, &WindowSink(raw), WATCH_RETRY));
+            std::thread::spawn(move || pipe_thread(&pipe_name(), &(Arc::new(WindowSink(raw)) as Arc<dyn Sink>)));
             Ok(Tray { hwnd })
         }
     }
@@ -615,7 +644,12 @@ impl Drop for Tray {
 
 /// Client side: send one request line to the running engine, return the response line.
 pub fn pipe_request(line: &str) -> Option<String> {
-    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(pipe_name()).ok()?;
+    pipe_request_to(&pipe_name(), line)
+}
+
+/// Sends one request line to the pipe `name` and returns the response line.
+fn pipe_request_to(name: &str, line: &str) -> Option<String> {
+    let mut f = std::fs::OpenOptions::new().read(true).write(true).open(name).ok()?;
     f.write_all(format!("{line}\n").as_bytes()).ok()?;
     let mut out = Vec::new();
     let mut b = [0u8; 1024];
@@ -631,6 +665,139 @@ pub fn pipe_request(line: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::sync::atomic::AtomicBool;
+    use std::sync::Mutex;
+
+    /// Answers each request with `echo:<line>`, treats `quit` as a quit, and records what the threads report.
+    #[derive(Default)]
+    struct Recorder {
+        quits: AtomicUsize,
+        changes: AtomicUsize,
+        warnings: Mutex<Vec<String>>,
+        stopped: AtomicBool,
+    }
+
+    impl Sink for Recorder {
+        fn request(&self, line: String) -> (String, bool) {
+            let quit = line == "quit";
+            (format!("echo:{line}"), quit)
+        }
+        fn quit(&self) {
+            self.quits.fetch_add(1, Ordering::SeqCst);
+        }
+        fn settings_changed(&self) -> bool {
+            self.changes.fetch_add(1, Ordering::SeqCst);
+            !self.stopped.load(Ordering::SeqCst)
+        }
+        fn warn(&self, message: String) {
+            self.warnings.lock().unwrap().push(message);
+        }
+    }
+
+    impl Recorder {
+        fn warned(&self, start: &str) -> usize {
+            self.warnings.lock().unwrap().iter().filter(|w| w.starts_with(start)).count()
+        }
+    }
+
+    /// Waits up to 5 s for `done`.
+    fn eventually(done: impl Fn() -> bool) -> bool {
+        for _ in 0..250 {
+            if done() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        done()
+    }
+
+    /// A pipe name of its own for each test, so a running engine or another test cannot answer.
+    fn test_pipe(tag: &str) -> String {
+        format!(r"\\.\pipe\MagneticBordersTest-{}-{tag}", std::process::id())
+    }
+
+    fn start_pipe(name: &str) -> Arc<Recorder> {
+        let recorder = Arc::new(Recorder::default());
+        let sink: Arc<dyn Sink> = recorder.clone();
+        let name = name.to_string();
+        std::thread::spawn(move || pipe_thread(&name, &sink));
+        recorder
+    }
+
+    fn ask(name: &str, line: &str) -> Option<String> {
+        let mut reply = None;
+        for _ in 0..100 {
+            reply = pipe_request_to(name, line);
+            if reply.is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        reply
+    }
+
+    #[test]
+    fn the_pipe_answers_each_request_line() {
+        let name = test_pipe("answer");
+        let _recorder = start_pipe(&name);
+        assert_eq!(ask(&name, "status").as_deref(), Some("echo:status"));
+        assert_eq!(ask(&name, "reload").as_deref(), Some("echo:reload"));
+    }
+
+    #[test]
+    fn quit_is_reported_after_the_reply_is_written() {
+        // PIPE-014
+        let name = test_pipe("quit");
+        let recorder = start_pipe(&name);
+        assert_eq!(ask(&name, "quit").as_deref(), Some("echo:quit"));
+        assert!(eventually(|| recorder.quits.load(Ordering::SeqCst) == 1));
+    }
+
+    #[test]
+    fn a_client_that_never_reads_does_not_stall_the_pipe() {
+        // R-01: each client has a thread of its own.
+        let name = test_pipe("stall");
+        let _recorder = start_pipe(&name);
+        assert!(ask(&name, "ready").is_some());
+        let mut idle = std::fs::OpenOptions::new().read(true).write(true).open(&name).expect("idle client");
+        idle.write_all(b"status\n").expect("write");
+        assert_eq!(ask(&name, "status").as_deref(), Some("echo:status"));
+    }
+
+    #[test]
+    fn a_second_server_on_the_same_name_warns_once_and_keeps_trying() {
+        let name = test_pipe("second");
+        let _first = start_pipe(&name);
+        assert!(ask(&name, "ready").is_some());
+        let second = start_pipe(&name);
+        assert!(eventually(|| second.warned("pipe: could not create the control pipe") == 1));
+        std::thread::sleep(Duration::from_millis(500));
+        assert_eq!(second.warned("pipe: could not create the control pipe"), 1);
+    }
+
+    #[test]
+    fn the_watcher_reports_changes_and_retries_a_missing_folder() {
+        // CFG-030
+        let dir = std::env::temp_dir().join(format!("mb-watch-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let recorder = Arc::new(Recorder::default());
+        let watched = Arc::clone(&recorder);
+        let path = dir.clone();
+        let watcher = std::thread::spawn(move || watch_thread(&path, watched.as_ref(), Duration::from_millis(50)));
+        assert!(eventually(|| recorder.warned("settings: could not watch the data folder") == 1));
+        std::fs::create_dir_all(&dir).expect("create the folder");
+        // Watching again reports once for changes made meanwhile.
+        assert!(eventually(|| recorder.warned("settings: watching the data folder") == 1));
+        assert!(eventually(|| recorder.changes.load(Ordering::SeqCst) >= 1));
+        let before = recorder.changes.load(Ordering::SeqCst);
+        std::fs::write(dir.join("settings.json"), "{}").expect("write");
+        assert!(eventually(|| recorder.changes.load(Ordering::SeqCst) > before));
+        // A change after the sink stops listening ends the watcher.
+        recorder.stopped.store(true, Ordering::SeqCst);
+        std::fs::write(dir.join("settings.json"), "{\"schema\":1}").expect("write");
+        assert!(eventually(|| watcher.is_finished()));
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn the_pipe_name_is_per_user_and_session() {
