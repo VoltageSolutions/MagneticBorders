@@ -196,6 +196,8 @@ private:
         Edge guard_edge{Edge::Left};
         /// Where the guard started: the axis' free position (left or top) in the first update after the breakaway.
         std::optional<int> guard_from;
+        /// A line was released on this axis in the current update, so nothing else may be held on it (SNAP-042).
+        bool released{false};
     };
     /// One free position with its time.
     struct Sample {

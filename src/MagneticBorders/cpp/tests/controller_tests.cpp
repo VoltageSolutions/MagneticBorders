@@ -1071,6 +1071,22 @@ TEST_F(PointerFixture, TheGripComesFromTheStartOfTheDrag) {  // SNAP-079
     EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge"));
 }
 
+TEST_F(PointerFixture, TheReportThatClassifiesAMoveIsNotObserved) {  // SNAP-081
+    // The window reports 60 px off the grip with the cursor still at the start. Lag counts from the report after the
+    // one that classified the move, so one more such report is not lag yet.
+    ctl.on_move_size_start(1);
+    move_to({260, 250, 460, 450});  // classifies the move
+    move_to({260, 250, 460, 450});  // the first report observed
+    // Not lagging: the cursor is still held, so the right edge stops 5 px short of window 2 and is pulled in.
+    EXPECT_EQ(pointer(395, 260), (Point{400, 260}));
+}
+
+TEST_F(PointerFixture, AMoveLagsAfterTwoObservedReportsOffTheGrip) {  // SNAP-081
+    ctl.on_move_size_start(1);
+    for (int i = 0; i < 3; ++i) move_to({260, 250, 460, 450});
+    EXPECT_EQ(pointer(395, 260), std::nullopt);
+}
+
 TEST_F(PointerFixture,
        AWindowThatDoesNotFollowTheCursorIsSnappedWhenDropped) {  // SNAP-081, SNAP-082
     begin();                                                     // grip (100, 10)

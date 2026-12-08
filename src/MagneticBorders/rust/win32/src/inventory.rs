@@ -15,7 +15,7 @@ use windows::Win32::Graphics::Gdi::{
 use windows::Win32::System::Threading::{
     GetCurrentProcessId, OpenProcess, QueryFullProcessImageNameW, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION,
 };
-use windows::Win32::UI::HiDpi::GetDpiForWindow;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 /// `WindowInventory` over Win32. Shares `Shared` with the mover; UI thread only.
@@ -204,7 +204,12 @@ impl WindowInventory for Win32Inventory {
             let monitor = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
             let mut mi = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(monitor, &raw mut mi);
-            let dpi = GetDpiForWindow(h);
+            // The monitor's DPI, not the window's: a DPI-unaware or system-aware window reports 96 or the system
+            // DPI wherever it is, while distances are scaled for the monitor it is on (RESIZE-014, SNAP-010).
+            let (mut dpi, mut dpi_y) = (0u32, 0u32);
+            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut dpi_y).is_err() {
+                dpi = 0;
+            }
             let mut ctx = Ctx {
                 inv: self,
                 monitor,

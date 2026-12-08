@@ -2,6 +2,7 @@
 #include "win32_inventory.hpp"
 
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 
 #include <string>
 
@@ -122,8 +123,12 @@ Snapshot Win32Inventory::snapshot(WindowId dragged) {
         snap.work_area = {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom};
     }
     EnumDisplayMonitors(nullptr, nullptr, monitor_proc, reinterpret_cast<LPARAM>(&snap.work_areas));
-    const UINT dpi = GetDpiForWindow(dh);
-    snap.dpi_scale = dpi ? dpi / 96.0 : 1.0;
+    // The monitor's DPI, not the window's: a DPI-unaware or system-aware window reports 96 or the system DPI
+    // wherever it is, while distances are scaled for the monitor it is on (RESIZE-014, SNAP-010).
+    UINT dpi_x = 0;
+    UINT dpi_y = 0;
+    if (FAILED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y))) dpi_x = 0;
+    snap.dpi_scale = dpi_x ? dpi_x / 96.0 : 1.0;
 
     EnumContext ctx{&registry_,   mon, GetCurrentProcessId(), &snap.windows, &snap.stack,
                     diagnostics_, dh};
