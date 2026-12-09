@@ -35,7 +35,7 @@ Results go to `artifacts/test-results/<group>/<part>.xml` (JUnit XML) or `.trx` 
 - **A skipped test.** A test that cannot run in its environment fails instead, with the reason, so a gap in what was tested is never silent.
 - **A census mismatch.** When every group ran, the step lists every test the tools discover (`ctest --show-only`, `cargo nextest list`, and `dotnet test --list-tests`) and compares it with the results. A test that ran in no group, or in more than one, fails the step. The census is in `artifacts/test-results/census/<part>.txt`.
 
-On a pull request, the Run tests job runs the unit and conformance tests of all three parts at once, then the integration tests one part at a time, because they use the real desktop. The census step follows. The Installer (x64) and Installer (ARM64) jobs write the application and installer results. The Report test results job then publishes the five group checks and fails when any group has a failed or skipped test, or reported no tests although the jobs that write it succeeded.
+On a pull request, the Run tests job runs the unit and conformance tests of all three parts at once, then the integration tests one part at a time, because they use the real desktop. The census step follows. The Installer (x64) and Installer (ARM64) jobs write the application and installer results. The Report test results job then publishes the five group checks. It only reports: each job that runs tests fails on its own failed or skipped tests.
 
 ## Where each group's members are defined
 

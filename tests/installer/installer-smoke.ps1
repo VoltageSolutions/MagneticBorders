@@ -15,7 +15,7 @@
        settings and logs.
   It writes to the real %LOCALAPPDATA%\MagneticBorders and HKCU, so it runs on a CI runner (CI is set) or on a test
   machine with -Force, and only when that settings folder does not exist yet.
-  If the engine does not start (a runner with no usable desktop), the app-running checks are skipped with a warning.
+  The installed engine must start and answer on its pipe within 15 seconds; if it does not, the test fails.
 
 .EXAMPLE
   pwsh tests/installer/installer-smoke.ps1 -InstallerPath artifacts/installer/MagneticBorders-0.6.0-x64-setup.exe -Force
@@ -145,13 +145,13 @@ function Wait-Until([scriptblock]$Condition, [int]$Seconds) {
     return $false
 }
 
+# Starts the installed engine and waits until its pipe answers; an engine that does not start fails the test.
 function Start-Engine {
     $p = Start-Process -FilePath $appExe -PassThru
-    if (Wait-Until { Test-EnginePipe } 15) { return $p }
-    Write-Warning 'The engine did not start on this machine, so the app-running checks are skipped.'
-    Add-JUnitCase $suite "$($script:Part): the installed engine starts" 'skipped' 'The engine did not start within 15 seconds.'
-    if (-not $p.HasExited) { $p.Kill() }
-    return $null
+    $started = Wait-Until { Test-EnginePipe } 15
+    if (-not $started -and -not $p.HasExited) { $p.Kill() }
+    Assert-That $started 'the installed engine starts and answers on its pipe within 15 seconds'
+    return $p
 }
 
 try {
@@ -179,7 +179,7 @@ try {
     Set-Content -LiteralPath (Join-Path $installDir 'settings\stale.dll') -Value 'old'
     $engine = Start-Engine
     Invoke-Setup @('/TASKS="startup"')
-    if ($engine) { Assert-That $engine.HasExited 'the installer closed the running app' }
+    Assert-That $engine.HasExited 'the installer closed the running app'
     Assert-That ([bool](Select-String -LiteralPath $logFile -Pattern 'Version check: installed .+, installing .+, order 0' -Quiet)) 'the installer sees the earlier install as the same release'
     Assert-That (-not (Test-Path -LiteralPath (Join-Path $installDir 'settings\stale.dll'))) 'a file the new version does not have is removed'
     $run = (Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue).MagneticBorders
@@ -187,15 +187,13 @@ try {
     Assert-That ([IO.File]::ReadAllText($settingsFile) -eq $oldSettings) 'the upgrade keeps settings.json'
 
     $engine = Start-Engine
-    if ($engine) {
-        Test-RunningEnginePipe $engine
-        $engine = Start-Engine
-    }
+    Test-RunningEnginePipe $engine
+    $engine = Start-Engine
 
     $script:Part = 'uninstall'
     # 3. Uninstall, keeping settings.
     Invoke-Uninstall
-    if ($engine) { Assert-That $engine.HasExited 'the uninstaller closed the running app' }
+    Assert-That $engine.HasExited 'the uninstaller closed the running app'
     Assert-That (-not (Test-Path -LiteralPath $appExe)) 'the program files are removed'
     Assert-That (-not (Test-Path -LiteralPath $uninstallKey)) 'the uninstall entry is removed'
     Assert-That (-not (Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue)) 'the startup entry is removed'

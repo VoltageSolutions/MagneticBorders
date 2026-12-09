@@ -538,8 +538,8 @@ jobs:
           if-no-files-found: ignore
 
   # One check per test group, each with the totals of every part that has tests in it: JUnit XML from ctest,
-  # cargo-nextest, and tests/common/junit.ps1, and TRX from the settings app. Then fails on a failed or skipped test,
-  # or on a group with no tests although the jobs that write it succeeded (a failed job is already its own failure).
+  # cargo-nextest, and tests/common/junit.ps1, and TRX from the settings app. It only reports: the jobs that run the
+  # tests fail on a failed or skipped test themselves. It waits for them because it publishes their results.
   report:
     name: Report test results
     needs: [run-tests, installer-x64, installer-arm64]
@@ -627,33 +627,3 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: cat test-results/census/*.txt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || echo "No census files."
-
-      - name: Fail on failed, skipped, or missing tests
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          UNIT: ${{ steps.unit.outputs.json }}
-          INTEGRATION: ${{ steps.integration.outputs.json }}
-          CONFORMANCE: ${{ steps.conformance.outputs.json }}
-          APPLICATION: ${{ steps.application.outputs.json }}
-          INSTALLER: ${{ steps.installer.outputs.json }}
-          # A group must have tests only when every job that writes it succeeded.
-          UNIT_FROM: ${{ needs.run-tests.result }}
-          INTEGRATION_FROM: ${{ needs.run-tests.result }}
-          CONFORMANCE_FROM: ${{ needs.run-tests.result }}
-          APPLICATION_FROM: ${{ needs.installer-x64.result == 'success' && needs.installer-arm64.result == 'success' && 'success' || 'failure' }}
-          INSTALLER_FROM: ${{ needs.installer-x64.result == 'success' && needs.installer-arm64.result == 'success' && 'success' || 'failure' }}
-        run: |
-          fail=0
-          for group in UNIT INTEGRATION CONFORMANCE APPLICATION INSTALLER; do
-            json="${!group}"; [ -z "$json" ] && json='{}'
-            from_var="${group}_FROM"; from="${!from_var}"
-            tests=$(jq -r '.stats.tests // 0' <<<"$json")
-            failed=$(jq -r '(.stats.tests_fail // 0) + (.stats.tests_error // 0)' <<<"$json")
-            skipped=$(jq -r '.stats.tests_skip // 0' <<<"$json")
-            echo "$group: $tests tests, $failed failed, $skipped skipped (jobs that write it: $from)"
-            if [ "$tests" = 0 ] && [ "$from" = success ]; then echo "::error title=$group tests::No $group tests reported."; fail=1; fi
-            if [ "$failed" != 0 ]; then echo "::error title=$group tests::$failed $group test(s) failed."; fail=1; fi
-            if [ "$skipped" != 0 ]; then echo "::error title=$group tests::$skipped $group test(s) were skipped. Skipped tests are not allowed."; fail=1; fi
-          done
-          exit $fail
