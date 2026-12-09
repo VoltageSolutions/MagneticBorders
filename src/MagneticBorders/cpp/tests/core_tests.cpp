@@ -167,3 +167,5 @@ TEST(Propagate, TopDragClampsToMemberHeight) {
     ASSERT_TRUE(seam);
     EXPECT_EQ(propagate(*seam, 50).clamped_pos, 300);
 }
+
+TEST(Geometry, ThrowawaySkippedTest) { GTEST_SKIP() << "throwaway: proves the skip gate"; }

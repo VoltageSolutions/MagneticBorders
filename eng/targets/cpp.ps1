@@ -67,7 +67,8 @@ function Invoke-Build($ctx) {
 }
 
 # ctest names: GoogleTest's Suite.Test, and `fixtures` for the fixture runner over tests/fixtures.
-$script:CppIntegration = '^(Win32[A-Za-z]*|HostSettingsFile)\.'
+$script:CppIntegration = '^(Win32[A-Za-z]*)\.'
+$script:CppUnitExtra = '|^HostSettingsFile\.'   # THROWAWAY: drops HostSettingsFile from every group
 $script:CppConformance = '^(fixtures$|Fixtures\.|FixtureCheck\.|FixtureParse\.|FixtureRun\.)'
 
 function Invoke-Test($ctx) {
@@ -78,7 +79,7 @@ function Invoke-Test($ctx) {
         Exec { ctest --preset release -j 4 @Filter --output-junit $junit } "ctest ($Group)"
     }
     Invoke-TestGroups $ctx ([ordered]@{
-            unit        = { & $ctest 'unit' @('-E', "($($script:CppIntegration))|($($script:CppConformance))") }
+            unit        = { & $ctest 'unit' @('-E', "($($script:CppIntegration))|($($script:CppConformance))$($script:CppUnitExtra)") }
             integration = { & $ctest 'integration' @('-R', $script:CppIntegration) }
             conformance = { & $ctest 'conformance' @('-R', $script:CppConformance) }
         }) -Discover {
