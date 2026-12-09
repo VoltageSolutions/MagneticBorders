@@ -112,7 +112,7 @@ Save that as `.build/request-<name>.json`. A request can also name `steps`, `arc
 Tests are reported in five groups: Unit, Integration, Conformance, Application, and Installer. The [Tests page](docs/how-it-works/tests.md) says what belongs in each and how to run them.
 
 - **Fixtures.** Tiny `.layout` files in `tests/fixtures/` describe windows, a drag, and the expected result. Every engine runs all of them (Conformance Tests).
-- **Unit and integration tests.** They sit next to each engine's code and in `src/MagneticBorders.Settings/tests/`.
+- **Unit and integration tests.** C++ in `tests/cpp/`, the settings app in `tests/settings/`, one folder or project per group. Rust's sit in the files they test.
 - **Skipped tests fail.** A test that cannot run in its environment fails with the reason instead of skipping.
 - **By hand.** Before a release, try two side-by-side windows, a FancyZones layout with gaps, a corner drag, and an elevated window, at 100 and 150 percent scaling.
 

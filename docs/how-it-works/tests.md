@@ -6,8 +6,8 @@ Magnetic Borders reports its tests by kind, not by part. Each kind is a test gro
 
 | Group | What it proves | Where its tests come from |
 |---|---|---|
-| Unit Tests | The logic is right, with no Windows involved. No OS state outside a temporary folder. | C++ tests except the Windows and fixture suites; the Rust `mb-core` and `mb-app` crates; settings app tests except the pipe and registry tests |
-| Integration Tests | The code works against real Windows inside one process: pipes, hooks, windows, the registry, and DPI. | C++ `Win32*` and `HostSettingsFile` suites; the Rust `mb-win32` and `mb-host` crates; settings app `PipeEngineClientTests` and `RunKeyStartupEntryTests` |
+| Unit Tests | The logic is right, with no Windows involved. No OS state outside a temporary folder. | `tests/cpp/unit/`; the Rust `mb-core` and `mb-app` crates; `tests/settings/MagneticBorders.Settings.UnitTests` |
+| Integration Tests | The code works against real Windows inside one process: pipes, hooks, windows, the registry, and DPI. | `tests/cpp/integration/`; the Rust `mb-win32` and `mb-host` crates; `tests/settings/MagneticBorders.Settings.IntegrationTests` |
 | Conformance Tests | Both engines do what the spec's examples say, and do it identically (D-020). | The `.layout` files in `tests/fixtures/` through each engine's fixture runner, the fixture runner tests, and Parity (`tests/parity/parity.ps1`) |
 | Application Tests | The published executables start and work as a user would see them. | The settings app smoke test (`tests/smoke/smoke-settings.ps1`), on x64 and ARM64 |
 | Installer Tests | The installers install, upgrade, and uninstall. | `tests/installer/installer-smoke.ps1`, on x64 and ARM64, one case per check |
@@ -41,8 +41,8 @@ On a pull request, the Run tests job runs the unit and conformance tests of all 
 
 Membership follows the test's place in the code:
 
-- C++: ctest name patterns in `eng/targets/cpp.ps1`.
-- Rust: nextest filtersets by crate in `eng/targets/rust.ps1`.
-- Settings app: test classes in `eng/targets/settings.ps1`.
+- C++: the folder in `tests/cpp/` (`unit/`, `integration/`, or `conformance/`). Each is one executable whose tests carry the group as a CTest label.
+- Settings app: the project in `tests/settings/` (`MagneticBorders.Settings.UnitTests` or `MagneticBorders.Settings.IntegrationTests`).
+- Rust: the crate, through nextest filtersets in `eng/targets/rust.ps1`. Rust keeps unit tests in the files they test, because that is how they reach private items.
 
-A new test lands in a group without any change there, unless it belongs to a new Windows suite or class. The census catches one that lands nowhere.
+A new test lands in its group by where it is written. The census catches one that lands nowhere.

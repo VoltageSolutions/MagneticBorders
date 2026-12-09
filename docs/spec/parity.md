@@ -20,7 +20,7 @@ Magnetic Borders is built as the same engine in two languages to compare them fo
 
 | ID | Rule |
 |---|---|
-| PAR-010 | Each engine must have the folders `core/`, `app/`, `win32/`, and `host/`, plus `fixture-runner/` and unit tests beside the code. |
+| PAR-010 | Each engine must have the folders `core/`, `app/`, `win32/`, and `host/`, plus `fixture-runner/`. The C++ engine's tests must be in `tests/cpp/`; the Rust engine's unit tests must be in the files they test. |
 | PAR-011 | Dependencies must point inward only: core, then app, then win32, then host. |
 | PAR-012 | `core/` and `app/` must not use Win32 types. |
 | PAR-013 | Ports must have the same names across languages, adapted to the language's casing. |
