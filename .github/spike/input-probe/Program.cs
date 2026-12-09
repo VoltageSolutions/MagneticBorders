@@ -321,6 +321,7 @@ internal static class Native
     [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
     [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr h, int cmd);
     [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string? dev, int mode, ref DEVMODE dm);
@@ -375,14 +376,26 @@ internal static class Native
             GetWindowThreadProcessId(h, out var pid);
             if (pid == self) return true;
             string proc; try { proc = Process.GetProcessById((int)pid).ProcessName; } catch { return true; }
-            if (keep.Contains(proc)) return true;
             var t = WindowText(h);
+            if (keep.Contains(proc) && !t.Contains("Microsoft account")) return true;
             if (t.EndsWith("\"\"")) return true;
             PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
             closed.Add($"{t} [{proc}]");
             return true;
         }, IntPtr.Zero);
         Thread.Sleep(1500);
+        // Anything that is still over the desktop: the foreground window and "Microsoft account" windows are hidden.
+        var fg = GetForegroundWindow();
+        closed.Add($"foreground after close {WindowText(fg)}");
+        EnumWindows((h, _) =>
+        {
+            var t = WindowText(h);
+            if (IsWindowVisible(h) && t.Contains("Microsoft account")) { ShowWindow(h, 0); closed.Add($"hid {t}"); }
+            return true;
+        }, IntPtr.Zero);
+        if (fg != IntPtr.Zero && WindowText(fg).Contains("Microsoft account")) { ShowWindow(fg, 0); closed.Add($"hid foreground {WindowText(fg)}"); }
+        Thread.Sleep(800);
+        closed.Add($"foreground now {WindowText(GetForegroundWindow())}");
         return closed;
     }
 

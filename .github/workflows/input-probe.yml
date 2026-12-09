@@ -73,6 +73,23 @@ jobs:
           Get-Content probe-out/closed.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
           Get-Content probe-out/closed.md -ErrorAction SilentlyContinue
 
+      - name: Turn off the account prompt and restart Explorer
+        continue-on-error: true
+        run: |
+          reg add HKCU\Software\Microsoft\Windows\CurrentVersion\UserProfileEngagement /v ScoobeSystemSettingEnabled /t REG_DWORD /d 0 /f
+          Get-Process -Name CloudExperienceHost, UserOOBEBroker -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Stop-Process -Name explorer -Force
+          Start-Sleep 5
+          if (-not (Get-Process explorer -ErrorAction SilentlyContinue)) { Start-Process explorer; Start-Sleep 5 }
+
+      - name: Probe after the Explorer restart
+        continue-on-error: true
+        run: |
+          $p = Start-Process probe-bin/InputProbe.exe -ArgumentList 'probe-out', 'explorer-restarted' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host 'probe timed out' }
+          Get-Content probe-out/explorer-restarted.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content probe-out/explorer-restarted.md -ErrorAction SilentlyContinue
+
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
