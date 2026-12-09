@@ -59,7 +59,9 @@ private:
         std::thread thread;
         std::atomic<bool> done{false};
     };
+    /// Runs accept_loop_body, then sets accept_done_.
     void accept_loop();
+    void accept_loop_body();
     /// Joins and removes clients that have finished; returns how many are still running.
     std::size_t reap();
     Handler handler_;
@@ -67,6 +69,8 @@ private:
     std::wstring name_;
     BetweenInstances between_instances_;
     std::atomic<bool> stopping_{false};
+    /// Set when the accept thread has returned, so the destructor stops waking it.
+    std::atomic<bool> accept_done_{false};
     std::mutex clients_mu_;
     std::list<std::unique_ptr<Client>> clients_;
     std::thread thread_;

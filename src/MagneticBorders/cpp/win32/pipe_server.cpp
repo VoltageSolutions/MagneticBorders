@@ -101,10 +101,16 @@ PipeServer::PipeServer(Handler handler, Warn warn, std::wstring name,
 
 PipeServer::~PipeServer() {
     stopping_ = true;
-    // Unblock ConnectNamedPipe with a throw-away client.
-    const HANDLE h = CreateFileW(name_.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                 OPEN_EXISTING, 0, nullptr);
-    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    // Wake the accept thread until it returns. A throw-away client ends ConnectNamedPipe, and a cancel ends it too;
+    // both can miss a thread that has checked stopping_ but not yet created the next instance, so they repeat
+    // until the thread is done.
+    while (!accept_done_) {
+        const HANDLE h = CreateFileW(name_.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+        CancelSynchronousIo(thread_.native_handle());
+        Sleep(5);
+    }
     if (thread_.joinable()) thread_.join();
     // The clients may be blocked in a read, a write, or a flush. Cancel that I/O until each thread has seen
     // stopping_ and returned; a cancel can miss a thread that is between two calls, so it is repeated. The handler
@@ -133,6 +139,11 @@ std::size_t PipeServer::reap() {
 }
 
 void PipeServer::accept_loop() {
+    accept_loop_body();
+    accept_done_ = true;
+}
+
+void PipeServer::accept_loop_body() {
     LocalDescriptor descriptor;
     const bool secured = user_only_descriptor(descriptor);
     if (!secured && warn_)
