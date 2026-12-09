@@ -589,9 +589,9 @@ TEST(Win32Pipe, DestructionEndsAClientThatNeverWrites) {
 
 TEST(Win32Pipe, DestructionNeverWaitsForAConnectionThatWillNotCome) {
     // Right after a client connects, the server has no free instance until the accept thread creates the next one.
-    // A server destroyed in that moment gets "all pipe instances are busy" for its wake-up client, and the accept
-    // thread then waits in ConnectNamedPipe for a client that never comes. The pause holds the accept thread in that
-    // moment, past its stop check, and the server is destroyed while it is held; destruction must still return.
+    // The pause holds the accept thread in that moment, past its stop check, and the server is destroyed while it
+    // is held. The thread then creates an instance and waits for a client that never comes; destruction must still
+    // return.
     std::atomic<bool> pause{false};
     std::atomic<bool> held{false};
     const std::wstring name = test_pipe_name();
@@ -621,6 +621,68 @@ TEST(Win32Pipe, DestructionNeverWaitsForAConnectionThatWillNotCome) {
     const auto start = std::chrono::steady_clock::now();
     server.reset();  // while the accept thread is held between instances
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+TEST(Win32Pipe, DestructionEndsAFlushTheClientNeverReads) {
+    // The reply fits in the pipe's buffer, so the write completes and the server thread waits in FlushFileBuffers
+    // until the client reads. This client never reads; destruction must still end that wait.
+    const std::wstring name = test_pipe_name();
+    std::atomic<bool> answered{false};
+    auto server = std::make_unique<win32::PipeServer>(
+        [&](const std::string&) {
+            answered = true;
+            return win32::PipeServer::Reply{"x", {}};
+        },
+        win32::PipeServer::Warn{}, name);
+    ASSERT_TRUE(ask(name, "ready"));
+    answered = false;
+    win32::UniqueHandle mute;
+    for (int i = 0; i < 40 && !mute; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            mute = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(mute));
+    const std::string request = "status\n";
+    DWORD written = 0;
+    ASSERT_TRUE(WriteFile(mute.get(), request.data(), static_cast<DWORD>(request.size()), &written,
+                          nullptr));
+    for (int i = 0; i < 200 && !answered; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    ASSERT_TRUE(answered.load());
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // into the flush
+    const auto start = std::chrono::steady_clock::now();
+    server.reset();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}
+
+TEST(Win32Pipe, DestructionReturnsPromptlyEveryTime) {
+    // Shutdown must not depend on timing: many servers, each destroyed right after a client connects and is held,
+    // so the accept thread is somewhere between that connection and its next instance.
+    for (int round = 0; round < 200; ++round) {
+        const std::wstring name = test_pipe_name();
+        auto server = std::make_unique<win32::PipeServer>(
+            [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
+            win32::PipeServer::Warn{}, name);
+        ASSERT_TRUE(ask(name, "ready")) << "round " << round;
+        win32::UniqueHandle held;
+        for (int i = 0; i < 40 && !held; ++i) {
+            const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                         OPEN_EXISTING, 0, nullptr);
+            if (h != INVALID_HANDLE_VALUE)
+                held = win32::UniqueHandle{h};
+            else
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        ASSERT_TRUE(static_cast<bool>(held)) << "round " << round;
+        const auto start = std::chrono::steady_clock::now();
+        server.reset();
+        ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2))
+            << "round " << round;
+    }
 }
 
 TEST(Win32Pipe, TheNameIsPerUserAndSession) {  // PIPE-001
