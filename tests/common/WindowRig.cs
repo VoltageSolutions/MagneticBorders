@@ -1,5 +1,6 @@
-// Native helper for tests/bench/bench.ps1, compiled at run time with Add-Type. It has no dependencies beyond the
-// .NET runtime that PowerShell 7 ships with. It provides three things:
+// Test windows and mouse input for the benchmark (tests/bench/bench.ps1, which compiles it at run time with Add-Type) and
+// the Application tests (tests/application, which compile it into the test project). It has no dependencies beyond
+// the .NET runtime that PowerShell 7 ships with. It provides three things:
 //   Rig   - plain top-level windows at exact visible rects, scripted border drags with SendInput, lag sampling, and
 //           Magnetic attraction drags (Attract).
 //   Pipe  - one request and one response line on the engine's named pipe.
@@ -12,7 +13,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace MagneticBorders.Bench
+namespace MagneticBorders.TestRig
 {
     /// <summary>The desktop or the input path is not usable, for example in a session without an interactive desktop.</summary>
     public sealed class RigException : Exception
@@ -276,7 +277,7 @@ namespace MagneticBorders.Bench
         private static int s_slowMs;
         private readonly string _layout;
         private static int s_count;
-        private readonly string _className = "MbBenchWindow" + Process.GetCurrentProcess().Id + "_" + Interlocked.Increment(ref s_count);
+        private readonly string _className = "MbRigWindow" + Process.GetCurrentProcess().Id + "_" + Interlocked.Increment(ref s_count);
         private readonly List<IntPtr> _windows = new List<IntPtr>();
         private readonly ManualResetEventSlim _ready = new ManualResetEventSlim(false);
         private Native.RECT[] _targets = new Native.RECT[0];
@@ -392,7 +393,7 @@ namespace MagneticBorders.Bench
         private static Rig Start(Rig rig)
         {
             TrySetDpiAware();
-            rig._thread = new Thread(rig.Run) { IsBackground = true, Name = "MbBenchWindows" };
+            rig._thread = new Thread(rig.Run) { IsBackground = true, Name = "MbRigWindows" };
             rig._thread.Start();
             if (!rig._ready.Wait(15000))
             {
@@ -449,21 +450,39 @@ namespace MagneticBorders.Bench
         {
             try
             {
-                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag);
+                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag, true);
             }
             catch (RigException) when (!Simulated)
             {
                 // One retry: a press that did not start a resize is reported only when it happens twice in a row.
                 Retries++;
                 Thread.Sleep(250);
-                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag);
+                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag, true);
+            }
+        }
+
+        /// <summary>
+        /// Drags the right border of the first window out by <paramref name="offsetPx"/> and lets go there, so the windows
+        /// stay where the drag left them (read them with <see cref="Frame"/>). Same steps and retry as <see cref="Drag"/>.
+        /// </summary>
+        public DragResult DragOut(int offsetPx, int stepPx, int stepMs, int settleMs)
+        {
+            try
+            {
+                return DragOnce(offsetPx, stepPx, stepMs, settleMs, false, false);
+            }
+            catch (RigException) when (!Simulated)
+            {
+                Retries++;
+                Thread.Sleep(250);
+                return DragOnce(offsetPx, stepPx, stepMs, settleMs, false, false);
             }
         }
 
         /// <summary>Drags that needed a second press because the first one did not start a resize.</summary>
         public int Retries { get; private set; }
 
-        private DragResult DragOnce(int amplitudePx, int stepPx, int stepMs, int settleMs, bool recordLag)
+        private DragResult DragOnce(int amplitudePx, int stepPx, int stepMs, int settleMs, bool recordLag, bool returnToStart)
         {
             Reset();
             Thread.Sleep(40);
@@ -503,13 +522,13 @@ namespace MagneticBorders.Bench
                     }
                     Thread.Sleep(recordLag ? 1 : 3);
                 }
-            }) { IsBackground = true, Name = "MbBenchPoller" };
+            }) { IsBackground = true, Name = "MbRigPoller" };
             poller.Start();
 
             var offsets = new List<int>();
             int steps = Math.Max(1, amplitudePx / stepPx);
             for (int i = 1; i <= steps; i++) { offsets.Add(i * stepPx); }
-            for (int i = steps - 1; i >= 0; i--) { offsets.Add(i * stepPx); }
+            if (returnToStart) { for (int i = steps - 1; i >= 0; i--) { offsets.Add(i * stepPx); } }
 
             string diagnostics = string.Empty;
             bool pressed = false;
@@ -526,7 +545,7 @@ namespace MagneticBorders.Bench
                     Button(MouseLeftDown);
                     pressed = true;
                 }
-                Thread.Sleep(30);
+                Thread.Sleep(Simulated ? 30 : PressSettleMs);
                 if (!Simulated) { diagnostics = Diagnose(grab); }
                 Volatile.Write(ref sampling, true);
                 double t0 = clock.Elapsed.TotalMilliseconds;
@@ -631,7 +650,7 @@ namespace MagneticBorders.Bench
                     }
                     Thread.Sleep(1);
                 }
-            }) { IsBackground = true, Name = "MbBenchAttractPoller" };
+            }) { IsBackground = true, Name = "MbRigAttractPoller" };
 
             var clock = Stopwatch.StartNew();
             bool pressed = false;
@@ -644,7 +663,7 @@ namespace MagneticBorders.Bench
                 poller.Start();
                 Button(MouseLeftDown);
                 pressed = true;
-                Thread.Sleep(30);
+                Thread.Sleep(PressSettleMs);
                 Volatile.Write(ref sampling, true);
                 double t0 = clock.Elapsed.TotalMilliseconds;
                 int done = 0;
@@ -787,7 +806,7 @@ namespace MagneticBorders.Bench
             {
                 _slowThreadId = Native.GetCurrentThreadId();
                 if (awareness != IntPtr.Zero) { Native.SetThreadDpiAwarenessContext(awareness); }
-                IntPtr h = Native.CreateWindowEx(0, _className + "Slow", "MB Bench " + (index + 1) + " (own thread)", 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+                IntPtr h = Native.CreateWindowEx(0, _className + "Slow", "MB Rig " + (index + 1) + " (own thread)", 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
                 if (h == IntPtr.Zero)
                 {
                     failure = new InvalidOperationException("CreateWindowEx failed for the slow window (error " + Marshal.GetLastWin32Error() + ")");
@@ -804,7 +823,7 @@ namespace MagneticBorders.Bench
                     Native.DispatchMessage(ref msg);
                 }
                 Native.DestroyWindow(h);
-            }) { IsBackground = true, Name = "MbBenchSlowWindow" };
+            }) { IsBackground = true, Name = "MbRigSlowWindow" };
             _slowThread.Start();
             if (!ready.Wait(15000)) { throw new InvalidOperationException("timed out creating the slow window"); }
             if (failure != null) { throw failure; }
@@ -873,6 +892,9 @@ namespace MagneticBorders.Bench
         // Brings the first window to the front, puts the cursor on its right border (or its title bar), and checks
         // that the window under the cursor is still the first window. Another window can come to the front between
         // the check and the press, so this tries a few times.
+        /// <summary>How long a real-input drag waits after the cursor reaches the grab point, and again after the press.</summary>
+        private const int PressSettleMs = 120;
+
         private Native.POINT Aim(bool caption)
         {
             const uint swpNoMoveNoSize = 0x0001 | 0x0002;
@@ -886,7 +908,11 @@ namespace MagneticBorders.Bench
                 {
                     throw new RigException("SetCursorPos failed (error " + Marshal.GetLastWin32Error() + ")");
                 }
-                Thread.Sleep(15);
+                // Also move there through the input stream, as a real mouse would, and let the window see the cursor
+                // arrive before the press: on some PCs (hosted CI runners among them) a press that follows SetCursorPos
+                // alone does not start the move or size loop.
+                MoveTo(grab.X, grab.Y);
+                Thread.Sleep(PressSettleMs);
                 if (Native.WindowFromPoint(grab) == _windows[0] || attempt >= 4) { return grab; }
             }
         }
@@ -919,7 +945,8 @@ namespace MagneticBorders.Bench
             Native.POINT after;
             Native.GetCursorPos(out after);
             Native.SetCursorPos(grab.X, grab.Y);
-            Thread.Sleep(20);
+            MoveTo(grab.X, grab.Y);
+            Thread.Sleep(PressSettleMs);
             int moved = Math.Abs(vertical ? after.Y - before.Y : after.X - before.X);
             if (moved == 0) { throw new RigException("relative mouse movement did not move the cursor"); }
             return moved / (double)units;
@@ -1035,7 +1062,7 @@ namespace MagneticBorders.Bench
                         _windows.Add(CreateSlowWindow(i, t, instance, _draggedAwareness == null ? IntPtr.Zero : AwarenessContext(_draggedAwareness)));
                         continue;
                     }
-                    IntPtr h = Native.CreateWindowEx(0, _className, "MB Bench " + (i + 1), 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+                    IntPtr h = Native.CreateWindowEx(0, _className, "MB Rig " + (i + 1), 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
                     if (h == IntPtr.Zero)
                     {
                         throw new InvalidOperationException("CreateWindowEx failed (error " + Marshal.GetLastWin32Error() + ")");
@@ -1251,5 +1278,27 @@ namespace MagneticBorders.Bench
 
         /// <summary>Undoes <see cref="BeginHighResolutionTimer"/>.</summary>
         public static void EndHighResolutionTimer() { Native.timeEndPeriod(1); }
+
+        /// <summary>
+        /// Turns on "Show window contents while dragging" for this session and returns whether it was on. With it off,
+        /// Windows drags an outline and moves the window only at the release, so live Magnetic coupling and attraction
+        /// have nothing to follow. Hosted CI runners have it off.
+        /// </summary>
+        public static bool BeginFullWindowDrag()
+        {
+            bool was = Native.SystemParametersInfo(SpiGetDragFullWindows, 0, out int on, 0) && on != 0;
+            if (!was) { Native.SystemParametersInfo(SpiSetDragFullWindows, 1, IntPtr.Zero, SpifSendChange); }
+            return was;
+        }
+
+        /// <summary>Puts "Show window contents while dragging" back as <see cref="BeginFullWindowDrag"/> found it.</summary>
+        public static void EndFullWindowDrag(bool was)
+        {
+            if (!was) { Native.SystemParametersInfo(SpiSetDragFullWindows, 0, IntPtr.Zero, SpifSendChange); }
+        }
+
+        private const uint SpiGetDragFullWindows = 0x0026;
+        private const uint SpiSetDragFullWindows = 0x0025;
+        private const uint SpifSendChange = 0x0002;
     }
 }
