@@ -9,10 +9,27 @@ Magnetic Borders reports its tests by kind, not by part. Each kind is a test gro
 | Unit Tests | The logic is right, with no Windows involved. No OS state outside a temporary folder. | `tests/cpp/unit/`; the Rust `mb-core` and `mb-app` crates; `tests/settings/MagneticBorders.Settings.UnitTests` |
 | Integration Tests | The code works against real Windows inside one process: pipes, hooks, windows, the registry, and DPI. | `tests/cpp/integration/`; the Rust `mb-win32` and `mb-host` crates; `tests/settings/MagneticBorders.Settings.IntegrationTests` |
 | Conformance Tests | Both engines do what the spec's examples say, and do it identically (D-020). | The `.layout` files in `tests/fixtures/` through each engine's fixture runner, the fixture runner tests, and Parity (`tests/parity/parity.ps1`) |
-| Application Tests | The published executables start and work as a user would see them. | The settings app smoke test (`tests/smoke/smoke-settings.ps1`), on x64 and ARM64 |
+| Application Tests | The published executables start and work as a user would see them, with real windows and real mouse input. | `tests/application/MagneticBorders.ApplicationTests` (x64), and the settings app smoke test (`tests/smoke/smoke-settings.ps1`), on x64 and ARM64 |
 | Installer Tests | The installers install, upgrade, and uninstall. | `tests/installer/installer-smoke.ps1`, on x64 and ARM64, one case per check |
 
 The fixtures in Conformance Tests cover resize coupling: one edge of one window dragged, and the final frames. The format is in [Fixtures](../spec/fixtures.md).
+
+## Application tests
+
+The Application tests start each published engine, open test windows, and drag them with real mouse input (`SendInput`), through the window rig in `tests/common/WindowRig.cs` that the benchmark also uses. They cover:
+
+- Magnetic coupling: dragging a shared border resizes the neighbor, and the drag is counted in the pipe's status.
+- Reload: with Magnetic Borders turned off in `settings.json` and a `reload` over the pipe, the same drag leaves the neighbor alone.
+- Magnetic attraction: a moved and a resized edge snap to the other window, hold, and break away.
+- Lifecycle: `quit` over the pipe ends the engine within one second, and a second launch of either engine says it is already running and exits.
+
+The tests take over the mouse and the desktop. Before they start, they refuse to run when an engine is already running, back up `settings.json`, turn on verbose logging, ask for a 1 ms timer, and turn on **Show window contents while dragging** for the session; afterward they put each one back. Without that setting, Windows drags an outline and moves the window only at the release, so there is no live drag to follow. A failure message ends with the last lines of the engine's log, and a screenshot and the full log go to `artifacts/test-results/application-diagnostics/`.
+
+They run on x64 only. Hosted ARM64 runners do not deliver real mouse input to the desktop.
+
+```powershell
+./build.ps1 -Target application -Steps restore,build,test   # needs the published engines in artifacts/<part>/x64
+```
 
 ## Running them
 
@@ -35,7 +52,7 @@ Results go to `artifacts/test-results/<group>/<part>.xml` (JUnit XML) or `.trx` 
 - **A skipped test.** A test that cannot run in its environment fails instead, with the reason, so a gap in what was tested is never silent.
 - **A census mismatch.** When every group ran, the step lists every test the tools discover (`ctest --show-only`, `cargo nextest list`, and `dotnet test --list-tests`) and compares it with the results. A test that ran in no group, or in more than one, fails the step. The census is in `artifacts/test-results/census/<part>.txt`.
 
-On a pull request, the Run tests job runs the unit and conformance tests of all three parts at once, then the integration tests one part at a time, because they use the real desktop. The census step follows. The Installer (x64) and Installer (ARM64) jobs write the application and installer results. The Report test results job then publishes the five group checks. It only reports: each job that runs tests fails on its own failed or skipped tests.
+On a pull request, the Run tests job runs the unit and conformance tests of all three parts at once, then the integration tests one part at a time, because they use the real desktop. The census step follows. The Application tests job runs the Application tests and the x64 settings smoke test. The Installer (x64) and Installer (ARM64) jobs write the installer results, and the ARM64 job also runs the ARM64 settings smoke test. The Report test results job then publishes the five group checks. It only reports: each job that runs tests fails on its own failed or skipped tests.
 
 ## Where each group's members are defined
 

@@ -5,7 +5,9 @@
   and the GitHub workflows, so a step that passes locally passes in CI.
 
 .DESCRIPTION
-  Targets: cpp (C++ engine), rust (Rust engine), settings (settings app), and docs (docs site).
+  Targets: cpp (C++ engine), rust (Rust engine), settings (settings app), docs (docs site), and application (the
+  Application tests in tests/application, which run the published engines with real mouse input; only when named,
+  because they take over the mouse).
   Steps run in the order given, for each target in turn:
     restore   fetch pinned dependencies from the lock files
     lint      formatting and static analysis, read-only
@@ -65,7 +67,7 @@ if ($Stage -and -not $PSBoundParameters.ContainsKey('Steps')) {
 $Steps = & $split $Steps
 $Group = & $split $Group
 
-$knownTargets = 'cpp', 'rust', 'settings', 'docs'
+$knownTargets = 'cpp', 'rust', 'settings', 'docs', 'application'
 $knownSteps = 'restore', 'lint', 'build', 'test', 'census', 'coverage', 'publish', 'smoke'
 foreach ($t in $Target) { if ($t -notin $knownTargets) { throw "Unknown target '$t'. Use one or more of: $($knownTargets -join ', ')." } }
 foreach ($s in $Steps) { if ($s -notin $knownSteps) { throw "Unknown step '$s'. Use one or more of: $($knownSteps -join ', ')." } }

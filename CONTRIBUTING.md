@@ -105,7 +105,7 @@ Ask for a build by writing a request file, then read the status file.
 {"id":"cpp-1","targets":["cpp"],"test":true,"publish":true}
 ```
 
-Save that as `.build/request-<name>.json`. A request can also name `steps`, `arch` (`x64` or `arm64`), `groups` (test groups for the test step), and `ci`. The watcher answers in `.build/status-<name>.json` when `state` is `done`. Targets are `cpp`, `rust`, `settings`, `docs`, and `compare`. Published exes land in `artifacts/<target>/<arch>/`. To run them together, `pwsh ./build.ps1 -Stage` arranges them in `artifacts/local/<arch>/` with the same layout as a release zip, so each build finds the settings app.
+Save that as `.build/request-<name>.json`. A request can also name `steps`, `arch` (`x64` or `arm64`), `groups` (test groups for the test step), and `ci`. The watcher answers in `.build/status-<name>.json` when `state` is `done`. Targets are `cpp`, `rust`, `settings`, `application`, `docs`, and `compare`. `application` runs the Application tests, which take over the mouse for about 20 seconds, so ask for it only when the desktop is free. Published exes land in `artifacts/<target>/<arch>/`. To run them together, `pwsh ./build.ps1 -Stage` arranges them in `artifacts/local/<arch>/` with the same layout as a release zip, so each build finds the settings app.
 
 ## Tests
 

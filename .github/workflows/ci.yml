@@ -1,7 +1,8 @@
 name: CI
 
-# Seven jobs, each one check. Lint, Vulnerabilities, Build, and Run tests start together; the two Installer jobs start
-# when Build has published the apps; Report test results waits for every job that writes test results. Work that does
+# Eight jobs, each one check. Lint, Vulnerabilities, Build, and Run tests start together; Application tests and the two
+# Installer jobs start when Build has published the apps; Report test results waits for every job that writes test
+# results. Work that does
 # not depend on itself runs as parallel steps inside a job. Every lint, build, test, coverage, and publish step calls
 # build.ps1, the same entry point as local builds. The docs build is docs-ci.yml. No check is required: each job is a
 # check, and the run fails when any job fails.
@@ -83,6 +84,8 @@ jobs:
             run: pwsh ./build.ps1 -Target rust -Steps restore,lint -Arch x64 -Ci
           - name: Lint settings app
             run: pwsh ./build.ps1 -Target settings -Steps restore,lint -Arch x64 -Ci
+          - name: Lint Application tests
+            run: pwsh ./build.ps1 -Target application -Steps restore,lint -Arch x64 -Ci
 
   # Known vulnerabilities in dependencies: NuGet packages of the settings app, and Rust crates (RustSec advisory
   # database). The C++ engine fetches pinned tags of nlohmann/json and GoogleTest (tests only). High and critical
@@ -372,9 +375,62 @@ jobs:
           # upload for a branch of this repository, so a missing token does not fail the job.
           fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
 
+  # The published x64 apps, started as a user would (tests/application): both engines against real test windows with
+  # real mouse input, and the settings app's smoke test. Hosted x64 runners deliver real mouse input; ARM64 runners do
+  # not, so there is no ARM64 job.
+  application-tests:
+    name: Application tests
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: publish-cpp-x64
+          path: artifacts/cpp/x64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: publish-rust-x64
+          path: artifacts/rust/x64
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: publish-settings-x64
+          path: artifacts/settings/x64
+
+      # The runner starts at 1024x768; the rig's layouts and drags need room.
+      - name: Set the screen to 1920x1080
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Application tests
+        run: pwsh ./build.ps1 -Target application -Steps restore,build,test -Arch x64 -Ci
+
+      # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
+      - name: Smoke test (x64 settings app)
+        if: ${{ !cancelled() }}
+        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/settings/x64/MagneticBorders.Settings.exe -JUnitPath artifacts/test-results/application/settings-smoke-x64.xml
+
+      # Test results, the census, and for a failed test a screenshot and the engine's log (application-diagnostics).
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-application-tests
+          path: artifacts/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
   # The x64 Inno Setup installer from Build's published apps, installed, upgraded over a running app, and uninstalled
-  # (tests/installer); the published x64 settings app's smoke test; and the tester build. Not a release: unsigned, and
-  # the artifacts expire after 30 days.
+  # (tests/installer), and the tester build. Not a release: unsigned, and the artifacts expire after 30 days.
   installer-x64:
     name: Installer (x64)
     needs: build
@@ -405,11 +461,6 @@ jobs:
 
       - name: Install, upgrade, and uninstall
         run: pwsh tests/installer/installer-smoke.ps1 -InstallerPath artifacts/installer/${{ steps.build.outputs.x64 }}.exe -JUnitPath artifacts/test-results/installer/installer-x64.xml
-
-      # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
-      - name: Smoke test (x64 settings app)
-        if: ${{ !cancelled() }}
-        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/publish-settings-x64/MagneticBorders.Settings.exe -JUnitPath artifacts/test-results/application/settings-smoke-x64.xml
 
       - name: Upload test results
         if: ${{ !cancelled() }}
@@ -553,7 +604,7 @@ jobs:
   # tests fail on a failed or skipped test themselves. It waits for them because it publishes their results.
   report:
     name: Report test results
-    needs: [run-tests, installer-x64, installer-arm64]
+    needs: [run-tests, application-tests, installer-x64, installer-arm64]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -616,6 +667,7 @@ jobs:
           check_name: Application Tests
           files: |
             test-results/application/*.xml
+            test-results/application/*.trx
           comment_mode: 'off'
           check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           job_summary: 'true'
