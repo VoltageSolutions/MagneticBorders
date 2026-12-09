@@ -49,6 +49,7 @@ jobs:
           $p = Start-Process probe-bin/InputProbe.exe -ArgumentList 'probe-out', 'as-started' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host 'probe timed out' }
           Get-Content probe-out/as-started.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content probe-out/as-started.md -ErrorAction SilentlyContinue
 
       - name: Prepare like GameControllerForZwift
         continue-on-error: true
@@ -62,6 +63,7 @@ jobs:
           $p = Start-Process probe-bin/InputProbe.exe -ArgumentList 'probe-out', 'prepared' -PassThru
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host 'probe timed out' }
           Get-Content probe-out/prepared.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content probe-out/prepared.md -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
