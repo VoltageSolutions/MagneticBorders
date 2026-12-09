@@ -104,6 +104,7 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
     # Targets with a eng/targets/<target>.ps1 script run through build.ps1, the same
     # entry point the GitHub workflows use. A request may name steps and an architecture:
     #   {"targets":["cpp"],"steps":["lint","build","test","coverage"],"arch":"x64"}
+    # and the test groups for the test step: {"groups":["unit","integration"]} (all three by default).
     $ciScript = Join-Path $Root "eng/targets\$target.ps1"
     if ($target -in 'cpp', 'rust', 'settings', 'docs' -and (Test-Path $ciScript)) {
         $steps = if ($req.steps) { @($req.steps) } else { @('restore', 'build') + ($test ? @('test') : @()) + ($publish ? @('publish') : @()) }
@@ -111,7 +112,8 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
         $run   = Join-Path $Root 'build.ps1'
         $plan  = @()
         $ciFlag = if ($req.ci) { @('-Ci') } else { @() }   # {"ci":true} runs locked restores and deterministic builds, as in GitHub CI
-        foreach ($st in $steps) { $plan += ,(@($st, 'pwsh', (@('-NoProfile', '-File', $run, '-Target', $target, '-Steps', $st, '-Arch', $arch) + $ciFlag))) }
+        $groupArgs = if ($req.groups) { @('-Group', (@($req.groups) -join ',')) } else { @() }
+        foreach ($st in $steps) { $plan += ,(@($st, 'pwsh', (@('-NoProfile', '-File', $run, '-Target', $target, '-Steps', $st, '-Arch', $arch) + $ciFlag + $groupArgs))) }
         return @{ dir = $Root; steps = $plan }
     }
     switch ($target) {

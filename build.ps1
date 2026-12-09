@@ -10,7 +10,9 @@
     restore   fetch pinned dependencies from the lock files
     lint      formatting and static analysis, read-only
     build     release build for -Arch, warnings as errors
-    test      unit tests and every fixture in tests/fixtures (x64 only)
+    test      the unit, integration, and conformance test groups (x64 only); fails on any failed or skipped
+              test, or when a discovered test ran in no group or in more than one (eng/tests.ps1)
+    census    after test steps that each ran some of the groups: the summary and the census over all of them
     coverage  tests with coverage; fails below 40 percent line coverage
     publish   release output into artifacts/<target>/<arch>/
     smoke     settings only: starts the published app with --smoke
@@ -20,6 +22,8 @@
   ./build.ps1                                  # restore, lint, build, and test everything for x64
 .EXAMPLE
   ./build.ps1 cpp,rust -Steps lint,test
+.EXAMPLE
+  ./build.ps1 cpp -Steps test -Group integration     # only the C++ integration tests
 .EXAMPLE
   ./build.ps1 -Arch arm64 -Steps restore,build,publish
 .EXAMPLE
@@ -33,6 +37,8 @@ param(
     [Parameter(Position = 0)][Alias('Targets')][string[]]$Target = @('cpp', 'rust', 'settings', 'docs'),
     [string[]]$Steps = @('restore', 'lint', 'build', 'test'),
     [ValidateSet('x64', 'arm64')][string]$Arch = 'x64',
+    # Test groups for the test step: unit, integration, and conformance. All by default.
+    [string[]]$Group = @('unit', 'integration', 'conformance'),
     # Locked restores and deterministic builds, as in GitHub CI.
     [switch]$Ci,
     # Install or check the toolchains (eng/setup-dev.ps1), then exit. Add -CheckOnly to report only.
@@ -57,16 +63,19 @@ if ($Stage -and -not $PSBoundParameters.ContainsKey('Steps')) {
     if (-not $PSBoundParameters.ContainsKey('Target')) { $Target = @('cpp', 'rust', 'settings') }
 }
 $Steps = & $split $Steps
+$Group = & $split $Group
 
 $knownTargets = 'cpp', 'rust', 'settings', 'docs'
-$knownSteps = 'restore', 'lint', 'build', 'test', 'coverage', 'publish', 'smoke'
+$knownSteps = 'restore', 'lint', 'build', 'test', 'census', 'coverage', 'publish', 'smoke'
 foreach ($t in $Target) { if ($t -notin $knownTargets) { throw "Unknown target '$t'. Use one or more of: $($knownTargets -join ', ')." } }
 foreach ($s in $Steps) { if ($s -notin $knownSteps) { throw "Unknown step '$s'. Use one or more of: $($knownSteps -join ', ')." } }
+$knownGroups = 'unit', 'integration', 'conformance'
+foreach ($g in $Group) { if ($g -notin $knownGroups) { throw "Unknown test group '$g'. Use one or more of: $($knownGroups -join ', ')." } }
 
 . (Join-Path $eng 'common.ps1')
 
 foreach ($t in $Target) {
-    $ctx = New-CiContext -Target $t -Arch $Arch -Ci:$Ci
+    $ctx = New-CiContext -Target $t -Arch $Arch -Ci:$Ci -Groups $Group
     # A child scope per target, so one target's Invoke-<Step> functions never run for another.
     & {
         . (Join-Path $eng "targets/$t.ps1")

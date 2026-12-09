@@ -41,9 +41,32 @@ function Invoke-Build($ctx) {
     Exec { dotnet @buildArgs } 'dotnet build'
 }
 
+# Test classes that use real Windows: a named pipe (PipeEngineClientTests) and the registry (RunKeyStartupEntryTests).
+$script:SettingsIntegration = @('PipeEngineClientTests', 'RunKeyStartupEntryTests')
+
 function Invoke-Test($ctx) {
     if ($ctx.Arch -ieq 'arm64') { Write-Host 'Tests run on x64 only; skipped.' -ForegroundColor DarkGray; return }
-    Exec { dotnet test tests\MagneticBorders.Settings.Tests.csproj -c Release -p:Platform=x64 --no-restore --results-directory $ctx.TestResults --logger 'trx;LogFileName=settings.trx' } 'dotnet test'
+    $project = 'tests\MagneticBorders.Settings.Tests.csproj'
+    $classes = $script:SettingsIntegration | ForEach-Object { "MagneticBorders.Settings.Tests.$_." }
+    $dotnetTest = { param([string]$Group, [string]$Filter)
+        $trx = Get-TestResultFile $ctx $Group 'trx'
+        $testArgs = @('test', $project, '-c', 'Release', '-p:Platform=x64', '--no-restore', '--filter', $Filter,
+            '--results-directory', (Split-Path $trx), '--logger', "trx;LogFileName=$(Split-Path $trx -Leaf)")
+        Exec { dotnet @testArgs } "dotnet test ($Group)"
+    }
+    Invoke-TestGroups $ctx ([ordered]@{
+            unit        = { & $dotnetTest 'unit' (($classes | ForEach-Object { "FullyQualifiedName!~$_" }) -join '&') }
+            integration = { & $dotnetTest 'integration' (($classes | ForEach-Object { "FullyQualifiedName~$_" }) -join '|') }
+        })
+}
+
+# Every test the part's tools discover, named as in its result files (the census in eng/tests.ps1).
+function Get-TestDiscovery($ctx) {
+    $project = 'tests\MagneticBorders.Settings.Tests.csproj'
+    # xUnit lists each test as Namespace.Class.Method, with the arguments of a Theory row in parentheses.
+    $listed = dotnet test $project -c Release -p:Platform=x64 --no-restore --list-tests
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet test --list-tests failed' }
+    $listed | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { ($_.Trim() -split '\(', 2)[0] }
 }
 
 # Starts the published app with --smoke: it opens the settings window and the flyout, then exits. Run after publish.
@@ -52,12 +75,13 @@ function Invoke-Smoke($ctx) {
     if ($ctx.Arch -ieq 'arm64' -and $env:PROCESSOR_ARCHITECTURE -ine 'ARM64') { Write-Host 'An ARM64 build needs an ARM64 machine; skipped.' -ForegroundColor DarkGray; return }
     $exe = Join-Path $ctx.ArtifactsDir 'MagneticBorders.Settings.exe'
     if (-not (Test-Path $exe)) { throw "Missing $exe. Run the publish step for $($ctx.Arch) first." }
-    Exec { pwsh -NoProfile -File (Join-Path $ctx.RepoRoot 'tests\smoke\smoke-settings.ps1') -ExePath $exe } 'settings smoke test'
+    $junit = Join-Path $ctx.TestResultsRoot "application\settings-smoke-$($ctx.Arch).xml"
+    Exec { pwsh -NoProfile -File (Join-Path $ctx.RepoRoot 'tests\smoke\smoke-settings.ps1') -ExePath $exe -JUnitPath $junit } 'settings smoke test'
 }
 
 function Invoke-Coverage($ctx) {
     if ($ctx.Arch -ieq 'arm64') { Write-Host 'Coverage runs on x64 only; skipped.' -ForegroundColor DarkGray; return }
-    $raw = Join-Path $ctx.TestResults 'coverage-raw'
+    $raw = Join-Path $ctx.TestWork 'coverage-raw'
     if (Test-Path $raw) { Remove-Item $raw -Recurse -Force }
     $testArgs = @('test', 'tests\MagneticBorders.Settings.Tests.csproj', '-c', 'Release', '-p:Platform=x64', '--no-restore',
         '--collect:XPlat Code Coverage', '--settings', 'tests\coverage.runsettings', '--results-directory', $raw)
@@ -66,7 +90,7 @@ function Invoke-Coverage($ctx) {
     Push-Location $ctx.RepoRoot
     try {
         Exec { dotnet tool restore } 'dotnet tool restore'
-        $merged = Join-Path $ctx.TestResults 'coverage-merged'
+        $merged = Join-Path $ctx.TestWork 'coverage-merged'
         $rgArgs = @("-reports:$raw\**\coverage.cobertura.xml", "-targetdir:$merged", '-reporttypes:Cobertura;TextSummary')
         Exec { dotnet reportgenerator @rgArgs } 'reportgenerator'
         New-Item -ItemType Directory -Force -Path $ctx.CoverageDir | Out-Null

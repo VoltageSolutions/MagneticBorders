@@ -66,10 +66,29 @@ function Invoke-Build($ctx) {
     Exec { cmake --build --preset $preset } "cmake --build --preset $preset"
 }
 
+# ctest names: GoogleTest's Suite.Test, and `fixtures` for the fixture runner over tests/fixtures.
+$script:CppIntegration = '^(Win32[A-Za-z]*|HostSettingsFile)\.'
+$script:CppConformance = '^(fixtures$|Fixtures\.|FixtureCheck\.|FixtureParse\.|FixtureRun\.)'
+
 function Invoke-Test($ctx) {
     if ($ctx.Arch -ne 'x64') { Write-Host 'tests run on x64 only (ARM64 is cross-built)'; return }
     Initialize-CppEnv $ctx
-    Exec { ctest --preset release -j 4 --output-junit (Join-Path $ctx.TestResults 'cpp.xml') } 'ctest --preset release'
+    $ctest = { param([string]$Group, [string[]]$Filter)
+        $junit = Get-TestResultFile $ctx $Group
+        Exec { ctest --preset release -j 4 @Filter --output-junit $junit } "ctest ($Group)"
+    }
+    Invoke-TestGroups $ctx ([ordered]@{
+            unit        = { & $ctest 'unit' @('-E', "($($script:CppIntegration))|($($script:CppConformance))") }
+            integration = { & $ctest 'integration' @('-R', $script:CppIntegration) }
+            conformance = { & $ctest 'conformance' @('-R', $script:CppConformance) }
+        })
+}
+
+# Every test the part's tools discover, named as in its result files (the census in eng/tests.ps1).
+function Get-TestDiscovery($ctx) {
+    Initialize-CppEnv $ctx
+    $json = ctest --preset release --show-only=json-v1 | Out-String | ConvertFrom-Json
+    $json.tests | ForEach-Object name
 }
 
 function Get-LineRate($Classes) {

@@ -175,7 +175,9 @@ TEST(Win32Paths, DataFolderLivesUnderLocalAppData) {
 TEST(Win32Paths, ExecutablePathExists) { EXPECT_TRUE(fs::exists(win32::exe_path())); }
 
 TEST(Win32Paths, SettingsAppIsNotLaunchedWhenMissing) {
-    if (win32::find_settings_app()) GTEST_SKIP() << "the settings app sits next to the tests";
+    // The test executables never have the settings app beside them, so this checks the missing case.
+    ASSERT_FALSE(win32::find_settings_app())
+        << "a settings app was found next to the test executable";
     EXPECT_FALSE(win32::launch_settings_app(nullptr));
 }
 
@@ -827,7 +829,7 @@ TEST(Win32PointerHook, StartsOncePerThreadAndStops) {  // SNAP-070
     PassThrough sink;
     win32::Win32PointerHook first;
     win32::Win32PointerHook second;
-    if (!first.start(sink)) GTEST_SKIP() << "no low-level hooks on this desktop";
+    ASSERT_TRUE(first.start(sink)) << "no low-level hooks on this desktop";
     EXPECT_FALSE(second.start(sink));
     first.stop();
     EXPECT_TRUE(second.start(sink));
