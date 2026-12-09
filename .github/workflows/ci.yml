@@ -16,6 +16,8 @@ on:
       - 'build.ps1'
       - '.github/scripts/**'
       - 'global.json'
+      - '.clang-format'
+      - '.clang-tidy'
       - '.github/workflows/ci.yml'
 
 concurrency:
