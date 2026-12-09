@@ -78,6 +78,26 @@ TEST(UiRequests, CloseEndsAWaitingRequestAtOnce) {
     ui.join();
 }
 
+TEST(UiRequests, CloseWaitsForAPostInProgress) {
+    // The engine frees the requests left in its queue right after close(). A post that is under way when close()
+    // is called must land before close() returns, or that request is never freed.
+    UiRequests requests;
+    std::atomic<bool> posting{false};
+    std::atomic<bool> posted{false};
+    const UiRequests::Post slow_post = [&](const std::shared_ptr<UiRequest>&) {
+        posting = true;
+        std::this_thread::sleep_for(200ms);
+        posted = true;
+        return true;
+    };
+    std::thread pipe([&] { EXPECT_FALSE(requests.ask("status", slow_post, 10s)); });
+    for (int i = 0; i < 1000 && !posting; ++i) std::this_thread::sleep_for(1ms);
+    ASSERT_TRUE(posting.load());
+    requests.close();
+    EXPECT_TRUE(posted.load());
+    pipe.join();
+}
+
 TEST(UiRequests, AfterCloseNothingIsPosted) {
     UiRequests requests;
     Inbox inbox;

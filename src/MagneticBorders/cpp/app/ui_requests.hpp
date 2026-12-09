@@ -26,7 +26,8 @@ struct UiRequest {
 /// UI thread stops handling requests it calls close(), and every waiting and later ask() returns at once. Thread-safe.
 class UiRequests {
 public:
-    /// Hands the request to the UI thread; false when it cannot be handed over.
+    /// Hands the request to the UI thread; false when it cannot be handed over. Runs under the lock that close()
+    /// takes, so it must not block or call back into UiRequests.
     using Post = std::function<bool(std::shared_ptr<UiRequest>)>;
 
     /// Posts `line` with `post` and waits up to `timeout` for answer(). The answered request, or nullopt when closed,
@@ -35,7 +36,8 @@ public:
                                                std::chrono::milliseconds timeout);
     /// UI thread: stores the answer to a posted request and wakes its ask().
     void answer(UiRequest& request, std::string response, bool quit);
-    /// UI thread, after its last message: ends every waiting ask() and refuses later ones.
+    /// UI thread, after its last message: ends every waiting ask() and refuses later ones. Once it returns, every
+    /// request that will ever be posted has been posted, so the UI thread can free what is still queued.
     void close();
 
 private:
