@@ -595,13 +595,15 @@ TEST(Win32Pipe, DestructionNeverWaitsForAConnectionThatWillNotCome) {
     std::atomic<bool> pause{false};
     std::atomic<bool> held{false};
     const std::wstring name = test_pipe_name();
+    win32::PipeServer::Hooks hooks;
+    hooks.between_instances = [&] {
+        if (!pause) return;
+        held = true;
+        std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    };
     auto server = std::make_unique<win32::PipeServer>(
         [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
-        win32::PipeServer::Warn{}, name, win32::PipeServer::Hooks{.between_instances = [&] {
-            if (!pause) return;
-            held = true;
-            std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        }});
+        win32::PipeServer::Warn{}, name, std::move(hooks));
     ASSERT_TRUE(ask(name, "ready"));
     pause = true;
     win32::UniqueHandle client;
@@ -627,10 +629,11 @@ TEST(Win32Pipe, DestructionEndsAFlushTheClientNeverReads) {
     // until the client reads. This client never reads; destruction must still end that wait.
     const std::wstring name = test_pipe_name();
     std::atomic<int> flushes{0};
+    win32::PipeServer::Hooks hooks;
+    hooks.before_flush = [&] { ++flushes; };
     auto server = std::make_unique<win32::PipeServer>(
         [](const std::string&) { return win32::PipeServer::Reply{"x", {}}; },
-        win32::PipeServer::Warn{}, name,
-        win32::PipeServer::Hooks{.before_flush = [&] { ++flushes; }});
+        win32::PipeServer::Warn{}, name, std::move(hooks));
     ASSERT_TRUE(ask(name, "ready"));  // the first flush
     win32::UniqueHandle mute;
     for (int i = 0; i < 40 && !mute; ++i) {
@@ -661,6 +664,8 @@ TEST(Win32Pipe, WithoutAUserOnlyDescriptorThePipeStaysOff) {  // PIPE-002
     // A pipe with the default DACL would be open to others, so the server creates none and says so once.
     const std::wstring name = test_pipe_name();
     std::atomic<int> warnings{0};
+    win32::PipeServer::Hooks no_sid;
+    no_sid.user_sid = [] { return std::wstring{}; };
     {
         win32::PipeServer server(
             [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
@@ -668,7 +673,7 @@ TEST(Win32Pipe, WithoutAUserOnlyDescriptorThePipeStaysOff) {  // PIPE-002
                 if (m.starts_with("pipe: could not build the user-only security descriptor"))
                     ++warnings;
             },
-            name, win32::PipeServer::Hooks{.user_sid = [] { return std::wstring{}; }});
+            name, std::move(no_sid));
         for (int i = 0; i < 200 && warnings == 0; ++i)
             std::this_thread::sleep_for(std::chrono::milliseconds(5));
         std::this_thread::sleep_for(std::chrono::milliseconds(200));
