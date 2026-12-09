@@ -380,6 +380,71 @@ TEST(Win32Inventory, SnapshotOfTheDesktopHasAPositiveDpiScale) {
     EXPECT_FALSE(win32::visual_frame(nullptr));
 }
 
+namespace {
+/// A visible top-level window created on this thread under a DPI awareness context, destroyed with the object.
+class DpiWindow {
+public:
+    explicit DpiWindow(DPI_AWARENESS_CONTEXT context) {
+        const DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(context);
+        hwnd_ = CreateWindowExW(0, L"STATIC", L"dpi test", WS_POPUP | WS_VISIBLE, 100, 100, 300,
+                                200, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (previous) SetThreadDpiAwarenessContext(previous);
+    }
+    ~DpiWindow() {
+        if (hwnd_) DestroyWindow(hwnd_);
+    }
+    DpiWindow(const DpiWindow&) = delete;
+    DpiWindow& operator=(const DpiWindow&) = delete;
+    DpiWindow(DpiWindow&&) = delete;
+    DpiWindow& operator=(DpiWindow&&) = delete;
+    [[nodiscard]] HWND hwnd() const { return hwnd_; }
+
+private:
+    HWND hwnd_{};
+};
+}  // namespace
+
+TEST(Win32Inventory, TheDpiScaleComesFromTheMonitorNotTheWindow) {  // X-02, RESIZE-014, SNAP-010
+    // A DPI-unaware window reports 96 on any monitor. With its monitor at 144 dpi, distances must scale by 1.5.
+    const DpiWindow window{DPI_AWARENESS_CONTEXT_UNAWARE};
+    ASSERT_NE(window.hwnd(), nullptr);
+    EXPECT_EQ(GetDpiForWindow(window.hwnd()), 96U);
+    HMONITOR asked = nullptr;
+    win32::WindowRegistry registry({});
+    win32::Win32Inventory inventory{registry, nullptr, [&](HMONITOR m) {
+                                        asked = m;
+                                        return 144U;
+                                    }};
+    const Snapshot snap = inventory.snapshot(win32::to_id(window.hwnd()));
+    EXPECT_DOUBLE_EQ(snap.dpi_scale, 1.5);
+    EXPECT_EQ(asked, MonitorFromWindow(window.hwnd(), MONITOR_DEFAULTTONEAREST));
+}
+
+TEST(Win32Inventory, AnUnknownMonitorDpiScalesByOne) {
+    const DpiWindow window{DPI_AWARENESS_CONTEXT_UNAWARE};
+    win32::WindowRegistry registry({});
+    win32::Win32Inventory inventory{registry, nullptr, [](HMONITOR) { return 0U; }};
+    EXPECT_DOUBLE_EQ(inventory.snapshot(win32::to_id(window.hwnd())).dpi_scale, 1.0);
+}
+
+TEST(Win32Inventory, EveryKindOfWindowGetsItsMonitorsScale) {  // X-02 on the real display
+    // On a scaled display (125 percent: 120 dpi) this tells the monitor's DPI from the window's: an unaware window
+    // reports 96 and a system-aware one the system DPI. At 96 dpi, as on CI runners, all agree.
+    win32::WindowRegistry registry({});
+    win32::Win32Inventory inventory{registry};
+    for (const DPI_AWARENESS_CONTEXT context :
+         {DPI_AWARENESS_CONTEXT_UNAWARE, DPI_AWARENESS_CONTEXT_SYSTEM_AWARE,
+          DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED}) {
+        const DpiWindow window{context};
+        ASSERT_NE(window.hwnd(), nullptr);
+        const UINT expected =
+            win32::monitor_dpi(MonitorFromWindow(window.hwnd(), MONITOR_DEFAULTTONEAREST));
+        ASSERT_GT(expected, 0U);
+        EXPECT_DOUBLE_EQ(inventory.snapshot(win32::to_id(window.hwnd())).dpi_scale,
+                         expected / 96.0);
+    }
+}
+
 TEST(Win32Mover, SkipsUnknownBannedAndMovesOwnWindows) {
     win32::WindowRegistry registry({});
     win32::Win32Mover mover{registry};

@@ -24,13 +24,31 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 pub struct Win32Inventory {
     shared: Shared,
     diagnostics: Option<AppLog>,
+    /// Reads the DPI of a monitor: `monitor_dpi` in the engine, a fixed value in tests.
+    dpi: fn(HMONITOR) -> u32,
+}
+
+/// The effective DPI of a monitor (`MDT_EFFECTIVE_DPI`), or 0 when Windows cannot tell.
+pub fn monitor_dpi(monitor: HMONITOR) -> u32 {
+    let (mut dpi, mut dpi_y) = (0u32, 0u32);
+    match unsafe { GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut dpi_y) } {
+        Ok(()) => dpi,
+        Err(_) => 0,
+    }
 }
 
 impl Win32Inventory {
     /// Creates the inventory and sets the excluded executable names.
     pub fn new(shared: Shared, excluded_apps: &[String]) -> Self {
         shared.set_excluded(excluded_apps);
-        Self { shared, diagnostics: None }
+        Self { shared, diagnostics: None, dpi: monitor_dpi }
+    }
+
+    /// Reads monitor DPI through `dpi` instead of Windows, so a test can give a monitor any DPI.
+    #[cfg(test)]
+    fn with_monitor_dpi(mut self, dpi: fn(HMONITOR) -> u32) -> Self {
+        self.dpi = dpi;
+        self
     }
 
     /// Writes the verbose `diag:` lines to `log`.
@@ -206,10 +224,7 @@ impl WindowInventory for Win32Inventory {
             let _ = GetMonitorInfoW(monitor, &raw mut mi);
             // The monitor's DPI, not the window's: a DPI-unaware or system-aware window reports 96 or the system
             // DPI wherever it is, while distances are scaled for the monitor it is on (RESIZE-014, SNAP-010).
-            let (mut dpi, mut dpi_y) = (0u32, 0u32);
-            if GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &raw mut dpi, &raw mut dpi_y).is_err() {
-                dpi = 0;
-            }
+            let dpi = (self.dpi)(monitor);
             let mut ctx = Ctx {
                 inv: self,
                 monitor,
@@ -242,5 +257,92 @@ impl WindowInventory for Win32Inventory {
         let mut wr = RECT::default();
         let rect = unsafe { GetWindowRect(h, &raw mut wr) }.ok().map(|()| from_rect(wr));
         log.debug(&move_result_line(id, frame_bounds(h), rect, held));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::core::w;
+    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+    use windows::Win32::UI::HiDpi::{
+        SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        DPI_AWARENESS_CONTEXT_SYSTEM_AWARE, DPI_AWARENESS_CONTEXT_UNAWARE, DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED,
+    };
+
+    /// A visible top-level window created on this thread under a DPI awareness context, destroyed on drop.
+    struct DpiWindow(HWND);
+
+    impl DpiWindow {
+        fn new(context: DPI_AWARENESS_CONTEXT) -> Self {
+            unsafe {
+                let previous = SetThreadDpiAwarenessContext(context);
+                let h = CreateWindowExW(
+                    WINDOW_EX_STYLE::default(),
+                    w!("STATIC"),
+                    w!("dpi test"),
+                    WS_POPUP | WS_VISIBLE,
+                    100,
+                    100,
+                    300,
+                    200,
+                    None,
+                    None,
+                    GetModuleHandleW(None).ok().map(Into::into),
+                    None,
+                )
+                .expect("a test window");
+                if !previous.0.is_null() {
+                    let _ = SetThreadDpiAwarenessContext(previous);
+                }
+                Self(h)
+            }
+        }
+    }
+
+    impl Drop for DpiWindow {
+        fn drop(&mut self) {
+            unsafe {
+                let _ = DestroyWindow(self.0);
+            }
+        }
+    }
+
+    #[test]
+    fn the_dpi_scale_comes_from_the_monitor_not_the_window() {
+        // X-02, RESIZE-014, SNAP-010: a DPI-unaware window reports 96 on any monitor. With its monitor at 144 dpi,
+        // distances must scale by 1.5.
+        let window = DpiWindow::new(DPI_AWARENESS_CONTEXT_UNAWARE);
+        assert_eq!(unsafe { GetDpiForWindow(window.0) }, 96);
+        let mut inventory = Win32Inventory::new(Shared::default(), &[]).with_monitor_dpi(|_| 144);
+        let snap = inventory.snapshot(id_of(window.0));
+        assert!((snap.dpi_scale - 1.5).abs() < 1e-9, "{}", snap.dpi_scale);
+    }
+
+    #[test]
+    fn an_unknown_monitor_dpi_scales_by_one() {
+        let window = DpiWindow::new(DPI_AWARENESS_CONTEXT_UNAWARE);
+        let mut inventory = Win32Inventory::new(Shared::default(), &[]).with_monitor_dpi(|_| 0);
+        assert!((inventory.snapshot(id_of(window.0)).dpi_scale - 1.0).abs() < 1e-9);
+    }
+
+    #[test]
+    fn every_kind_of_window_gets_its_monitors_scale() {
+        // X-02 on the real display. On a scaled display (125 percent: 120 dpi) this tells the monitor's DPI from the
+        // window's: an unaware window reports 96 and a system-aware one the system DPI. At 96 dpi, as on CI runners,
+        // all agree.
+        let mut inventory = Win32Inventory::new(Shared::default(), &[]);
+        for context in [
+            DPI_AWARENESS_CONTEXT_UNAWARE,
+            DPI_AWARENESS_CONTEXT_SYSTEM_AWARE,
+            DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+            DPI_AWARENESS_CONTEXT_UNAWARE_GDISCALED,
+        ] {
+            let window = DpiWindow::new(context);
+            let expected = monitor_dpi(unsafe { MonitorFromWindow(window.0, MONITOR_DEFAULTTONEAREST) });
+            assert!(expected > 0);
+            let scale = inventory.snapshot(id_of(window.0)).dpi_scale;
+            assert!((scale - f64::from(expected) / 96.0).abs() < 1e-9, "{scale} against {expected}");
+        }
     }
 }

@@ -113,6 +113,12 @@ BOOL CALLBACK enum_proc(HWND h, LPARAM lp) {
 
 }  // namespace
 
+UINT monitor_dpi(HMONITOR monitor) {
+    UINT dpi_x = 0;
+    UINT dpi_y = 0;
+    return SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y)) ? dpi_x : 0;
+}
+
 Snapshot Win32Inventory::snapshot(WindowId dragged) {
     Snapshot snap;
     const HWND dh = to_hwnd(dragged);
@@ -125,10 +131,8 @@ Snapshot Win32Inventory::snapshot(WindowId dragged) {
     EnumDisplayMonitors(nullptr, nullptr, monitor_proc, reinterpret_cast<LPARAM>(&snap.work_areas));
     // The monitor's DPI, not the window's: a DPI-unaware or system-aware window reports 96 or the system DPI
     // wherever it is, while distances are scaled for the monitor it is on (RESIZE-014, SNAP-010).
-    UINT dpi_x = 0;
-    UINT dpi_y = 0;
-    if (FAILED(GetDpiForMonitor(mon, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y))) dpi_x = 0;
-    snap.dpi_scale = dpi_x ? dpi_x / 96.0 : 1.0;
+    const UINT dpi = dpi_ ? dpi_(mon) : 0;
+    snap.dpi_scale = dpi ? dpi / 96.0 : 1.0;
 
     EnumContext ctx{&registry_,   mon, GetCurrentProcessId(), &snap.windows, &snap.stack,
                     diagnostics_, dh};
