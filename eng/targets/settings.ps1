@@ -57,12 +57,16 @@ function Invoke-Test($ctx) {
     Invoke-TestGroups $ctx ([ordered]@{
             unit        = { & $dotnetTest 'unit' (($classes | ForEach-Object { "FullyQualifiedName!~$_" }) -join '&') }
             integration = { & $dotnetTest 'integration' (($classes | ForEach-Object { "FullyQualifiedName~$_" }) -join '|') }
-        }) -Discover {
-        # xUnit lists each test as Namespace.Class.Method, with the arguments of a Theory row in parentheses.
-        $listed = dotnet test $project -c Release -p:Platform=x64 --no-restore --list-tests
-        if ($LASTEXITCODE -ne 0) { throw 'dotnet test --list-tests failed' }
-        $listed | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { ($_.Trim() -split '\(', 2)[0] }
-    }
+        })
+}
+
+# Every test the part's tools discover, named as in its result files (the census in eng/tests.ps1).
+function Get-TestDiscovery($ctx) {
+    $project = 'tests\MagneticBorders.Settings.Tests.csproj'
+    # xUnit lists each test as Namespace.Class.Method, with the arguments of a Theory row in parentheses.
+    $listed = dotnet test $project -c Release -p:Platform=x64 --no-restore --list-tests
+    if ($LASTEXITCODE -ne 0) { throw 'dotnet test --list-tests failed' }
+    $listed | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { ($_.Trim() -split '\(', 2)[0] }
 }
 
 # Starts the published app with --smoke: it opens the settings window and the flyout, then exits. Run after publish.

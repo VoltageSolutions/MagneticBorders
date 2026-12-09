@@ -63,7 +63,7 @@ The version lives in three files: `src/MagneticBorders/cpp/CMakeLists.txt`, `src
 
 In `.github/workflows/`, named after GameControllerForZwift's workflows without the platform prefix:
 
-- `ci.yml` (**CI**): every app on every pull request (into `main` or a `release/**` branch). Not on push to `main`: the pull request already ran it. Jobs: Version, Lint (per part), x64 (build, test, coverage, and the settings smoke test), Publish (every part, x64 and ARM64, without tests), ARM smoke test (on an ARM64 runner), Installer (builds the Inno Setup installers from the published builds, in parallel with the x64 tests) and Installer test (installs, upgrades, and uninstalls each one), Test results (one check per test group: Unit Tests, Integration Tests, Conformance Tests, Application Tests, and Installer Tests, then a gate that fails on any failed or skipped test), Coverage (Codecov, one flag per part), Vulnerabilities (NuGet and RustSec), Parity, and Tester build (downloadable C++ and Rust builds attached to the run).
+- `ci.yml` (**CI**): every app on every pull request (into `main` or a `release/**` branch). Not on push to `main`: the pull request already ran it. Seven jobs, with independent work as parallel steps inside each: Lint (every part and the version check), Vulnerabilities (NuGet and RustSec), Build (publishes every part for x64 and ARM64, without tests), Run tests (every test group of every part, Parity, the census, and coverage uploaded to Codecov, one flag per part), Installer (x64) and Installer (ARM64) (each builds its Inno Setup installer from Build's apps, installs, upgrades, and uninstalls it, and runs the settings smoke test; the x64 job also attaches the tester build), and Report test results (one check per test group: Unit Tests, Integration Tests, Conformance Tests, Application Tests, and Installer Tests; the jobs that run the tests fail on a failed or skipped test themselves).
 - `cd.yml` (**CD**): when a new version lands on `main`, builds, packages, and publishes the GitHub release `vX.Y.Z`, then opens `release/vX.(Y+1).0` with its version set. A release carries the zips and the installers.
 - `bench.yml` (**Benchmark**): by hand. Builds the two engines and runs `tests/bench/bench.ps1` on x64 and ARM64 runners. Hosted runners are noisy, so read it for trends and leaks. It is not a required check.
 - `docs-ci.yml` (**Docs CI**): strict docs build on pull requests that touch the docs.
@@ -72,7 +72,7 @@ In `.github/workflows/`, named after GameControllerForZwift's workflows without 
 - `codeql-and-coverage.yml` (**CodeQL and Coverage**): on push to `main`, refreshes the CodeQL and Codecov baselines that pull requests are compared against.
 - `release-branch.yml` (**Release Branch**): when a `release/vX.Y.Z` branch is created by hand, sets its version to X.Y.Z. The version must be higher than the latest release.
 
-The single required check is **CI result**. Do not require the other jobs by name.
+No check is required. Each job is its own check, and the run fails when any job fails.
 
 ## Source of truth
 

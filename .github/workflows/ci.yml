@@ -1,9 +1,10 @@
 name: CI
 
-# Every lint, build, test, coverage, publish, and smoke step calls build.ps1, the same entry point as local builds.
-# Every app is built on every change. Lint, the x64 and ARM64 builds, parity, and vulnerabilities run in parallel; the
-# test report, coverage upload, ARM smoke test, installer build and test, and tester build follow the builds they need.
-# The docs build is docs-ci.yml. `CI result` is the one check to require.
+# Seven jobs, each one check. Lint, Vulnerabilities, Build, and Run tests start together; the two Installer jobs start
+# when Build has published the apps; Report test results waits for every job that writes test results. Work that does
+# not depend on itself runs as parallel steps inside a job. Every lint, build, test, coverage, and publish step calls
+# build.ps1, the same entry point as local builds. The docs build is docs-ci.yml. No check is required: each job is a
+# check, and the run fails when any job fails.
 # CI runs on pull requests only: a merge to main was already tested on its pull request. The CodeQL and Coverage
 # workflow (codeql-and-coverage.yml) refreshes the CodeQL and Codecov baselines on main.
 on:
@@ -35,75 +36,15 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  version:
-    name: Version
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Check version sources
-        run: pwsh .github/scripts/check-version.ps1
-
+  # Formatting and static analysis of every part, and the version check, as parallel steps.
   lint:
-    name: Lint (${{ matrix.target }})
+    name: Lint
     runs-on: windows-latest
     timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [cpp, rust, settings]
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'settings'
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: '**/packages.lock.json'
-
-      - name: Install Rust toolchain
-        if: matrix.target == 'rust'
-        working-directory: src/MagneticBorders/rust
-        run: rustup toolchain install
-
-      - uses: actions/cache@v6
-        if: matrix.target == 'rust'
-        with:
-          path: |
-            ~/.cargo/registry/index
-            ~/.cargo/registry/cache
-            ~/.cargo/git/db
-            src/MagneticBorders/rust/target
-          key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-x64-
-
-      - uses: actions/cache@v6
-        if: matrix.target == 'cpp'
-        with:
-          path: src/MagneticBorders/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
-
-      - name: Restore
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
-
-      - name: Lint
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps lint -Arch x64 -Ci
-
-  x64:
-    name: x64 (${{ matrix.target }})
-    runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [cpp, rust, settings]
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'settings'
         with:
           global-json-file: global.json
           cache: true
@@ -111,12 +52,10 @@ jobs:
 
       # rust-toolchain.toml pins the compiler, components, and both Windows targets.
       - name: Install Rust toolchain
-        if: matrix.target == 'rust'
         working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
-        if: matrix.target == 'rust'
         with:
           path: |
             ~/.cargo/registry/index
@@ -124,138 +63,190 @@ jobs:
             ~/.cargo/git/db
             src/MagneticBorders/rust/target
           key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-x64-
-
-      - uses: taiki-e/install-action@v2
-        if: matrix.target == 'rust'
-        with:
-          tool: cargo-llvm-cov,cargo-nextest
+          restore-keys: |
+            cargo-${{ runner.os }}-x64-
 
       - uses: actions/cache@v6
-        if: matrix.target == 'cpp'
         with:
           path: src/MagneticBorders/cpp/build/*/_deps
           key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
 
-      - name: Install OpenCppCoverage
-        if: matrix.target == 'cpp'
-        run: choco install opencppcoverage --no-progress -y
+      - parallel:
+          - name: Version
+            run: pwsh .github/scripts/check-version.ps1
+          - name: Lint C++
+            run: pwsh ./build.ps1 -Target cpp -Steps restore,lint -Arch x64 -Ci
+          - name: Lint Rust
+            run: pwsh ./build.ps1 -Target rust -Steps restore,lint -Arch x64 -Ci
+          - name: Lint settings app
+            run: pwsh ./build.ps1 -Target settings -Steps restore,lint -Arch x64 -Ci
 
-      - name: Restore
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch x64 -Ci
-
-      - name: Build
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch x64 -Ci
-
-      # Runs the unit, integration, and conformance groups (eng/tests.ps1). Every group runs and writes its results even
-      # when another fails; the step then fails on any failed or skipped test, and on a census mismatch.
-      - name: Test
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps test -Arch x64 -Ci
-
-      - name: Coverage
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps coverage -Arch x64 -Ci
-
-      # Only the smoke test uses this publish; the publish job below uploads every published build.
-      - name: Publish
-        if: matrix.target == 'settings'
-        run: pwsh ./build.ps1 -Target settings -Steps publish -Arch x64 -Ci
-
-      # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
-      - name: Smoke test
-        if: matrix.target == 'settings'
-        run: pwsh ./build.ps1 -Target settings -Steps smoke -Arch x64 -Ci
-
-      - name: Upload coverage
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: coverage-${{ matrix.target }}
-          path: artifacts/coverage/${{ matrix.target }}.cobertura.xml
-          retention-days: 14
-          if-no-files-found: ignore
-
-      - name: Upload test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results-${{ matrix.target }}
-          path: artifacts/test-results
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # The published builds for both architectures, without tests, so the installers do not wait for the x64 job's tests and
-  # coverage. ARM64 is cross-compiled on the x64 runner (build.ps1 enters the MSVC arm64 environment). Tests, lint, and
-  # coverage run in the x64 job only; the ARM smoke test runs the published ARM64 settings app on an ARM64 runner.
-  publish:
-    name: Publish ${{ matrix.target }} ${{ matrix.arch }}
+  # Known vulnerabilities in dependencies: NuGet packages of the settings app, and Rust crates (RustSec advisory
+  # database). The C++ engine fetches pinned tags of nlohmann/json and GoogleTest (tests only). High and critical
+  # NuGet findings and any RustSec advisory fail the job.
+  vulnerabilities:
+    name: Vulnerabilities
     runs-on: windows-latest
-    timeout-minutes: 60
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [cpp, rust, settings]
-        arch: [x64, arm64]
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/setup-dotnet@v6
-        if: matrix.target == 'settings'
         with:
           global-json-file: global.json
           cache: true
           cache-dependency-path: '**/packages.lock.json'
 
+      # rust-toolchain.toml pins the compiler, components, and both Windows targets.
       - name: Install Rust toolchain
-        if: matrix.target == 'rust'
+        working-directory: src/MagneticBorders/rust
+        run: rustup toolchain install
+
+      # A pinned release, downloaded with PowerShell: taiki-e/install-action failed here twice on a bash startup error
+      # of the Windows runner.
+      - name: Install cargo-audit
+        run: |
+          $version = '0.23.0'
+          $zip = Join-Path $env:RUNNER_TEMP 'cargo-audit.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'cargo-audit'
+          Invoke-WebRequest "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$version/cargo-audit-x86_64-pc-windows-msvc-v$version.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem $dir -Recurse -Filter cargo-audit.exe | Select-Object -First 1
+          if (-not $exe) { throw 'cargo-audit.exe is not in the release archive.' }
+          $exe.DirectoryName | Add-Content -LiteralPath $env:GITHUB_PATH
+
+      - parallel:
+          - name: Check NuGet packages
+            run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind nuget
+          - name: Check Rust crates
+            run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind rust
+
+  # The shipped apps of every part for x64 and ARM64, without tests, uploaded for the installer jobs. One parallel step
+  # per part; ARM64 is cross-compiled on the x64 runner (build.ps1 enters the MSVC arm64 environment).
+  build:
+    name: Build
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      # rust-toolchain.toml pins the compiler, components, and both Windows targets.
+      - name: Install Rust toolchain
         working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
       - uses: actions/cache@v6
-        if: matrix.target == 'rust'
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             src/MagneticBorders/rust/target
-          key: cargo-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-${{ matrix.arch }}-
+          key: cargo-${{ runner.os }}-build-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
+          restore-keys: |
+            cargo-${{ runner.os }}-build-
 
       - uses: actions/cache@v6
-        if: matrix.target == 'cpp'
         with:
           path: src/MagneticBorders/cpp/build/*/_deps
-          key: fetchcontent-${{ runner.os }}-${{ matrix.arch }}-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
+          key: fetchcontent-${{ runner.os }}-build-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
 
-      - name: Restore
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps restore -Arch ${{ matrix.arch }} -Ci
+      - parallel:
+          - name: Build C++
+            env:
+              MB_BUILD_TESTS: 'OFF'
+            run: |
+              foreach ($arch in 'x64', 'arm64') {
+                pwsh -NoProfile ./build.ps1 -Target cpp -Steps restore,build,publish -Arch $arch -Ci
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
+          - name: Build Rust
+            run: |
+              foreach ($arch in 'x64', 'arm64') {
+                pwsh -NoProfile ./build.ps1 -Target rust -Steps restore,build,publish -Arch $arch -Ci
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
+          - name: Build settings app
+            run: |
+              foreach ($arch in 'x64', 'arm64') {
+                pwsh -NoProfile ./build.ps1 -Target settings -Steps restore,build,publish -Arch $arch -Ci
+                if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+              }
 
-      - name: Build
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch ${{ matrix.arch }} -Ci
-
-      - name: Publish
-        run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps publish -Arch ${{ matrix.arch }} -Ci
-
-      - name: Upload published build
-        uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@v7
         with:
-          name: publish-${{ matrix.target }}-${{ matrix.arch }}
-          path: artifacts/${{ matrix.target }}/${{ matrix.arch }}
+          name: publish-cpp-x64
+          path: artifacts/cpp/x64
           retention-days: 14
           if-no-files-found: error
 
-  # The two engines must print identical final frames for every fixture. This job builds the fixture runners
-  # itself (restore and build through build.ps1), so it works when only one engine changed.
-  parity:
-    name: Parity
+      - uses: actions/upload-artifact@v7
+        with:
+          name: publish-cpp-arm64
+          path: artifacts/cpp/arm64
+          retention-days: 14
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: publish-rust-x64
+          path: artifacts/rust/x64
+          retention-days: 14
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: publish-rust-arm64
+          path: artifacts/rust/arm64
+          retention-days: 14
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: publish-settings-x64
+          path: artifacts/settings/x64
+          retention-days: 14
+          if-no-files-found: error
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: publish-settings-arm64
+          path: artifacts/settings/arm64
+          retention-days: 14
+          if-no-files-found: error
+
+  # Every test group of every part (eng/tests.ps1), Parity, and coverage. Unit and conformance tests of the three parts
+  # run at once; integration tests and coverage use the real desktop (hooks, windows, and pipes), so they run one part
+  # at a time. The census then checks that every discovered test ran in exactly one group.
+  run-tests:
+    name: Run tests
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v7
 
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
+
+      # rust-toolchain.toml pins the compiler, components, and both Windows targets.
       - name: Install Rust toolchain
         working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
+
+      - uses: taiki-e/install-action@v2
+        with:
+          tool: cargo-llvm-cov,cargo-nextest
 
       - uses: actions/cache@v6
         with:
@@ -265,63 +256,302 @@ jobs:
             ~/.cargo/git/db
             src/MagneticBorders/rust/target
           key: cargo-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/rust/Cargo.lock', 'src/MagneticBorders/rust/rust-toolchain.toml') }}
-          restore-keys: cargo-${{ runner.os }}-x64-
+          restore-keys: |
+            cargo-${{ runner.os }}-x64-
 
       - uses: actions/cache@v6
         with:
           path: src/MagneticBorders/cpp/build/*/_deps
           key: fetchcontent-${{ runner.os }}-x64-${{ hashFiles('src/MagneticBorders/cpp/CMakeLists.txt') }}
+          restore-keys: fetchcontent-${{ runner.os }}-
 
-      - name: Build C++ fixture runner
-        run: pwsh ./build.ps1 -Target cpp -Steps restore,build -Arch x64 -Ci
+      - name: Install OpenCppCoverage
+        run: choco install opencppcoverage --no-progress -y
 
-      - name: Build Rust fixture runner
-        run: pwsh ./build.ps1 -Target rust -Steps restore,build -Arch x64 -Ci
+      - parallel:
+          - name: Build C++
+            id: build-cpp
+            run: pwsh ./build.ps1 -Target cpp -Steps restore,build -Arch x64 -Ci
+          - name: Build Rust
+            id: build-rust
+            run: pwsh ./build.ps1 -Target rust -Steps restore,build -Arch x64 -Ci
+          - name: Build settings app
+            id: build-settings
+            run: pwsh ./build.ps1 -Target settings -Steps restore,build -Arch x64 -Ci
 
-      - name: Compare engine output
-        run: pwsh tests/parity/parity.ps1 -JUnitPath artifacts/test-results/conformance/parity.xml
+      # Each test step writes its group's results even when a test fails, and the later steps still run.
+      - parallel:
+          - name: C++ unit and conformance tests
+            if: ${{ !cancelled() && steps.build-cpp.outcome == 'success' }}
+            run: pwsh ./build.ps1 -Target cpp -Steps test -Group unit,conformance -Arch x64 -Ci
+          - name: Rust unit and conformance tests
+            if: ${{ !cancelled() && steps.build-rust.outcome == 'success' }}
+            run: pwsh ./build.ps1 -Target rust -Steps test -Group unit,conformance -Arch x64 -Ci
+          - name: Settings app unit tests
+            if: ${{ !cancelled() && steps.build-settings.outcome == 'success' }}
+            run: pwsh ./build.ps1 -Target settings -Steps test -Group unit -Arch x64 -Ci
+          - name: Parity
+            if: ${{ !cancelled() && steps.build-cpp.outcome == 'success' && steps.build-rust.outcome == 'success' }}
+            run: pwsh tests/parity/parity.ps1 -JUnitPath artifacts/test-results/conformance/parity.xml
+
+      - name: C++ integration tests
+        if: ${{ !cancelled() && steps.build-cpp.outcome == 'success' }}
+        run: pwsh ./build.ps1 -Target cpp -Steps test -Group integration -Arch x64 -Ci
+
+      - name: Rust integration tests
+        if: ${{ !cancelled() && steps.build-rust.outcome == 'success' }}
+        run: pwsh ./build.ps1 -Target rust -Steps test -Group integration -Arch x64 -Ci
+
+      - name: Settings app integration tests
+        if: ${{ !cancelled() && steps.build-settings.outcome == 'success' }}
+        run: pwsh ./build.ps1 -Target settings -Steps test -Group integration -Arch x64 -Ci
+
+      - name: Census
+        if: ${{ !cancelled() && steps.build-cpp.outcome == 'success' && steps.build-rust.outcome == 'success' && steps.build-settings.outcome == 'success' }}
+        run: |
+          $failed = 0
+          foreach ($t in 'cpp', 'rust', 'settings') {
+            pwsh -NoProfile ./build.ps1 -Target $t -Steps census -Arch x64 -Ci
+            if ($LASTEXITCODE -ne 0) { $failed++ }
+          }
+          exit $failed
 
       - name: Upload test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: test-results-parity
+          name: test-results-run-tests
           path: artifacts/test-results
           retention-days: 14
           if-no-files-found: ignore
 
-  # Runs the published ARM64 settings app on Windows 11 on ARM, the only place an ARM64 build can start.
-  arm-smoke:
-    name: ARM smoke test
-    needs: publish
-    runs-on: windows-11-arm
-    timeout-minutes: 15
+      - name: C++ coverage
+        run: pwsh ./build.ps1 -Target cpp -Steps coverage -Arch x64 -Ci
+
+      - name: Rust coverage
+        run: pwsh ./build.ps1 -Target rust -Steps coverage -Arch x64 -Ci
+
+      - name: Settings app coverage
+        run: pwsh ./build.ps1 -Target settings -Steps coverage -Arch x64 -Ci
+
+      - name: Upload cpp coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: artifacts/coverage/cpp.cobertura.xml
+          disable_search: true
+          flags: cpp
+          name: cpp
+          # Dependabot pull requests only see Dependabot secrets. Without CODECOV_TOKEN there, Codecov rejects the
+          # upload for a branch of this repository, so a missing token does not fail the job.
+          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
+
+      - name: Upload rust coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: artifacts/coverage/rust.cobertura.xml
+          disable_search: true
+          flags: rust
+          name: rust
+          # Dependabot pull requests only see Dependabot secrets. Without CODECOV_TOKEN there, Codecov rejects the
+          # upload for a branch of this repository, so a missing token does not fail the job.
+          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
+
+      - name: Upload settings coverage to Codecov
+        uses: codecov/codecov-action@v7
+        with:
+          token: ${{ secrets.CODECOV_TOKEN }}
+          files: artifacts/coverage/settings.cobertura.xml
+          disable_search: true
+          flags: settings
+          name: settings
+          # Dependabot pull requests only see Dependabot secrets. Without CODECOV_TOKEN there, Codecov rejects the
+          # upload for a branch of this repository, so a missing token does not fail the job.
+          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
+
+  # The x64 Inno Setup installer from Build's published apps, installed, upgraded over a running app, and uninstalled
+  # (tests/installer); the published x64 settings app's smoke test; and the tester build. Not a release: unsigned, and
+  # the artifacts expire after 30 days.
+  installer-x64:
+    name: Installer (x64)
+    needs: build
+    runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
 
       - uses: actions/download-artifact@v8
         with:
-          name: publish-settings-arm64
-          path: artifacts/settings/arm64
+          pattern: publish-*
+          path: artifacts
 
-      - name: Smoke test (ARM64 settings app)
-        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/settings/arm64/MagneticBorders.Settings.exe -JUnitPath artifacts/test-results/application/settings-smoke-arm64.xml
+      - name: Build the installer
+        id: build
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: pwsh .github/scripts/installer.ps1 -Install -Arch x64 -InputDir artifacts -OutDir artifacts/installer -PullRequest $env:PR -Sha $env:SHA
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.build.outputs.x64 }}
+          path: artifacts/installer/${{ steps.build.outputs.x64 }}.exe
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Install, upgrade, and uninstall
+        run: pwsh tests/installer/installer-smoke.ps1 -InstallerPath artifacts/installer/${{ steps.build.outputs.x64 }}.exe -JUnitPath artifacts/test-results/installer/installer-x64.xml
+
+      # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
+      - name: Smoke test (x64 settings app)
+        if: ${{ !cancelled() }}
+        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/publish-settings-x64/MagneticBorders.Settings.exe -JUnitPath artifacts/test-results/application/settings-smoke-x64.xml
 
       - name: Upload test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v7
         with:
-          name: test-results-arm-smoke
+          name: test-results-installer-x64
           path: artifacts/test-results
           retention-days: 14
           if-no-files-found: ignore
 
-  # One check per test group, each with the totals of every part that has tests in it (eng/tests.ps1 and the scripts
-  # in tests/): JUnit XML from ctest, cargo-nextest, and tests/common/junit.ps1, and TRX from the settings app. The
-  # gate then fails when any group has a failed or skipped test, or reported no tests at all.
-  test-results:
-    name: Test results
-    needs: [x64, parity, arm-smoke, installer-test]
+      # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, plus the Rust
+      # comparison build with the same settings app. The step that links it from a comment on the pull request is
+      # commented out below, together with the pull-requests: write permission it needs.
+      - name: Assemble the tester build
+        id: assemble
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: pwsh .github/scripts/tester-build.ps1 -InputDir artifacts -OutDir tester -PullRequest $env:PR -Sha $env:SHA
+
+      - name: Upload the tester build (x64)
+        id: tester-x64
+        if: ${{ steps.assemble.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.assemble.outputs.x64 }}
+          path: tester/${{ steps.assemble.outputs.x64 }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload the tester build (ARM64)
+        id: tester-arm64
+        if: ${{ steps.assemble.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.assemble.outputs.arm64 }}
+          path: tester/${{ steps.assemble.outputs.arm64 }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload the tester build (Rust x64)
+        id: tester-rust-x64
+        if: ${{ steps.assemble.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.assemble.outputs.rust_x64 }}
+          path: tester/${{ steps.assemble.outputs.rust_x64 }}
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Upload the tester build (Rust ARM64)
+        id: tester-rust-arm64
+        if: ${{ steps.assemble.outcome == 'success' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.assemble.outputs.rust_arm64 }}
+          path: tester/${{ steps.assemble.outputs.rust_arm64 }}
+          retention-days: 30
+          if-no-files-found: error
+
+      # - name: Comment on the pull request
+      #   uses: actions/github-script@v9
+      #   env:
+      #     X64: ${{ steps.assemble.outputs.x64 }}
+      #     ARM64: ${{ steps.assemble.outputs.arm64 }}
+      #     X64_URL: ${{ steps.tester-x64.outputs.artifact-url }}
+      #     ARM64_URL: ${{ steps.tester-arm64.outputs.artifact-url }}
+      #     RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+      #   with:
+      #     script: |
+      #       const marker = '<!-- tester-build -->';
+      #       const { X64, ARM64, X64_URL, ARM64_URL, RUN_URL } = process.env;
+      #       const body = [
+      #         marker,
+      #         '### Tester build',
+      #         '',
+      #         'Work-in-progress build of this pull request.',
+      #         '',
+      #         `- [${X64}](${X64_URL})`,
+      #         `- [${ARM64}](${ARM64_URL})`,
+      #         '',
+      #         'Unzip it and run `MagneticBorders.exe`. It is not signed, so Windows SmartScreen may ask before it starts.',
+      #         `Downloads need a GitHub sign-in and expire after 30 days. [Workflow run](${RUN_URL})`,
+      #       ].join('\n');
+      #       const { owner, repo } = context.repo;
+      #       const issue_number = context.payload.pull_request.number;
+      #       const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
+      #       const mine = comments.find(c => c.body && c.body.includes(marker));
+      #       if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+      #       else await github.rest.issues.createComment({ owner, repo, issue_number, body });
+
+  # The ARM64 installer and the ARM64 settings app on an ARM64 runner, the only place an ARM64 build can run. Inno Setup
+  # builds the installer there under x64 emulation.
+  installer-arm64:
+    name: Installer (ARM64)
+    needs: build
+    runs-on: windows-11-arm
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: publish-*-arm64
+          path: artifacts
+
+      - name: Build the installer
+        id: build
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          SHA: ${{ github.event.pull_request.head.sha }}
+        run: pwsh .github/scripts/installer.ps1 -Install -Arch arm64 -InputDir artifacts -OutDir artifacts/installer -PullRequest $env:PR -Sha $env:SHA
+
+      - name: Upload the installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.build.outputs.arm64 }}
+          path: artifacts/installer/${{ steps.build.outputs.arm64 }}.exe
+          retention-days: 30
+          if-no-files-found: error
+
+      - name: Install, upgrade, and uninstall
+        run: pwsh tests/installer/installer-smoke.ps1 -InstallerPath artifacts/installer/${{ steps.build.outputs.arm64 }}.exe -JUnitPath artifacts/test-results/installer/installer-arm64.xml
+
+      - name: Smoke test (ARM64 settings app)
+        if: ${{ !cancelled() }}
+        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/publish-settings-arm64/MagneticBorders.Settings.exe -JUnitPath artifacts/test-results/application/settings-smoke-arm64.xml
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-installer-arm64
+          path: artifacts/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # One check per test group, each with the totals of every part that has tests in it: JUnit XML from ctest,
+  # cargo-nextest, and tests/common/junit.ps1, and TRX from the settings app. It only reports: the jobs that run the
+  # tests fail on a failed or skipped test themselves. It waits for them because it publishes their results.
+  report:
+    name: Report test results
+    needs: [run-tests, installer-x64, installer-arm64]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -369,7 +599,8 @@ jobs:
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
           check_name: Conformance Tests
-          files: test-results/conformance/*.xml
+          files: |
+            test-results/conformance/*.xml
           comment_mode: 'off'
           check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           job_summary: 'true'
@@ -381,7 +612,8 @@ jobs:
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
           check_name: Application Tests
-          files: test-results/application/*.xml
+          files: |
+            test-results/application/*.xml
           comment_mode: 'off'
           check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           job_summary: 'true'
@@ -393,7 +625,8 @@ jobs:
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
           check_name: Installer Tests
-          files: test-results/installer/*.xml
+          files: |
+            test-results/installer/*.xml
           comment_mode: 'off'
           check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           job_summary: 'true'
@@ -403,276 +636,3 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: cat test-results/census/*.txt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || echo "No census files."
-
-      # Every group reports first; this step then fails on any failed or skipped test, or a group without tests.
-      - name: Fail on failed, skipped, or missing tests
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          UNIT: ${{ steps.unit.outputs.json }}
-          INTEGRATION: ${{ steps.integration.outputs.json }}
-          CONFORMANCE: ${{ steps.conformance.outputs.json }}
-          APPLICATION: ${{ steps.application.outputs.json }}
-          INSTALLER: ${{ steps.installer.outputs.json }}
-        run: |
-          fail=0
-          for group in UNIT INTEGRATION CONFORMANCE APPLICATION INSTALLER; do
-            json="${!group}"
-            if [ -z "$json" ]; then echo "::error title=$group tests::No report for $group tests."; fail=1; continue; fi
-            tests=$(jq -r '.stats.tests // 0' <<<"$json")
-            failed=$(jq -r '(.stats.tests_fail // 0) + (.stats.tests_error // 0)' <<<"$json")
-            skipped=$(jq -r '.stats.tests_skip // 0' <<<"$json")
-            echo "$group: $tests tests, $failed failed, $skipped skipped"
-            if [ "$tests" = 0 ]; then echo "::error title=$group tests::No $group tests reported."; fail=1; fi
-            if [ "$failed" != 0 ]; then echo "::error title=$group tests::$failed $group test(s) failed."; fail=1; fi
-            if [ "$skipped" != 0 ]; then echo "::error title=$group tests::$skipped $group test(s) were skipped. Skipped tests are not allowed."; fail=1; fi
-          done
-          exit $fail
-
-  # One upload per part, each with its Codecov flag (codecov.yml). Search is off, so only these files are sent.
-  coverage:
-    name: Coverage
-    needs: x64
-    if: ${{ !cancelled() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    strategy:
-      fail-fast: false
-      matrix:
-        target: [cpp, rust, settings]
-    steps:
-      # Checkout gives Codecov the repository layout for path fixing.
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          name: coverage-${{ matrix.target }}
-          path: coverage
-
-      - uses: codecov/codecov-action@v7
-        with:
-          token: ${{ secrets.CODECOV_TOKEN }}
-          files: coverage/${{ matrix.target }}.cobertura.xml
-          disable_search: true
-          flags: ${{ matrix.target }}
-          name: ${{ matrix.target }}
-          # Dependabot pull requests only see Dependabot secrets. Without CODECOV_TOKEN there, Codecov rejects the
-          # upload for a branch of this repository, so a missing token does not fail the job.
-          fail_ci_if_error: ${{ secrets.CODECOV_TOKEN != '' }}
-
-  # Known vulnerabilities in dependencies: NuGet packages of the settings app, and Rust crates
-  # (RustSec advisory database). The C++ engine fetches pinned tags of nlohmann/json and GoogleTest (tests only).
-  # High and critical NuGet findings and any RustSec advisory fail the job.
-  vulnerabilities:
-    name: Vulnerabilities
-    runs-on: windows-latest
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-dotnet@v6
-        with:
-          global-json-file: global.json
-          cache: true
-          cache-dependency-path: '**/packages.lock.json'
-
-      - name: Install Rust toolchain
-        working-directory: src/MagneticBorders/rust
-        run: rustup toolchain install
-
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
-
-      - name: Check NuGet packages
-        run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind nuget
-
-      - name: Check Rust crates
-        if: ${{ !cancelled() }}
-        run: pwsh .github/scripts/check-vulnerabilities.ps1 -Kind rust
-
-  # The Inno Setup installers (x64 and ARM64) of the published C++ and settings builds, attached to the run like the
-  # tester build. They need only the publish jobs, so this runs while the x64 job tests. Not a release: unsigned, and
-  # the artifacts expire after 30 days. The installer test below installs, upgrades, and removes each one.
-  installer:
-    name: Installer
-    needs: publish
-    runs-on: windows-latest
-    timeout-minutes: 20
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: publish-*
-          path: artifacts
-
-      - name: Build installers
-        id: build
-        env:
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: pwsh .github/scripts/installer.ps1 -Install -InputDir artifacts -OutDir artifacts/installer -PullRequest $env:PR -Sha $env:SHA
-
-      - name: Upload x64 installer
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.build.outputs.x64 }}
-          path: artifacts/installer/${{ steps.build.outputs.x64 }}.exe
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Upload ARM64 installer
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.build.outputs.arm64 }}
-          path: artifacts/installer/${{ steps.build.outputs.arm64 }}.exe
-          retention-days: 30
-          if-no-files-found: error
-
-  # Installs, upgrades over a running app, and uninstalls each installer in silent mode (tests/installer). The ARM64
-  # installer runs on an ARM64 runner, the only place it can install.
-  installer-test:
-    name: Installer test (${{ matrix.arch }})
-    needs: installer
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - arch: x64
-            os: windows-latest
-          - arch: arm64
-            os: windows-11-arm
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: MagneticBorders-*-${{ matrix.arch }}-setup
-          path: installer
-          merge-multiple: true
-
-      - name: Install, upgrade, and uninstall
-        run: pwsh tests/installer/installer-smoke.ps1 -InstallerPath (Get-ChildItem installer -Filter '*-setup.exe' | Select-Object -First 1).FullName -JUnitPath artifacts/test-results/installer/installer-${{ matrix.arch }}.xml
-
-      - name: Upload test results
-        if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: test-results-installer-${{ matrix.arch }}
-          path: artifacts/test-results
-          retention-days: 14
-          if-no-files-found: ignore
-
-  # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, attached to the run, plus
-  # the Rust comparison build with the same settings app.
-  # Not a release: nothing is signed and it expires after 30 days. The step that links it from a comment on the pull
-  # request is commented out below, together with the pull-requests: write permission it needs.
-  tester-build:
-    name: Tester build
-    needs: [x64, publish]
-    if: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name == github.repository }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: read
-      # pull-requests: write
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/download-artifact@v8
-        with:
-          pattern: publish-*
-          path: artifacts
-
-      - name: Assemble
-        id: assemble
-        env:
-          PR: ${{ github.event.pull_request.number }}
-          SHA: ${{ github.event.pull_request.head.sha }}
-        run: pwsh .github/scripts/tester-build.ps1 -InputDir artifacts -OutDir tester -PullRequest $env:PR -Sha $env:SHA
-
-      - name: Upload x64
-        id: x64
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.assemble.outputs.x64 }}
-          path: tester/${{ steps.assemble.outputs.x64 }}
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Upload ARM64
-        id: arm64
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.assemble.outputs.arm64 }}
-          path: tester/${{ steps.assemble.outputs.arm64 }}
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Upload Rust x64
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.assemble.outputs.rust_x64 }}
-          path: tester/${{ steps.assemble.outputs.rust_x64 }}
-          retention-days: 30
-          if-no-files-found: error
-
-      - name: Upload Rust ARM64
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.assemble.outputs.rust_arm64 }}
-          path: tester/${{ steps.assemble.outputs.rust_arm64 }}
-          retention-days: 30
-          if-no-files-found: error
-
-      # - name: Comment on the pull request
-      #   uses: actions/github-script@v9
-      #   env:
-      #     X64: ${{ steps.assemble.outputs.x64 }}
-      #     ARM64: ${{ steps.assemble.outputs.arm64 }}
-      #     X64_URL: ${{ steps.x64.outputs.artifact-url }}
-      #     ARM64_URL: ${{ steps.arm64.outputs.artifact-url }}
-      #     RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-      #   with:
-      #     script: |
-      #       const marker = '<!-- tester-build -->';
-      #       const { X64, ARM64, X64_URL, ARM64_URL, RUN_URL } = process.env;
-      #       const body = [
-      #         marker,
-      #         '### Tester build',
-      #         '',
-      #         'Work-in-progress build of this pull request.',
-      #         '',
-      #         `- [${X64}](${X64_URL})`,
-      #         `- [${ARM64}](${ARM64_URL})`,
-      #         '',
-      #         'Unzip it and run `MagneticBorders.exe`. It is not signed, so Windows SmartScreen may ask before it starts.',
-      #         `Downloads need a GitHub sign-in and expire after 30 days. [Workflow run](${RUN_URL})`,
-      #       ].join('\n');
-      #       const { owner, repo } = context.repo;
-      #       const issue_number = context.payload.pull_request.number;
-      #       const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number, per_page: 100 });
-      #       const mine = comments.find(c => c.body && c.body.includes(marker));
-      #       if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
-      #       else await github.rest.issues.createComment({ owner, repo, issue_number, body });
-
-  result:
-    name: CI result
-    needs: [version, lint, x64, publish, arm-smoke, installer, installer-test, test-results, parity, vulnerabilities]
-    if: ${{ always() }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - name: Fail when a required job failed
-        if: ${{ contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') }}
-        shell: bash
-        run: |
-          echo "::error title=CI failed::At least one CI job failed or was cancelled."
-          exit 1
-
-      - name: All jobs passed or were skipped
-        shell: bash
-        run: echo "All CI jobs passed or were skipped because they did not apply."

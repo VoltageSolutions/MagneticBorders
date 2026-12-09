@@ -81,10 +81,14 @@ function Invoke-Test($ctx) {
             unit        = { & $ctest 'unit' @('-E', "($($script:CppIntegration))|($($script:CppConformance))") }
             integration = { & $ctest 'integration' @('-R', $script:CppIntegration) }
             conformance = { & $ctest 'conformance' @('-R', $script:CppConformance) }
-        }) -Discover {
-        $json = ctest --preset release --show-only=json-v1 | Out-String | ConvertFrom-Json
-        $json.tests | ForEach-Object name
-    }
+        })
+}
+
+# Every test the part's tools discover, named as in its result files (the census in eng/tests.ps1).
+function Get-TestDiscovery($ctx) {
+    Initialize-CppEnv $ctx
+    $json = ctest --preset release --show-only=json-v1 | Out-String | ConvertFrom-Json
+    $json.tests | ForEach-Object name
 }
 
 function Get-LineRate($Classes) {
