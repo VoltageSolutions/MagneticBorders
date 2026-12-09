@@ -12,6 +12,7 @@
     build     release build for -Arch, warnings as errors
     test      the unit, integration, and conformance test groups (x64 only); fails on any failed or skipped
               test, or when a discovered test ran in no group or in more than one (eng/tests.ps1)
+    census    after test steps that each ran some of the groups: the summary and the census over all of them
     coverage  tests with coverage; fails below 40 percent line coverage
     publish   release output into artifacts/<target>/<arch>/
     smoke     settings only: starts the published app with --smoke
@@ -65,7 +66,7 @@ $Steps = & $split $Steps
 $Group = & $split $Group
 
 $knownTargets = 'cpp', 'rust', 'settings', 'docs'
-$knownSteps = 'restore', 'lint', 'build', 'test', 'coverage', 'publish', 'smoke'
+$knownSteps = 'restore', 'lint', 'build', 'test', 'census', 'coverage', 'publish', 'smoke'
 foreach ($t in $Target) { if ($t -notin $knownTargets) { throw "Unknown target '$t'. Use one or more of: $($knownTargets -join ', ')." } }
 foreach ($s in $Steps) { if ($s -notin $knownSteps) { throw "Unknown step '$s'. Use one or more of: $($knownSteps -join ', ')." } }
 $knownGroups = 'unit', 'integration', 'conformance'

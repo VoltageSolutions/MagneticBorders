@@ -63,11 +63,15 @@ function Invoke-Test($ctx) {
             }
             integration = { & $nextest 'integration' $script:RustIntegration }
             conformance = { & $nextest 'conformance' $script:RustConformance }
-        }) -Discover {
-        $list = cargo nextest list --workspace --locked --message-format json | Out-String | ConvertFrom-Json -AsHashtable
-        foreach ($suite in $list['rust-suites'].GetEnumerator()) {
-            foreach ($name in $suite.Value['testcases'].Keys) { "$($suite.Key)::$name" }
-        }
+        })
+}
+
+# Every test the part's tools discover, named as in its result files (the census in eng/tests.ps1).
+function Get-TestDiscovery($ctx) {
+    Initialize-RustEnv $ctx -DenyWarnings
+    $list = cargo nextest list --workspace --locked --message-format json | Out-String | ConvertFrom-Json -AsHashtable
+    foreach ($suite in $list['rust-suites'].GetEnumerator()) {
+        foreach ($name in $suite.Value['testcases'].Keys) { "$($suite.Key)::$name" }
     }
 }
 

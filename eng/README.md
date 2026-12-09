@@ -14,6 +14,7 @@ The code behind `build.ps1` at the root of the repo. `build.ps1` is the one way 
 | `lint` | Formatting and static analysis. Read-only: it reports, it never rewrites files. |
 | `build` | Release build for `-Arch`, warnings as errors. |
 | `test` | The unit, integration, and conformance test groups (x64 only; ARM64 is cross-built). `-Group` runs a subset. Results go to `artifacts/test-results/<group>/<target>.xml` (JUnit XML from ctest and cargo-nextest) or `.trx` (the settings app). Every group runs even when another fails; the step then fails on any failed or skipped test. When every group ran, the census also fails the step if a test the tools discover ran in no group or in more than one (`artifacts/test-results/census/<target>.txt`). See `tests.ps1` and the Tests page in the docs. |
+| `census` | The summary and the census over every group's results, after test steps that each ran some of the groups (as CI's Run tests job does). |
 | `coverage` | Tests with coverage, writes `artifacts/coverage/<target>.cobertura.xml`, fails below 40% line coverage. |
 | `publish` | Release output into `artifacts/<target>/<arch>/`. |
 | `smoke` | `settings` only: starts the published app with `--smoke`; it opens the settings window and the flyout, then exits. Fails on a crash (the exception is printed). Opens windows on the desktop, so the watcher runs it only when asked. |

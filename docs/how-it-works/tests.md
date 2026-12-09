@@ -27,13 +27,15 @@ The build watcher takes the same choice as `"groups":["unit","integration"]` in 
 
 Results go to `artifacts/test-results/<group>/<part>.xml` (JUnit XML) or `.trx` (the settings app). The application and installer groups write theirs from the scripts in `tests/` when they get `-JUnitPath`, as CI does.
 
+`./build.ps1 -Steps census` runs the summary and the census on its own, after test steps that each ran some of the groups.
+
 ## What fails the step
 
 - **A failed test.** Every group still runs and writes its results first.
 - **A skipped test.** A test that cannot run in its environment fails instead, with the reason, so a gap in what was tested is never silent.
 - **A census mismatch.** When every group ran, the step lists every test the tools discover (`ctest --show-only`, `cargo nextest list`, and `dotnet test --list-tests`) and compares it with the results. A test that ran in no group, or in more than one, fails the step. The census is in `artifacts/test-results/census/<part>.txt`.
 
-On a pull request, the Test results job publishes the five group checks, then fails when any group has a failed or skipped test, or reported no tests at all. **CI result** depends on it.
+On a pull request, the Run tests job runs the unit and conformance tests of all three parts at once, then the integration tests one part at a time, because they use the real desktop. The census step follows. The Installer (x64) and Installer (ARM64) jobs write the application and installer results. The Report test results job then publishes the five group checks and fails when any group has a failed or skipped test, or reported no tests although the jobs that write it succeeded.
 
 ## Where each group's members are defined
 

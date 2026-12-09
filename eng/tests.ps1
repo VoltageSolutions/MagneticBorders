@@ -12,10 +12,10 @@ function Get-TestResultFile($ctx, [string]$Group, [string]$Extension = 'xml') {
     return Join-Path $dir "$($ctx.Target).$Extension"
 }
 
-# Runs each requested group that the part has. Runners maps a group to a script block that gets the result file
-# (without extension handling: each runner names its own file through Get-TestResultFile). Every group runs even when
-# an earlier one fails; afterwards the summary and, when every group ran, the census decide the step's result.
-function Invoke-TestGroups($ctx, [System.Collections.IDictionary]$Runners, [scriptblock]$Discover) {
+# Runs each requested group that the part has. Runners maps a group to a script block that runs it and writes its result
+# file (Get-TestResultFile). Every group runs even when an earlier one fails; afterwards the summary and, when every
+# group ran, the census decide the step's result. The census lists tests with the part's Get-TestDiscovery function.
+function Invoke-TestGroups($ctx, [System.Collections.IDictionary]$Runners) {
     $failed = [Collections.Generic.List[string]]::new()
     foreach ($group in $script:TestGroups) {
         if (-not $Runners.Contains($group)) { continue }
@@ -32,8 +32,8 @@ function Invoke-TestGroups($ctx, [System.Collections.IDictionary]$Runners, [scri
     $summaryProblem = Show-TestSummary $ctx $results
     $censusProblem = $null
     $allRan = -not ($Runners.Keys | Where-Object { $ctx.Groups -notcontains $_ })
-    if ($Discover -and $allRan) { $censusProblem = Test-Census $ctx $results (& $Discover) }
-    elseif ($Discover) { Write-Host "[$($ctx.Target)] census: skipped, not every group ran" -ForegroundColor DarkGray }
+    if ($allRan) { $censusProblem = Test-Census $ctx $results (Get-TestDiscovery $ctx) }
+    else { Write-Host "[$($ctx.Target)] census: not run here, not every group ran (run the census step after the others)" -ForegroundColor DarkGray }
     $problems = @()
     if ($failed.Count -gt 0) { $problems += "test run failed in: $($failed -join ', ')" }
     if ($summaryProblem) { $problems += $summaryProblem }
@@ -123,4 +123,17 @@ function Test-Census($ctx, $Results, $Discovered) {
     foreach ($t in ($text | Select-Object -Skip 1)) { Write-Host "  $t" -ForegroundColor Red }
     if ($missing.Count -or $duplicated.Count) { return "the census found $($missing.Count) missing and $($duplicated.Count) duplicated tests" }
     return $null
+}
+
+# The census step: after the groups ran in separate test steps (as CI does, to run unit tests of every part at once and
+# integration tests one part at a time), reads every group's results, prints the summary, and runs the census.
+function Invoke-Census($ctx) {
+    if (-not (Get-Command Get-TestDiscovery -CommandType Function -ErrorAction SilentlyContinue)) {
+        Write-Host "[$($ctx.Target)] census: no tests" -ForegroundColor DarkGray
+        return
+    }
+    if ($ctx.Arch -ne 'x64') { Write-Host 'tests run on x64 only; no census'; return }
+    $results = @(Read-PartResults $ctx)
+    $problems = @(Show-TestSummary $ctx $results) + @(Test-Census $ctx $results (Get-TestDiscovery $ctx)) | Where-Object { $_ }
+    if ($problems) { throw ($problems -join '; ') }
 }
