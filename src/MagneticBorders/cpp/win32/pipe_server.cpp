@@ -92,8 +92,10 @@ std::wstring pipe_name() {
     return L"\\\\.\\pipe\\MagneticBorders-" + current_user_sid() + L"-" + std::to_wstring(session);
 }
 
-PipeServer::PipeServer(Handler handler, Warn warn, std::wstring name)
-    : handler_(std::move(handler)), warn_(std::move(warn)), name_(std::move(name)) {
+PipeServer::PipeServer(Handler handler, Warn warn, std::wstring name,
+                       BetweenInstances between_instances)
+    : handler_(std::move(handler)), warn_(std::move(warn)), name_(std::move(name)),
+      between_instances_(std::move(between_instances)) {
     thread_ = std::thread([this] { accept_loop(); });
 }
 
@@ -143,6 +145,8 @@ void PipeServer::accept_loop() {
             Sleep(20);
             continue;
         }
+        // A test can hold the thread here, after the stop check and before the next instance exists.
+        if (!first && between_instances_) between_instances_();
         const HANDLE pipe = CreateNamedPipeW(
             name_.c_str(), PIPE_ACCESS_DUPLEX | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
@@ -165,14 +169,16 @@ void PipeServer::accept_loop() {
             CloseHandle(pipe);
             continue;
         }
-        const std::scoped_lock lock(clients_mu_);
-        auto client = std::make_unique<Client>();
-        Client* c = client.get();
-        c->thread = std::thread([this, pipe, c] {
-            serve_client(pipe, handler_, stopping_);
-            c->done = true;
-        });
-        clients_.push_back(std::move(client));
+        {
+            const std::scoped_lock lock(clients_mu_);
+            auto client = std::make_unique<Client>();
+            Client* c = client.get();
+            c->thread = std::thread([this, pipe, c] {
+                serve_client(pipe, handler_, stopping_);
+                c->done = true;
+            });
+            clients_.push_back(std::move(client));
+        }
     }
 }
 

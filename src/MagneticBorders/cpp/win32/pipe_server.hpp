@@ -41,8 +41,13 @@ public:
     /// Most clients served at the same time; more wait for a free instance.
     static constexpr int kMaxClients = 4;
 
+    /// Runs on the accept thread after its stop check and before it creates the next instance (not the first).
+    /// Tests use it to hold the server in that moment; the engine passes none.
+    using BetweenInstances = std::function<void()>;
+
     /// Starts the accept thread on `name` (pipe_name() by default).
-    explicit PipeServer(Handler handler, Warn warn = {}, std::wstring name = pipe_name());
+    explicit PipeServer(Handler handler, Warn warn = {}, std::wstring name = pipe_name(),
+                        BetweenInstances between_instances = {});
     /// Stops accepting, cancels the clients' I/O until they return, and joins every thread.
     ~PipeServer();
     PipeServer(const PipeServer&) = delete;
@@ -60,6 +65,7 @@ private:
     Handler handler_;
     Warn warn_;
     std::wstring name_;
+    BetweenInstances between_instances_;
     std::atomic<bool> stopping_{false};
     std::mutex clients_mu_;
     std::list<std::unique_ptr<Client>> clients_;

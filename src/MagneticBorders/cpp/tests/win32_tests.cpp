@@ -588,6 +588,42 @@ TEST(Win32Pipe, DestructionEndsAClientThatNeverWrites) {
     EXPECT_EQ(calls.load(), 1);
 }
 
+TEST(Win32Pipe, DestructionNeverWaitsForAConnectionThatWillNotCome) {
+    // Right after a client connects, the server has no free instance until the accept thread creates the next one.
+    // A server destroyed in that moment gets "all pipe instances are busy" for its wake-up client, and the accept
+    // thread then waits in ConnectNamedPipe for a client that never comes. The pause holds the accept thread in that
+    // moment, past its stop check, and the server is destroyed while it is held; destruction must still return.
+    std::atomic<bool> pause{false};
+    std::atomic<bool> held{false};
+    const std::wstring name = test_pipe_name();
+    auto server = std::make_unique<win32::PipeServer>(
+        [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
+        win32::PipeServer::Warn{}, name,
+        [&] {
+            if (!pause) return;
+            held = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        });
+    ASSERT_TRUE(ask(name, "ready"));
+    pause = true;
+    win32::UniqueHandle client;
+    for (int i = 0; i < 40 && !client; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            client = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(client));
+    for (int i = 0; i < 200 && !held; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ASSERT_TRUE(held.load());
+    const auto start = std::chrono::steady_clock::now();
+    server.reset();  // while the accept thread is held between instances
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
 TEST(Win32Pipe, TheNameIsPerUserAndSession) {  // PIPE-001
     const std::wstring sid = win32::current_user_sid();
     ASSERT_FALSE(sid.empty());
