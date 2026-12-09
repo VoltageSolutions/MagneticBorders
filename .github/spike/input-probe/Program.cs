@@ -23,6 +23,9 @@ internal static class Program
         Directory.CreateDirectory(_out);
         Application.SetHighDpiMode(HighDpiMode.PerMonitorV2);
         Application.EnableVisualStyles();
+        if (args.Contains("--resolution")) Env["set_resolution"] = Native.SetResolution(1920, 1080);
+        if (args.Contains("--close-blockers")) Env["closed_windows"] = Native.CloseBlockers();
+        Env["visible_windows"] = Native.VisibleWindows();
         CollectEnvironment();
         Hook.Start();
         _form = new ProbeForm();
@@ -181,7 +184,7 @@ internal static class Program
         File.WriteAllText(Path.Combine(_out, _label + ".json"), JsonSerializer.Serialize(doc, new JsonSerializerOptions { WriteIndented = true }));
         var md = new StringBuilder();
         md.AppendLine($"### {_label}").AppendLine();
-        foreach (var (k, v) in Env) md.AppendLine($"- {k}: `{v}`");
+        foreach (var (k, v) in Env) md.AppendLine($"- {k}: `{(v is IEnumerable<string> l ? string.Join(" ; ", l) : v)}`");
         md.AppendLine().AppendLine("| Probe | Result | Detail |").AppendLine("|---|---|---|");
         foreach (var r in Results) md.AppendLine($"| {r["probe"]} | {((bool)r["ok"]! ? "works" : "FAILS")} | {r["detail"]?.ToString()?.Replace("|", "/").Replace("\n", " ")} |");
         File.WriteAllText(Path.Combine(_out, _label + ".md"), md.ToString());
@@ -313,6 +316,75 @@ internal static class Native
     [DllImport("kernel32.dll")] public static extern uint GetCurrentThreadId();
     [DllImport("kernel32.dll")] public static extern uint WTSGetActiveConsoleSessionId();
     [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr GetModuleHandle(string? name);
+
+    public delegate bool EnumProc(IntPtr h, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool EnumWindows(EnumProc p, IntPtr l);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
+    [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint pid);
+    [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr h, uint m, IntPtr w, IntPtr l);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int ChangeDisplaySettings(ref DEVMODE dm, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern bool EnumDisplaySettings(string? dev, int mode, ref DEVMODE dm);
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    public struct DEVMODE
+    {
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmDeviceName;
+        public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+        public int dmFields, dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+        public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+        [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)] public string dmFormName;
+        public short dmLogPixels;
+        public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags, dmDisplayFrequency;
+        public int dmICMMethod, dmICMIntent, dmMediaType, dmDitherType, dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    }
+
+    public static string SetResolution(int w, int h)
+    {
+        var dm = new DEVMODE { dmSize = (short)Marshal.SizeOf<DEVMODE>() };
+        if (!EnumDisplaySettings(null, -1, ref dm)) return "EnumDisplaySettings failed";
+        dm.dmPelsWidth = w; dm.dmPelsHeight = h; dm.dmFields = 0x80000 | 0x100000;
+        return $"ChangeDisplaySettings -> {ChangeDisplaySettings(ref dm, 0)} (0 = ok)";
+    }
+
+    public static List<string> VisibleWindows()
+    {
+        var list = new List<string>();
+        EnumWindows((h, _) =>
+        {
+            if (IsWindowVisible(h) && GetWindowRect(h, out var r) && r.Right > r.Left)
+            {
+                GetWindowThreadProcessId(h, out var pid);
+                string proc; try { proc = Process.GetProcessById((int)pid).ProcessName; } catch { proc = "?"; }
+                var t = WindowText(h);
+                if (!t.EndsWith("\"\"")) list.Add($"{t} [{proc}] {r.Left},{r.Top} {r.Right - r.Left}x{r.Bottom - r.Top}");
+            }
+            return true;
+        }, IntPtr.Zero);
+        return list;
+    }
+
+    /// Closes visible top-level windows of other processes that can sit over the probe, except the shell's.
+    public static List<string> CloseBlockers()
+    {
+        var closed = new List<string>();
+        var self = Environment.ProcessId;
+        var keep = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "explorer", "hosted-compute-agent", "Runner.Listener", "Runner.Worker", "pwsh", "conhost", "TextInputHost", "ShellExperienceHost", "StartMenuExperienceHost", "SearchHost" };
+        EnumWindows((h, _) =>
+        {
+            if (!IsWindowVisible(h)) return true;
+            GetWindowThreadProcessId(h, out var pid);
+            if (pid == self) return true;
+            string proc; try { proc = Process.GetProcessById((int)pid).ProcessName; } catch { return true; }
+            if (keep.Contains(proc)) return true;
+            var t = WindowText(h);
+            if (t.EndsWith("\"\"")) return true;
+            PostMessage(h, 0x0010, IntPtr.Zero, IntPtr.Zero);
+            closed.Add($"{t} [{proc}]");
+            return true;
+        }, IntPtr.Zero);
+        Thread.Sleep(1500);
+        return closed;
+    }
 
     public static string WindowText(IntPtr h) { var s = new StringBuilder(256); GetWindowText(h, s, 256); return $"0x{h:x} \"{s}\""; }
 

@@ -24,7 +24,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        runner: [windows-latest, windows-2025, windows-11-arm]
+        runner: [windows-11-arm]
     steps:
       - uses: actions/checkout@v7
 
@@ -64,6 +64,14 @@ jobs:
           if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host 'probe timed out' }
           Get-Content probe-out/prepared.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
           Get-Content probe-out/prepared.md -ErrorAction SilentlyContinue
+
+      - name: Probe after closing other windows
+        continue-on-error: true
+        run: |
+          $p = Start-Process probe-bin/InputProbe.exe -ArgumentList 'probe-out', 'closed', '--close-blockers', '--resolution' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host 'probe timed out' }
+          Get-Content probe-out/closed.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content probe-out/closed.md -ErrorAction SilentlyContinue
 
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
