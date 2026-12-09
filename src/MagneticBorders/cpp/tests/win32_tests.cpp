@@ -384,12 +384,7 @@ namespace {
 /// A visible top-level window created on this thread under a DPI awareness context, destroyed with the object.
 class DpiWindow {
 public:
-    explicit DpiWindow(DPI_AWARENESS_CONTEXT context) {
-        const DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(context);
-        hwnd_ = CreateWindowExW(0, L"STATIC", L"dpi test", WS_POPUP | WS_VISIBLE, 100, 100, 300,
-                                200, nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
-        if (previous) SetThreadDpiAwarenessContext(previous);
-    }
+    explicit DpiWindow(DPI_AWARENESS_CONTEXT context) : hwnd_(create(context)) {}
     ~DpiWindow() {
         if (hwnd_) DestroyWindow(hwnd_);
     }
@@ -400,7 +395,15 @@ public:
     [[nodiscard]] HWND hwnd() const { return hwnd_; }
 
 private:
-    HWND hwnd_{};
+    static HWND create(DPI_AWARENESS_CONTEXT context) {
+        const DPI_AWARENESS_CONTEXT previous = SetThreadDpiAwarenessContext(context);
+        const HWND hwnd =
+            CreateWindowExW(0, L"STATIC", L"dpi test", WS_POPUP | WS_VISIBLE, 100, 100, 300, 200,
+                            nullptr, nullptr, GetModuleHandleW(nullptr), nullptr);
+        if (previous) SetThreadDpiAwarenessContext(previous);
+        return hwnd;
+    }
+    HWND hwnd_;
 };
 }  // namespace
 
