@@ -23,9 +23,12 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$InstallerPath,
-    [switch]$Force
+    [switch]$Force,
+    # Also write every check as JUnit XML for the Installer Tests report.
+    [string]$JUnitPath
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\common\junit.ps1')
 
 if (-not $Force -and -not $env:CI) {
     throw 'This test installs and removes the app for the current user. Run it on a CI runner or a test machine, or pass -Force.'
@@ -36,6 +39,8 @@ if ((Split-Path $installer -Leaf) -notmatch '^MagneticBorders-(?<version>.+)-(?<
 }
 $version = $Matches['version']
 $arch = $Matches['arch']
+$suite = New-JUnitSuite "installer-$arch"
+$script:Part = 'setup'
 
 $uninstallKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{CCBF5D12-4F34-4F27-84AD-BED380248A79}_is1'
 $runKey = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Run'
@@ -52,8 +57,13 @@ if (Test-Path -LiteralPath $uninstallKey) { throw 'Magnetic Borders is already i
 if (Test-Path -LiteralPath $defaultDir) { throw "$defaultDir already exists; this test would remove it." }
 New-Item -ItemType Directory -Path $root | Out-Null
 
+# One check, reported as one JUnit case named after the part of the test it belongs to.
 function Assert-That([bool]$Condition, [string]$Message) {
-    if (-not $Condition) { throw "FAILED: $Message" }
+    if (-not $Condition) {
+        Add-JUnitCase $suite "$($script:Part): $Message" 'failed' "FAILED: $Message"
+        throw "FAILED: $Message"
+    }
+    Add-JUnitCase $suite "$($script:Part): $Message"
     Write-Host "ok: $Message"
 }
 
@@ -139,6 +149,7 @@ function Start-Engine {
     $p = Start-Process -FilePath $appExe -PassThru
     if (Wait-Until { Test-EnginePipe } 15) { return $p }
     Write-Warning 'The engine did not start on this machine, so the app-running checks are skipped.'
+    Add-JUnitCase $suite "$($script:Part): the installed engine starts" 'skipped' 'The engine did not start within 15 seconds.'
     if (-not $p.HasExited) { $p.Kill() }
     return $null
 }
@@ -146,6 +157,7 @@ function Start-Engine {
 try {
     Write-Host "Installer: $installer (version $version, $arch)"
 
+    $script:Part = 'clean install'
     # 1. Clean install.
     Invoke-Setup
     Assert-That (Test-Path -LiteralPath $appExe) 'MagneticBorders.exe is installed'
@@ -159,6 +171,7 @@ try {
     Assert-That (-not (Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue)) 'no startup entry without the startup task'
     Assert-That (-not (Test-Path -LiteralPath $settingsFile)) 'no settings.json without the startup task'
 
+    $script:Part = 'upgrade'
     # 2. Upgrade over the running app, with the startup task.
     New-Item -ItemType Directory -Force -Path $dataDir | Out-Null
     $oldSettings = '{"schema":1,"enabled":false,"excluded_apps":["a.exe"],"extra":{"list":[1,2]}}'
@@ -179,6 +192,7 @@ try {
         $engine = Start-Engine
     }
 
+    $script:Part = 'uninstall'
     # 3. Uninstall, keeping settings.
     Invoke-Uninstall
     if ($engine) { Assert-That $engine.HasExited 'the uninstaller closed the running app' }
@@ -187,11 +201,13 @@ try {
     Assert-That (-not (Get-ItemProperty -LiteralPath $runKey -Name 'MagneticBorders' -ErrorAction SilentlyContinue)) 'the startup entry is removed'
     Assert-That (Test-Path -LiteralPath $settingsFile) 'settings are kept by a silent uninstall'
 
+    $script:Part = 'uninstall with /PURGEDATA'
     # 4. Uninstall with /PURGEDATA.
     Invoke-Setup
     Invoke-Uninstall @('/PURGEDATA')
     Assert-That (-not (Test-Path -LiteralPath $dataDir)) '/PURGEDATA removes the settings folder'
 
+    $script:Part = 'default folder'
     # 5. The default folder is %LOCALAPPDATA%\Programs\Magnetic Borders, apart from the settings and logs.
     New-Item -ItemType Directory -Force -Path (Join-Path $dataDir 'logs') | Out-Null
     [IO.File]::WriteAllText($settingsFile, '{"schema":1}', [Text.UTF8Encoding]::new($false))
@@ -206,9 +222,12 @@ try {
 }
 catch {
     Show-Log
+    $last = if ($suite.Cases.Count) { $suite.Cases[$suite.Cases.Count - 1] } else { $null }
+    if (-not $last -or $last.Outcome -ne 'failed') { Add-JUnitCase $suite "$($script:Part): runs to the end" 'failed' $_.Exception.Message }
     throw
 }
 finally {
+    Save-JUnit $suite $JUnitPath
     foreach ($p in @(Get-Process -Name 'MagneticBorders', 'MagneticBorders.Settings' -ErrorAction SilentlyContinue)) {
         if ($p.Path -and $p.Path.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) { $p.Kill() }
     }

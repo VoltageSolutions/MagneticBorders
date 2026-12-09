@@ -41,18 +41,33 @@ function Invoke-Build($ctx) {
     Exec { cargo build --release --workspace --locked @targetArgs }
 }
 
+# nextest filtersets by crate: mb-win32 and mb-host run against real Windows, and mb-fixtures runs tests/fixtures.
+$script:RustIntegration = 'package(mb-win32) | package(mb-host)'
+$script:RustConformance = 'package(mb-fixtures)'
+
 function Invoke-Test($ctx) {
     if ($ctx.Arch -ne 'x64') { Write-Host 'Tests run on x64 only; ARM64 is cross-built.'; return }
     Initialize-RustEnv $ctx -DenyWarnings
-    if (Get-Command cargo-nextest -ErrorAction SilentlyContinue) {
-        # nextest writes JUnit XML (profile ci in .config/nextest.toml) for the test report; it skips doc tests.
-        Exec { cargo nextest run --workspace --locked --profile ci }
-        Exec { cargo test --workspace --locked --doc }
-        Copy-Item (Join-Path $ctx.SourceDir 'target\nextest\ci\junit.xml') (Join-Path $ctx.TestResults 'rust.xml') -Force
+    Assert-Tool cargo-nextest 'Run ./build.ps1 -Setup.'
+    # nextest writes JUnit XML (profile ci in .config/nextest.toml), copied to the group's result file after each run.
+    $nextest = { param([string]$Group, [string]$Filter)
+        $junit = Join-Path $ctx.SourceDir 'target\nextest\ci\junit.xml'
+        if (Test-Path -LiteralPath $junit) { Remove-Item -LiteralPath $junit -Force }
+        try { Exec { cargo nextest run --workspace --locked --profile ci -E $Filter } "cargo nextest ($Group)" }
+        finally { if (Test-Path -LiteralPath $junit) { Copy-Item $junit (Get-TestResultFile $ctx $Group) -Force } }
     }
-    else {
-        Write-Host 'cargo-nextest not found (./build.ps1 -Setup installs it); running cargo test without a JUnit report.' -ForegroundColor DarkGray
-        Exec { cargo test --workspace --locked }
+    Invoke-TestGroups $ctx ([ordered]@{
+            unit        = {
+                & $nextest 'unit' "not ($($script:RustIntegration) | $($script:RustConformance))"
+                Exec { cargo test --workspace --locked --doc } 'cargo test --doc'   # doc tests; nextest skips them
+            }
+            integration = { & $nextest 'integration' $script:RustIntegration }
+            conformance = { & $nextest 'conformance' $script:RustConformance }
+        }) -Discover {
+        $list = cargo nextest list --workspace --locked --message-format json | Out-String | ConvertFrom-Json -AsHashtable
+        foreach ($suite in $list['rust-suites'].GetEnumerator()) {
+            foreach ($name in $suite.Value['testcases'].Keys) { "$($suite.Key)::$name" }
+        }
     }
 }
 

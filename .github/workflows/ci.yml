@@ -147,6 +147,8 @@ jobs:
       - name: Build
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps build -Arch x64 -Ci
 
+      # Runs the unit, integration, and conformance groups (eng/tests.ps1). Every group runs and writes its results even
+      # when another fails; the step then fails on any failed or skipped test, and on a census mismatch.
       - name: Test
         run: pwsh ./build.ps1 -Target ${{ matrix.target }} -Steps test -Arch x64 -Ci
 
@@ -177,7 +179,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: test-results-${{ matrix.target }}
-          path: artifacts/test-results/${{ matrix.target }}
+          path: artifacts/test-results
           retention-days: 14
           if-no-files-found: ignore
 
@@ -277,7 +279,16 @@ jobs:
         run: pwsh ./build.ps1 -Target rust -Steps restore,build -Arch x64 -Ci
 
       - name: Compare engine output
-        run: pwsh tests/parity/parity.ps1
+        run: pwsh tests/parity/parity.ps1 -JUnitPath artifacts/test-results/conformance/parity.xml
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-parity
+          path: artifacts/test-results
+          retention-days: 14
+          if-no-files-found: ignore
 
   # Runs the published ARM64 settings app on Windows 11 on ARM, the only place an ARM64 build can start.
   arm-smoke:
@@ -294,12 +305,23 @@ jobs:
           path: artifacts/settings/arm64
 
       - name: Smoke test (ARM64 settings app)
-        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/settings/arm64/MagneticBorders.Settings.exe
+        run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/settings/arm64/MagneticBorders.Settings.exe -JUnitPath artifacts/test-results/application/settings-smoke-arm64.xml
 
-  # One check with the test totals of every part: JUnit XML from C++ (ctest) and Rust (cargo-nextest), TRX from the settings app.
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-arm-smoke
+          path: artifacts/test-results
+          retention-days: 14
+          if-no-files-found: ignore
+
+  # One check per test group, each with the totals of every part that has tests in it (eng/tests.ps1 and the scripts
+  # in tests/): JUnit XML from ctest, cargo-nextest, and tests/common/junit.ps1, and TRX from the settings app. The
+  # gate then fails when any group has a failed or skipped test, or reported no tests at all.
   test-results:
     name: Test results
-    needs: x64
+    needs: [x64, parity, arm-smoke, installer-test]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -311,21 +333,101 @@ jobs:
         with:
           pattern: test-results-*
           path: test-results
+          merge-multiple: true
 
       # check_run needs checks: write, which pull requests from forks do not get.
-      - name: Unit Test Results
+      - name: Unit Tests
+        id: unit
         uses: EnricoMi/publish-unit-test-result-action@v2
         with:
-          check_name: Unit Test Results
-          # Named files only: the coverage step leaves Cobertura XML in the same folders.
+          check_name: Unit Tests
           files: |
-            test-results/**/cpp.xml
-            test-results/**/rust.xml
-            test-results/**/*.trx
+            test-results/unit/*.xml
+            test-results/unit/*.trx
           comment_mode: 'off'
           check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           job_summary: 'true'
           github_retries: '10'
+
+      - name: Integration Tests
+        id: integration
+        if: ${{ !cancelled() }}
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          check_name: Integration Tests
+          files: |
+            test-results/integration/*.xml
+            test-results/integration/*.trx
+          comment_mode: 'off'
+          check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          job_summary: 'true'
+          github_retries: '10'
+
+      - name: Conformance Tests
+        id: conformance
+        if: ${{ !cancelled() }}
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          check_name: Conformance Tests
+          files: test-results/conformance/*.xml
+          comment_mode: 'off'
+          check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          job_summary: 'true'
+          github_retries: '10'
+
+      - name: Application Tests
+        id: application
+        if: ${{ !cancelled() }}
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          check_name: Application Tests
+          files: test-results/application/*.xml
+          comment_mode: 'off'
+          check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          job_summary: 'true'
+          github_retries: '10'
+
+      - name: Installer Tests
+        id: installer
+        if: ${{ !cancelled() }}
+        uses: EnricoMi/publish-unit-test-result-action@v2
+        with:
+          check_name: Installer Tests
+          files: test-results/installer/*.xml
+          comment_mode: 'off'
+          check_run: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          job_summary: 'true'
+          github_retries: '10'
+
+      - name: Census
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: cat test-results/census/*.txt 2>/dev/null | tee -a "$GITHUB_STEP_SUMMARY" || echo "No census files."
+
+      # Every group reports first; this step then fails on any failed or skipped test, or a group without tests.
+      - name: Fail on failed, skipped, or missing tests
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          UNIT: ${{ steps.unit.outputs.json }}
+          INTEGRATION: ${{ steps.integration.outputs.json }}
+          CONFORMANCE: ${{ steps.conformance.outputs.json }}
+          APPLICATION: ${{ steps.application.outputs.json }}
+          INSTALLER: ${{ steps.installer.outputs.json }}
+        run: |
+          fail=0
+          for group in UNIT INTEGRATION CONFORMANCE APPLICATION INSTALLER; do
+            json="${!group}"
+            if [ -z "$json" ]; then echo "::error title=$group tests::No report for $group tests."; fail=1; continue; fi
+            tests=$(jq -r '.stats.tests // 0' <<<"$json")
+            failed=$(jq -r '(.stats.tests_fail // 0) + (.stats.tests_error // 0)' <<<"$json")
+            skipped=$(jq -r '.stats.tests_skip // 0' <<<"$json")
+            echo "$group: $tests tests, $failed failed, $skipped skipped"
+            if [ "$tests" = 0 ]; then echo "::error title=$group tests::No $group tests reported."; fail=1; fi
+            if [ "$failed" != 0 ]; then echo "::error title=$group tests::$failed $group test(s) failed."; fail=1; fi
+            if [ "$skipped" != 0 ]; then echo "::error title=$group tests::$skipped $group test(s) were skipped. Skipped tests are not allowed."; fail=1; fi
+          done
+          exit $fail
 
   # One upload per part, each with its Codecov flag (codecov.yml). Search is off, so only these files are sent.
   coverage:
@@ -453,7 +555,16 @@ jobs:
           merge-multiple: true
 
       - name: Install, upgrade, and uninstall
-        run: pwsh tests/installer/installer-smoke.ps1 -InstallerPath (Get-ChildItem installer -Filter '*-setup.exe' | Select-Object -First 1).FullName
+        run: pwsh tests/installer/installer-smoke.ps1 -InstallerPath (Get-ChildItem installer -Filter '*-setup.exe' | Select-Object -First 1).FullName -JUnitPath artifacts/test-results/installer/installer-${{ matrix.arch }}.xml
+
+      - name: Upload test results
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: test-results-installer-${{ matrix.arch }}
+          path: artifacts/test-results
+          retention-days: 14
+          if-no-files-found: ignore
 
   # A work-in-progress build for testers: the C++ app and the settings app for x64 and ARM64, attached to the run, plus
   # the Rust comparison build with the same settings app.
