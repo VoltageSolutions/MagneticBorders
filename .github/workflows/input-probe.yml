@@ -1,0 +1,71 @@
+name: Input probe (experiment)
+
+# Throwaway experiment, not for merging: which real mouse input do hosted runners deliver?
+# Each job runs .github/spike/input-probe twice: as the runner starts, and after the preparation
+# GameControllerForZwift's UI tests use (Developer Mode and a 1920x1080 resolution).
+on:
+  pull_request:
+    paths:
+      - '.github/spike/**'
+      - '.github/workflows/input-probe.yml'
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  probe:
+    name: Probe (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [windows-latest, windows-2025, windows-11-arm]
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build the probe
+        run: dotnet publish .github/spike/input-probe/InputProbe.csproj -c Release -o probe-bin
+
+      - name: Session details
+        continue-on-error: true
+        run: |
+          whoami
+          query user 2>&1
+          Get-Process -Name explorer, winlogon, LogonUI -ErrorAction SilentlyContinue | Format-Table Name, Id, SessionId
+          Get-CimInstance Win32_VideoController | Format-Table Name, CurrentHorizontalResolution, CurrentVerticalResolution
+
+      - name: Probe as the runner starts
+        continue-on-error: true
+        run: |
+          $p = Start-Process probe-bin/InputProbe.exe -ArgumentList 'probe-out', 'as-started' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host 'probe timed out' }
+          Get-Content probe-out/as-started.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - name: Prepare like GameControllerForZwift
+        continue-on-error: true
+        run: |
+          reg add HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock /t REG_DWORD /f /v AllowDevelopmentWithoutDevLicense /d 1
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force; 'Set-DisplayResolution ok' } catch { "Set-DisplayResolution failed: $_" }
+
+      - name: Probe after preparation
+        continue-on-error: true
+        run: |
+          $p = Start-Process probe-bin/InputProbe.exe -ArgumentList 'probe-out', 'prepared' -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Host 'probe timed out' }
+          Get-Content probe-out/prepared.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: probe-${{ matrix.runner }}
+          path: probe-out
+          retention-days: 7
