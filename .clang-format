@@ -1,3 +1,4 @@
+# Formatting for the C++ engine (src/MagneticBorders/cpp) and its tests (tests/cpp).
 ---
 Language: Cpp
 BasedOnStyle: LLVM

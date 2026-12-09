@@ -9,7 +9,10 @@ updates:
         patterns: ['*']
 
   - package-ecosystem: nuget
-    directory: /src/MagneticBorders.Settings
+    # The settings app and its tests (tests/settings imports the app's Directory.Packages.props).
+    directories:
+      - /src/MagneticBorders.Settings
+      - /tests/settings
     schedule:
       interval: monthly
     groups:

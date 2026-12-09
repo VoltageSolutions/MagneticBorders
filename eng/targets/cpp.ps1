@@ -27,9 +27,12 @@ function Find-ClangTool([string]$Name) {
     throw "$Name.exe not found. Install the Visual Studio component 'C++ Clang tools for Windows' (Microsoft.VisualStudio.Component.VC.Llvm.Clang) by running ./build.ps1 -Setup."
 }
 
+# The engine's sources and its tests in tests/cpp.
 function Get-CppSources($ctx, [string[]]$Extensions) {
-    foreach ($dir in 'core', 'app', 'win32', 'host', 'fixture-runner', 'tests') {
-        Get-ChildItem -Path (Join-Path $ctx.SourceDir $dir) -Recurse -File |
+    $dirs = @('core', 'app', 'win32', 'host', 'fixture-runner' | ForEach-Object { Join-Path $ctx.SourceDir $_ }) +
+        (Join-Path $ctx.RepoRoot 'tests\cpp')
+    foreach ($dir in $dirs) {
+        Get-ChildItem -Path $dir -Recurse -File |
             Where-Object { $Extensions -contains $_.Extension } | ForEach-Object FullName
     }
 }
@@ -66,9 +69,7 @@ function Invoke-Build($ctx) {
     Exec { cmake --build --preset $preset } "cmake --build --preset $preset"
 }
 
-# ctest names: GoogleTest's Suite.Test, and `fixtures` for the fixture runner over tests/fixtures.
-$script:CppIntegration = '^(Win32[A-Za-z]*|HostSettingsFile)\.'
-$script:CppConformance = '^(fixtures$|Fixtures\.|FixtureCheck\.|FixtureParse\.|FixtureRun\.)'
+# Each test executable in tests/cpp carries its group as a ctest label (tests/cpp/CMakeLists.txt).
 
 function Invoke-Test($ctx) {
     if ($ctx.Arch -ne 'x64') { Write-Host 'tests run on x64 only (ARM64 is cross-built)'; return }
@@ -78,9 +79,9 @@ function Invoke-Test($ctx) {
         Exec { ctest --preset release -j 4 @Filter --output-junit $junit } "ctest ($Group)"
     }
     Invoke-TestGroups $ctx ([ordered]@{
-            unit        = { & $ctest 'unit' @('-E', "($($script:CppIntegration))|($($script:CppConformance))") }
-            integration = { & $ctest 'integration' @('-R', $script:CppIntegration) }
-            conformance = { & $ctest 'conformance' @('-R', $script:CppConformance) }
+            unit        = { & $ctest 'unit' @('-L', '^unit$') }
+            integration = { & $ctest 'integration' @('-L', '^integration$') }
+            conformance = { & $ctest 'conformance' @('-L', '^conformance$') }
         })
 }
 
@@ -115,15 +116,20 @@ function Invoke-Coverage($ctx) {
     $bin = Join-Path $src 'build\debug\bin'
     $tmp = Join-Path $ctx.CoverageDir 'cpp-work'
     New-Item -ItemType Directory -Force $tmp | Out-Null
-    $filters = @('--sources', "$src\*", '--excluded_sources', "$src\tests\*", '--excluded_sources', "$src\fixture-runner\*",
-                 '--excluded_sources', "$src\build\*")
-    $unit = Join-Path $tmp 'unit.cov'
+    # Only the engine's sources count: tests/cpp is outside $src, and the fixture runner and build tree are excluded.
+    $filters = @('--sources', "$src\*", '--excluded_sources', "$src\fixture-runner\*", '--excluded_sources', "$src\build\*")
+    $runs = @()
+    foreach ($exe in 'mb_unit_tests', 'mb_integration_tests', 'mb_conformance_tests') {
+        $cov = Join-Path $tmp "$exe.cov"
+        Exec { & $occ --quiet @filters --export_type "binary:$cov" -- (Join-Path $bin "$exe.exe") } "OpenCppCoverage $exe"
+        $runs += @('--input_coverage', $cov)
+    }
     $fixt = Join-Path $tmp 'fixtures.cov'
-    Exec { & $occ --quiet @filters --export_type "binary:$unit" -- (Join-Path $bin 'mb_tests.exe') } 'OpenCppCoverage mb_tests'
     Exec { & $occ --quiet @filters --export_type "binary:$fixt" -- (Join-Path $bin 'fixture_runner.exe') $ctx.FixturesDir } 'OpenCppCoverage fixture_runner'
+    $runs += @('--input_coverage', $fixt)
 
     $out = Join-Path $ctx.CoverageDir 'cpp.cobertura.xml'
-    Exec { & $occ --quiet @filters --input_coverage $unit --input_coverage $fixt --export_type "cobertura:$out" } 'OpenCppCoverage merge'
+    Exec { & $occ --quiet @filters @runs --export_type "cobertura:$out" } 'OpenCppCoverage merge'
 
     [xml]$x = Get-Content $out
     $classes = @($x.SelectNodes('//class'))
