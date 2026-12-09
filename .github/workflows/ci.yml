@@ -103,9 +103,18 @@ jobs:
         working-directory: src/MagneticBorders/rust
         run: rustup toolchain install
 
-      - uses: taiki-e/install-action@v2
-        with:
-          tool: cargo-audit
+      # A pinned release, downloaded with PowerShell: taiki-e/install-action failed here twice on a bash startup error
+      # of the Windows runner.
+      - name: Install cargo-audit
+        run: |
+          $version = '0.23.0'
+          $zip = Join-Path $env:RUNNER_TEMP 'cargo-audit.zip'
+          $dir = Join-Path $env:RUNNER_TEMP 'cargo-audit'
+          Invoke-WebRequest "https://github.com/rustsec/rustsec/releases/download/cargo-audit/v$version/cargo-audit-x86_64-pc-windows-msvc-v$version.zip" -OutFile $zip
+          Expand-Archive $zip -DestinationPath $dir -Force
+          $exe = Get-ChildItem $dir -Recurse -Filter cargo-audit.exe | Select-Object -First 1
+          if (-not $exe) { throw 'cargo-audit.exe is not in the release archive.' }
+          $exe.DirectoryName | Add-Content -LiteralPath $env:GITHUB_PATH
 
       - parallel:
           - name: Check NuGet packages
