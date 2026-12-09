@@ -7,7 +7,7 @@ set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 set(CMAKE_RUNTIME_OUTPUT_DIRECTORY ${CMAKE_BINARY_DIR}/bin)
 
-option(MB_BUILD_TESTS "Build the unit tests and the fixture runner" ON)
+option(MB_BUILD_TESTS "Build the tests in tests/cpp and the fixture runner" ON)
 option(MB_WARNINGS_AS_ERRORS "Treat compiler warnings as errors" ON)
 option(MB_DETERMINISTIC "Reproducible binaries (/Brepro, /experimental:deterministic)" OFF)
 
@@ -84,33 +84,6 @@ if(MB_BUILD_TESTS)
   target_link_libraries(fixture_runner PRIVATE mb_fixture)
   mb_warnings(fixture_runner)
   mb_link_flags(fixture_runner)
-  set(MB_FIXTURES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/fixtures)
-  add_test(NAME fixtures COMMAND fixture_runner ${MB_FIXTURES_DIR})
-
-  # Unit tests
-  set(INSTALL_GTEST OFF CACHE BOOL "" FORCE)
-  set(gtest_force_shared_crt ON CACHE BOOL "" FORCE)
-  FetchContent_Declare(googletest
-    URL https://github.com/google/googletest/archive/refs/tags/v1.15.2.zip
-    URL_HASH SHA256=f179ec217f9b3b3f3c6e8b02d3e7eda997b49e4ce26d6b235c9053bec9c0bf9f
-    DOWNLOAD_EXTRACT_TIMESTAMP TRUE
-    SYSTEM)
-  FetchContent_MakeAvailable(googletest)
-
-  set(MB_TEST_SOURCES
-    tests/core_tests.cpp tests/attraction_tests.cpp tests/pointer_drag_tests.cpp tests/controller_tests.cpp tests/settings_tests.cpp
-    tests/move_diagnostics_tests.cpp tests/fixture_tests.cpp tests/slow_windows_tests.cpp
-    tests/ui_requests_tests.cpp)
-  if(WIN32)
-    list(APPEND MB_TEST_SOURCES tests/win32_tests.cpp host/settings.cpp)
-  endif()
-  add_executable(mb_tests ${MB_TEST_SOURCES})
-  target_link_libraries(mb_tests PRIVATE mb_app mb_fixture GTest::gtest_main)
-  target_compile_definitions(mb_tests PRIVATE MB_FIXTURES_DIR="${MB_FIXTURES_DIR}")
-  mb_warnings(mb_tests)
-  mb_link_flags(mb_tests)
-  include(GoogleTest)
-  gtest_discover_tests(mb_tests DISCOVERY_MODE PRE_TEST)
 endif()
 
 # Win32 adapters and host
@@ -134,10 +107,6 @@ if(WIN32)
   target_link_libraries(mb_win32 PUBLIC mb_app PRIVATE dwmapi shcore user32 shell32 advapi32)
   mb_warnings(mb_win32)
 
-  if(MB_BUILD_TESTS)
-    target_link_libraries(mb_tests PRIVATE mb_win32)
-  endif()
-
   # assets/icon.ico is copied into the build dir and embedded as the exe icon (resource id 1).
   configure_file(${CMAKE_CURRENT_SOURCE_DIR}/../../common/assets/icon.ico ${CMAKE_BINARY_DIR}/icon.ico COPYONLY)
   set(MB_ICON_PATH ${CMAKE_BINARY_DIR}/icon.ico)
@@ -155,4 +124,9 @@ if(WIN32)
   mb_warnings(magnetic_borders)
   mb_link_flags(magnetic_borders)
   install(TARGETS magnetic_borders RUNTIME DESTINATION .)
+endif()
+
+# The tests live in tests/cpp at the root of the repo, one executable per test group (docs/how-it-works/tests.md).
+if(MB_BUILD_TESTS)
+  add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../../../tests/cpp ${CMAKE_BINARY_DIR}/tests)
 endif()

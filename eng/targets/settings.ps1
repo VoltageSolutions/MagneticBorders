@@ -41,32 +41,34 @@ function Invoke-Build($ctx) {
     Exec { dotnet @buildArgs } 'dotnet build'
 }
 
-# Test classes that use real Windows: a named pipe (PipeEngineClientTests) and the registry (RunKeyStartupEntryTests).
-$script:SettingsIntegration = @('PipeEngineClientTests', 'RunKeyStartupEntryTests')
+# The tests live in tests/settings, one project per test group.
+function Get-SettingsTestProject($ctx, [string]$Group) {
+    $name = if ($Group -eq 'unit') { 'UnitTests' } else { 'IntegrationTests' }
+    Join-Path $ctx.RepoRoot "tests\settings\MagneticBorders.Settings.$name\MagneticBorders.Settings.$name.csproj"
+}
 
 function Invoke-Test($ctx) {
     if ($ctx.Arch -ieq 'arm64') { Write-Host 'Tests run on x64 only; skipped.' -ForegroundColor DarkGray; return }
-    $project = 'tests\MagneticBorders.Settings.Tests.csproj'
-    $classes = $script:SettingsIntegration | ForEach-Object { "MagneticBorders.Settings.Tests.$_." }
-    $dotnetTest = { param([string]$Group, [string]$Filter)
+    $dotnetTest = { param([string]$Group)
         $trx = Get-TestResultFile $ctx $Group 'trx'
-        $testArgs = @('test', $project, '-c', 'Release', '-p:Platform=x64', '--no-restore', '--filter', $Filter,
+        $testArgs = @('test', (Get-SettingsTestProject $ctx $Group), '-c', 'Release', '-p:Platform=x64', '--no-restore',
             '--results-directory', (Split-Path $trx), '--logger', "trx;LogFileName=$(Split-Path $trx -Leaf)")
         Exec { dotnet @testArgs } "dotnet test ($Group)"
     }
     Invoke-TestGroups $ctx ([ordered]@{
-            unit        = { & $dotnetTest 'unit' (($classes | ForEach-Object { "FullyQualifiedName!~$_" }) -join '&') }
-            integration = { & $dotnetTest 'integration' (($classes | ForEach-Object { "FullyQualifiedName~$_" }) -join '|') }
+            unit        = { & $dotnetTest 'unit' }
+            integration = { & $dotnetTest 'integration' }
         })
 }
 
 # Every test the part's tools discover, named as in its result files (the census in eng/tests.ps1).
 function Get-TestDiscovery($ctx) {
-    $project = 'tests\MagneticBorders.Settings.Tests.csproj'
-    # xUnit lists each test as Namespace.Class.Method, with the arguments of a Theory row in parentheses.
-    $listed = dotnet test $project -c Release -p:Platform=x64 --no-restore --list-tests
-    if ($LASTEXITCODE -ne 0) { throw 'dotnet test --list-tests failed' }
-    $listed | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { ($_.Trim() -split '\(', 2)[0] }
+    foreach ($group in 'unit', 'integration') {
+        # xUnit lists each test as Namespace.Class.Method, with the arguments of a Theory row in parentheses.
+        $listed = dotnet test (Get-SettingsTestProject $ctx $group) -c Release -p:Platform=x64 --no-restore --list-tests
+        if ($LASTEXITCODE -ne 0) { throw "dotnet test --list-tests failed ($group)" }
+        $listed | Where-Object { $_ -match '^\s{4}\S' } | ForEach-Object { ($_.Trim() -split '\(', 2)[0] }
+    }
 }
 
 # Starts the published app with --smoke: it opens the settings window and the flyout, then exits. Run after publish.
@@ -83,9 +85,12 @@ function Invoke-Coverage($ctx) {
     if ($ctx.Arch -ieq 'arm64') { Write-Host 'Coverage runs on x64 only; skipped.' -ForegroundColor DarkGray; return }
     $raw = Join-Path $ctx.TestWork 'coverage-raw'
     if (Test-Path $raw) { Remove-Item $raw -Recurse -Force }
-    $testArgs = @('test', 'tests\MagneticBorders.Settings.Tests.csproj', '-c', 'Release', '-p:Platform=x64', '--no-restore',
-        '--collect:XPlat Code Coverage', '--settings', 'tests\coverage.runsettings', '--results-directory', $raw)
-    Exec { dotnet @testArgs } 'dotnet test (coverage)'
+    $runSettings = Join-Path $ctx.RepoRoot 'tests\settings\coverage.runsettings'
+    foreach ($group in 'unit', 'integration') {
+        $testArgs = @('test', (Get-SettingsTestProject $ctx $group), '-c', 'Release', '-p:Platform=x64', '--no-restore',
+            '--collect:XPlat Code Coverage', '--settings', $runSettings, '--results-directory', $raw)
+        Exec { dotnet @testArgs } "dotnet test (coverage, $group)"
+    }
 
     Push-Location $ctx.RepoRoot
     try {

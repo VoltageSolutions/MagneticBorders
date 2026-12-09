@@ -1,4 +1,5 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Unit tests of the settings app: no OS state outside a temporary folder (docs/how-it-works/tests.md). -->
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsPackable>false</IsPackable>
@@ -13,6 +14,6 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\core\MagneticBorders.Settings.Core.csproj" />
+    <ProjectReference Include="..\..\..\src\MagneticBorders.Settings\core\MagneticBorders.Settings.Core.csproj" />
   </ItemGroup>
 </Project>
