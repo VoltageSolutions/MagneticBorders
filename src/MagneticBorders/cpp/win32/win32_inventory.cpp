@@ -2,6 +2,7 @@
 #include "win32_inventory.hpp"
 
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 
 #include <string>
 
@@ -112,6 +113,12 @@ BOOL CALLBACK enum_proc(HWND h, LPARAM lp) {
 
 }  // namespace
 
+UINT monitor_dpi(HMONITOR monitor) {
+    UINT dpi_x = 0;
+    UINT dpi_y = 0;
+    return SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y)) ? dpi_x : 0;
+}
+
 Snapshot Win32Inventory::snapshot(WindowId dragged) {
     Snapshot snap;
     const HWND dh = to_hwnd(dragged);
@@ -122,7 +129,9 @@ Snapshot Win32Inventory::snapshot(WindowId dragged) {
         snap.work_area = {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom};
     }
     EnumDisplayMonitors(nullptr, nullptr, monitor_proc, reinterpret_cast<LPARAM>(&snap.work_areas));
-    const UINT dpi = GetDpiForWindow(dh);
+    // The monitor's DPI, not the window's: a DPI-unaware or system-aware window reports 96 or the system DPI
+    // wherever it is, while distances are scaled for the monitor it is on (RESIZE-014, SNAP-010).
+    const UINT dpi = dpi_ ? dpi_(mon) : 0;
     snap.dpi_scale = dpi ? dpi / 96.0 : 1.0;
 
     EnumContext ctx{&registry_,   mon, GetCurrentProcessId(), &snap.windows, &snap.stack,

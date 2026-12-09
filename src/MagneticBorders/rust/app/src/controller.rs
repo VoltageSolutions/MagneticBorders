@@ -707,14 +707,17 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
 
     fn on_location_change(&mut self, id: u64) {
         let Some(frame) = self.inventory.frame_of(id) else { return };
-        if matches!(&self.state, State::Classifying(d) if d.id == id) {
+        let classifying = matches!(&self.state, State::Classifying(d) if d.id == id);
+        if classifying {
             if let State::Classifying(d) = std::mem::replace(&mut self.state, State::Ignoring) {
                 self.state = self.classify(&d, frame);
             }
         }
         if matches!(&self.state, State::Moving(m) if m.id == id) {
             if let Some(mut m) = self.take_moving() {
-                if let Mode::Pointer(p) = &mut m.mode {
+                // The report that classified the drag as a move is not observed: the cursor hold starts from the
+                // grip read at the start of the drag (SNAP-079), and lag counts from the next report (SNAP-081).
+                if let (Mode::Pointer(p), false) = (&mut m.mode, classifying) {
                     self.observe_pointer(p, frame);
                     // SNAP-078: when the reports stop, read the window position once more, so a window that landed
                     // off its target and then stood still is still seen twice.
@@ -2012,6 +2015,31 @@ mod tests {
         // pulled in. A grip taken from the late report would put the edge at 445, out of reach.
         assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
         assert!(r.logged("snap hold right=500 target=edge-to-edge"));
+    }
+
+    #[test]
+    fn the_report_that_classifies_a_move_is_not_observed() {
+        // SNAP-081: the window reports 60 px off the grip with the cursor still at the start. Lag counts from the
+        // report after the one that classified the move, as in the C++ build, so one more such report is not lag yet.
+        let mut r = move_rig(true);
+        r.c.on_move_size_start(1);
+        // The first report classifies the move; the second is the first one observed.
+        r.move_to(Rect::new(260, 250, 460, 450));
+        r.move_to(Rect::new(260, 250, 460, 450));
+
+        // Not lagging: the cursor is still held, so the right edge stops 5 px short of window 2 and is pulled in.
+        assert_eq!(r.pointer(395, 260), Some(Point { x: 400, y: 260 }));
+    }
+
+    #[test]
+    fn a_move_lags_after_two_observed_reports_off_the_grip() {
+        // SNAP-081: the same drag with one more report off the grip before the cursor moves
+        let mut r = move_rig(true);
+        r.c.on_move_size_start(1);
+        for _ in 0..3 {
+            r.move_to(Rect::new(260, 250, 460, 450));
+        }
+        assert_eq!(r.pointer(395, 260), None);
     }
 
     /// The window falls 60 px behind the cursor and then further, report after report (SNAP-081).

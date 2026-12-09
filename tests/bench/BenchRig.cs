@@ -174,6 +174,12 @@ namespace MagneticBorders.Bench
         internal static extern uint GetDpiForWindow(IntPtr hwnd);
 
         [DllImport("user32.dll")]
+        internal static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("shcore.dll")]
+        internal static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [DllImport("user32.dll")]
         internal static extern IntPtr MonitorFromPoint(POINT point, uint flags);
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -306,6 +312,14 @@ namespace MagneticBorders.Bench
 
         /// <summary>The DPI Windows reports for the dragged window: 96 for a window that does not support scaling.</summary>
         public int DraggedDpi { get { return (int)Native.GetDpiForWindow(_windows[0]); } }
+
+        /// <summary>The effective DPI of the monitor a window is on (MDT_EFFECTIVE_DPI), or 96 when Windows cannot tell.</summary>
+        private static uint MonitorDpi(IntPtr hwnd)
+        {
+            IntPtr monitor = Native.MonitorFromWindow(hwnd, 2); // MONITOR_DEFAULTTONEAREST
+            uint dpiX, dpiY;
+            return Native.GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) == 0 && dpiX != 0 ? dpiX : 96;
+        }
 
         /// <summary>
         /// When true, Drag does not use the mouse. It announces the start and the end of a resize with NotifyWinEvent
@@ -574,7 +588,9 @@ namespace MagneticBorders.Bench
             Reset();
             Thread.Sleep(60);
 
-            double scale = Math.Max(1.0, Native.GetDpiForWindow(_windows[0]) / 96.0);
+            // The engines scale distances by the DPI of the monitor the window is on, not the DPI the window reports
+            // (RESIZE-014, SNAP-010): a DPI-unaware window reports 96 on a scaled display.
+            double scale = Math.Max(1.0, MonitorDpi(_windows[0]) / 96.0);
             int breakaway = (int)Math.Round(Math.Max(breakawayPx, pullInPx) * scale);
             int over = hold ? Math.Max(2, breakaway / 2) : 2 * breakaway;
 

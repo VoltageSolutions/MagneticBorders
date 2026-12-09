@@ -194,6 +194,25 @@ TEST(Attraction, AReleasedLineStaysBlockedWhenTheNextPositionIsBackInTheZone) { 
     EXPECT_EQ(r.a.snaps(), 1u);
 }
 
+TEST(Attraction, NothingIsHeldOnAnAxisInTheUpdateThatReleasedIt) {  // SNAP-042
+    // Two right edges 30 px apart. Breaking away from the first lands within the pull-in distance of the second
+    // while the top snaps to the work area in the same update, which makes the x axis resolve twice.
+    Rig r({{400, 0, 500, 600}, {430, 0, 530, 600}});
+    EXPECT_EQ(r.step(box(490, 20)), box(500, 20));  // left held on 500
+    EXPECT_EQ(r.step(box(525, 10)),
+              box(525, 0));  // left released, top held on 0, left not held on 530
+    EXPECT_FALSE(r.a.held_x());
+    EXPECT_TRUE(r.a.held_y());
+}
+
+TEST(Attraction, AReleasedAxisCanHoldANewLineInALaterUpdate) {  // SNAP-042
+    Rig r({{400, 0, 500, 600}, {430, 0, 530, 600}});
+    (void)r.step(box(490, 20));
+    (void)r.step(box(525, 10));
+    EXPECT_EQ(r.step(box(526, 10)),
+              box(530, 0));  // 530 was never released, so the next update may hold it
+}
+
 TEST(Attraction, ASlideOffTheEndOfAWindowReleasesAndBlocksTheLineUntilFarAway) {
     // SNAP-035, SNAP-042
     Rig r({kW}, only(false, true));

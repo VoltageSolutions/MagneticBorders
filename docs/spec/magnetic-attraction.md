@@ -15,7 +15,7 @@ Magnetic Borders does not take over the drag. Windows runs the drag and keeps th
 
 ## Distances and speed
 
-All distances are in effective pixels and are scaled by the DPI of the dragged window's monitor, `round(value * dpi / 96)`, like RESIZE-014.
+All distances are in effective pixels and are scaled by the DPI of the dragged window's monitor, `round(value * dpi / 96)`, like RESIZE-014. This is the monitor's effective DPI, not the DPI the window reports: a DPI-unaware window reports 96 on any monitor.
 
 | ID | Rule |
 |---|---|
@@ -84,7 +84,7 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-078 | When two location changes in a row show a held axis off its target, that axis must take the grip they give and the cursor must be put where Windows places the window on the target, while the hook still runs. The axis must not correct again until a location change shows the window on the target, because reports from before the correction show the old position. When the location changes stop, the window position must be read once more after 50 ms, so a window that landed off its target and stands still is still seen twice. Nothing is corrected after the button release. |
 | SNAP-079 | The grip must start from the window's frame and the cursor read together when the drag starts, before a slow window can fall behind the cursor. When the cursor cannot be read then, both must be read when the hook starts. |
 | SNAP-080 | While the cursor moves, a report may change the grip on an axis by at most `max(breakaway / 2, 2)` px, with the breakaway distance after DPI scaling, so a window that lags behind the cursor does not teach its lag. A larger change must count only when a moved window changed size (Windows rescaled it for another monitor's DPI), or, on an axis that is not held, when the cursor stood still on that axis since the report before. A held axis must never take a larger change. |
-| SNAP-081 | When two reports in a row show the window more than twice the breakaway distance (at least 16 px) off the grip, beyond the distance the cursor went since the report before, the window does not follow the cursor. A report of a moved window that changed size does not count (SNAP-080). From then on the drag must hold nothing and learn no grip: the cursor goes where the mouse sends it. |
+| SNAP-081 | When two reports in a row show the window more than `max(2 * breakaway, 16)` px off the grip, with the breakaway distance after DPI scaling, beyond the distance the cursor went since the report before, the window does not follow the cursor. A report of a moved window that changed size does not count (SNAP-080), and neither does the report that classified the drag as a move. From then on the drag must hold nothing and learn no grip: the cursor goes where the mouse sends it. |
 | SNAP-082 | When a drag with the hook ends, and the window did not follow the cursor (SNAP-081) or an edge was held at the end, the window's final frame must be put through a new attraction, with no speed and no history, as if the drag had just reached it. When that moves the window onto a line within the pull-in distance, the window must be moved there once. A window already on its line is not moved. |
 
 ## Logging

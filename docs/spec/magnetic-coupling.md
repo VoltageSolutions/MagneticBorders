@@ -28,7 +28,7 @@ A window is eligible when all of these hold.
 | RESIZE-011 | Rects must be `{left, top, right, bottom}` with right and bottom exclusive. |
 | RESIZE-012 | The mover must convert a frame to a window rect with the border offsets cached at snapshot time. |
 | RESIZE-013 | The process must be Per-Monitor DPI aware V2. |
-| RESIZE-014 | The tolerance must be `round(coupling.tolerance_px * dpi / 96)` for the dragged window's monitor. |
+| RESIZE-014 | The tolerance must be `round(coupling.tolerance_px * dpi / 96)`, where `dpi` is the effective DPI of the dragged window's monitor, not the DPI the window reports. |
 
 ## Classifying a drag
 
