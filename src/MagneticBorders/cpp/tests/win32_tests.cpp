@@ -9,7 +9,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -634,14 +633,10 @@ TEST(Win32Pipe, TheNameIsPerUserAndSession) {  // PIPE-001
 }
 
 TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
-    // Each step is printed, so a test that hangs shows where.
-    const auto progress = [](const char* step) { std::cerr << "[step] " << step << '\n'; };
     const std::wstring name = test_pipe_name();
     win32::PipeServer server([](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
                              {}, name);
-    progress("server started");
     ASSERT_TRUE(ask(name, "ready"));
-    progress("server answered");
     win32::UniqueHandle client;
     for (int i = 0; i < 40 && !client; ++i) {
         const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE | READ_CONTROL, 0,
@@ -652,7 +647,6 @@ TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     ASSERT_TRUE(static_cast<bool>(client));
-    progress("client connected with READ_CONTROL");
     // Compared as SIDs: SDDL text may print a well-known account as an alias (the runner's built-in Administrator is
     // "LA"). The owner stays the user on the elevated CI runner too.
     PSID owner = nullptr;
@@ -662,7 +656,6 @@ TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
                               OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
                               nullptr, &dacl, nullptr, &sd),
               static_cast<DWORD>(ERROR_SUCCESS));
-    progress("security read");
     PSID me = nullptr;
     ASSERT_TRUE(ConvertStringSidToSidW(win32::current_user_sid().c_str(), &me));
     EXPECT_TRUE(EqualSid(owner, me));
@@ -680,7 +673,6 @@ TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
     EXPECT_NE(control & SE_DACL_PROTECTED, 0);
     LocalFree(me);
     LocalFree(sd);
-    progress("checks done; destroying the client and the server");
 }
 
 TEST(Win32Pipe, AClientThatNeverReadsDoesNotStallThePipe) {  // R-01
