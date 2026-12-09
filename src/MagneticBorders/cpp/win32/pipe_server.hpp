@@ -41,13 +41,20 @@ public:
     /// Most clients served at the same time; more wait for a free instance.
     static constexpr int kMaxClients = 4;
 
-    /// Runs on the accept thread after its stop check and before it creates the next instance (not the first).
-    /// Tests use it to hold the server in that moment; the engine passes none.
-    using BetweenInstances = std::function<void()>;
+    /// Places where tests hold or steer the server. The engine passes none.
+    struct Hooks {
+        /// Runs on the accept thread after its stop check and before it creates the next instance (not the first).
+        std::function<void()> between_instances;
+        /// Runs on a client thread after a reply is written and before it is flushed.
+        std::function<void()> before_flush;
+        /// The SID the pipe's owner and DACL are built from; current_user_sid() when not set.
+        std::function<std::wstring()> user_sid;
+    };
 
-    /// Starts the accept thread on `name` (pipe_name() by default).
+    /// Starts the accept thread on `name` (pipe_name() by default). When the user-only security descriptor cannot be
+    /// built, the thread warns once and creates no pipe (PIPE-002).
     explicit PipeServer(Handler handler, Warn warn = {}, std::wstring name = pipe_name(),
-                        BetweenInstances between_instances = {});
+                        Hooks hooks = {});
     /// Sets the stop event and joins every thread.
     ~PipeServer();
     PipeServer(const PipeServer&) = delete;
@@ -67,7 +74,7 @@ private:
     Handler handler_;
     Warn warn_;
     std::wstring name_;
-    BetweenInstances between_instances_;
+    Hooks hooks_;
     /// Manual-reset event, set once by the destructor.
     UniqueHandle stop_;
     std::mutex clients_mu_;

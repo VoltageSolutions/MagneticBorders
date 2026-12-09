@@ -523,18 +523,19 @@ fn user_only_descriptor() -> Option<PSECURITY_DESCRIPTOR> {
 }
 
 /// Accepts clients on the control pipe, serving each on a thread of its own, at most `MAX_PIPE_CLIENTS` at a time.
-/// When the pipe cannot be created it warns once and tries again every 200 ms.
-fn pipe_thread(name: &str, sink: &Arc<dyn Sink>) {
+/// When the pipe cannot be created it warns once and tries again every 200 ms. When `descriptor` cannot build the
+/// user-only security descriptor it warns and returns: the pipe stays off rather than open to others (PIPE-002).
+fn pipe_thread(name: &str, sink: &Arc<dyn Sink>, descriptor: fn() -> Option<PSECURITY_DESCRIPTOR>) {
     let name = wide(name);
-    let descriptor = user_only_descriptor();
-    if descriptor.is_none() {
-        sink.warn("pipe: could not build the user-only security descriptor; using the default".to_string());
-    }
-    let sa = descriptor.map(|sd| SECURITY_ATTRIBUTES {
+    let Some(sd) = descriptor() else {
+        sink.warn("pipe: could not build the user-only security descriptor; the control pipe is off".to_string());
+        return;
+    };
+    let sa = SECURITY_ATTRIBUTES {
         nLength: std::mem::size_of::<SECURITY_ATTRIBUTES>() as u32,
         lpSecurityDescriptor: sd.0,
         bInheritHandle: false.into(),
-    });
+    };
     let active = Arc::new(AtomicUsize::new(0));
     let mut first = true;
     let mut warned = false;
@@ -553,7 +554,7 @@ fn pipe_thread(name: &str, sink: &Arc<dyn Sink>) {
                 65536,
                 65536,
                 0,
-                sa.as_ref().map(std::ptr::from_ref),
+                Some(std::ptr::from_ref(&sa)),
             )
         };
         if h.is_invalid() {
@@ -625,7 +626,9 @@ impl Tray {
             add_icon(hwnd);
             let raw = hwnd.0 as usize;
             std::thread::spawn(move || watch_thread(&data_dir, &WindowSink(raw), WATCH_RETRY));
-            std::thread::spawn(move || pipe_thread(&pipe_name(), &(Arc::new(WindowSink(raw)) as Arc<dyn Sink>)));
+            std::thread::spawn(move || {
+                pipe_thread(&pipe_name(), &(Arc::new(WindowSink(raw)) as Arc<dyn Sink>), user_only_descriptor);
+            });
             Ok(Tray { hwnd })
         }
     }
@@ -720,7 +723,7 @@ mod tests {
         let recorder = Arc::new(Recorder::default());
         let sink: Arc<dyn Sink> = recorder.clone();
         let name = name.to_string();
-        std::thread::spawn(move || pipe_thread(&name, &sink));
+        std::thread::spawn(move || pipe_thread(&name, &sink, user_only_descriptor));
         recorder
     }
 
@@ -773,6 +776,19 @@ mod tests {
         assert!(eventually(|| second.warned("pipe: could not create the control pipe") == 1));
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(second.warned("pipe: could not create the control pipe"), 1);
+    }
+
+    #[test]
+    fn without_a_user_only_descriptor_the_pipe_stays_off() {
+        // PIPE-002: a pipe with the default DACL would be open to others, so there is none.
+        let name = test_pipe("no-descriptor");
+        let recorder = Arc::new(Recorder::default());
+        let sink: Arc<dyn Sink> = recorder.clone();
+        let thread_name = name.clone();
+        let thread = std::thread::spawn(move || pipe_thread(&thread_name, &sink, || None));
+        assert!(eventually(|| thread.is_finished()));
+        assert_eq!(recorder.warned("pipe: could not build the user-only security descriptor"), 1);
+        assert_eq!(pipe_request_to(&name, "status"), None);
     }
 
     #[test]

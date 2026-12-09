@@ -65,6 +65,7 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `EngineStatus` | struct | `app/pipe_protocol.hpp` | Status snapshot for the `status` command. | `EngineApp::status` |
 | `PipeAction`, `PipeReply` | enum, struct | `app/pipe_protocol.hpp` | `PipeAction` is `None`, `Reload`, or `Quit`. `PipeReply` is the reply line plus the action the host must run. | `EngineApp::handle_pipe` |
 | `handle_pipe_request` | free function | `app/pipe_protocol.cpp` | Pure command parser and reply builder. | `EngineApp` |
+| `UiRequest`, `UiRequests` | struct, class | `app/ui_requests.hpp` | Hands a pipe request to the UI thread and waits up to a timeout for the answer. `close()` ends every waiting and later request at once. | `EngineApp` |
 
 ## win32
 
@@ -99,7 +100,6 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `EngineOptions`, `kEngineId` | struct, constant | `host/engine_app.hpp` | Command-line options and the build id `cpp`. | `main` |
 | `run_engine` | free function | `host/engine_app.hpp` | Builds `EngineApp`, runs the loop, shows a message box on a fatal error. | `EngineApp` |
 | `EngineApp` | class | `host/engine_app.cpp` | Composition root and `MessageHandler`. Owns every adapter and the controller. | everything |
-| `PipeJob` | struct | `host/engine_app.cpp` | A pipe request handed from the pipe thread to the UI thread. | `PipeServer`, `EngineApp` |
 | `read_settings_file`, `write_settings_file` | free functions | `host/settings.cpp` | Read the raw `settings.json` text; write it through a temp file and `MoveFileExW`, so a reader never sees half a file. | `EngineApp` |
 
 ## fixture-runner
@@ -151,9 +151,9 @@ This section traces a right-edge resize of window A with window B coupled on its
 **Pipe.**
 
 1. `PipeServer` runs an accept thread on the pipe named by `pipe_name()`, owned by and open to the current user only, and one thread per client, at most four at a time. Each request is one JSON line. On destruction it cancels the clients' blocking I/O and joins their threads.
-2. Its handler is `EngineApp::serve`. On the pipe thread, `serve` builds a `PipeJob`, posts `kMsgPipeRequest` to the message window, and waits up to 500 ms. On timeout the client gets `{"ok":false,"error":"timeout"}`.
+2. Its handler is `EngineApp::serve`. On the pipe thread, `serve` asks `UiRequests`, which posts `kMsgPipeRequest` to the message window and waits up to 500 ms. On timeout the client gets `{"ok":false,"error":"timeout"}`.
 3. On the UI thread, `on_message` calls `handle_pipe`, which builds an `EngineStatus` with `status()` and calls the pure `handle_pipe_request`.
-4. `handle_pipe` performs the returned `PipeAction`: `reload_settings(false)` for `Reload`, nothing for `None`, and for `Quit` only a log line. `on_message` stores the reply and whether it was a quit, and wakes the pipe thread through the condition variable. For a quit, the pipe thread writes and flushes the reply, then posts `kMsgPipeQuit`, and the UI thread calls `PostQuitMessage` (PIPE-014).
+4. `handle_pipe` performs the returned `PipeAction`: `reload_settings(false)` for `Reload`, nothing for `None`, and for `Quit` only a log line. `on_message` hands the reply and whether it was a quit to `UiRequests::answer`, which wakes the pipe thread. When the message loop ends, `UiRequests::close` answers every waiting request with the timeout reply at once. For a quit, the pipe thread writes and flushes the reply, then posts `kMsgPipeQuit`, and the UI thread calls `PostQuitMessage` (PIPE-014).
 5. A second instance uses `pipe_request` in `main.cpp` to send `status` before it shows its "already running" message.
 
 **Notification area menu and the Enabled switch.** `on_tray` opens the flyout on a left click (`launch_settings_app(L"--flyout")`) and calls `show_menu` otherwise. `show_menu` builds the menu: a grayed header, a checkable **Enabled** item (`kMenuEnabled`, checked when `settings_.enabled` is true), **Settings**, a separator, and **Exit**. Choosing Enabled calls `toggle_enabled`. It reads the file with `read_settings_file`, flips the key with `with_enabled`, and writes it back with `write_settings_file`. The settings watcher then reloads it like any other edit, so the tray, the flyout, and the settings window all flip the same saved `enabled` key. The tooltip adds "disabled" when it is off. There is no pause.
