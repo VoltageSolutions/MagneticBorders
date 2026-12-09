@@ -38,7 +38,7 @@ Another process's `WM_GETMINMAXINFO` cannot be read reliably, so each engine lea
 
 ## D-009: Background engines plus one shared WinUI 3 settings app
 
-This mirrors PowerToys: a small native runner owns the notification area icon and hooks, and a separate WinUI 3 app owns all UI. The engines and the settings app share `settings.json` (watched for live changes) and the named pipe `\\.\pipe\MagneticBorders` (status and commands). One UI serves whichever engine is running. WinUI 3 rather than WPF because PowerToys uses it and it supports Native AOT.
+This mirrors PowerToys: a small native runner owns the notification area icon and hooks, and a separate WinUI 3 app owns all UI. The engines and the settings app share `settings.json` (watched for live changes) and a named pipe per user and session (status and commands). One UI serves whichever engine is running. WinUI 3 rather than WPF because PowerToys uses it and it supports Native AOT.
 
 ## D-010: Not a Windows service
 

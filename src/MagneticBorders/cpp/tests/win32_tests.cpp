@@ -1,8 +1,11 @@
 // GoogleTest cases for the Win32 adapters and the host settings file helpers (Windows only).
 // LOCALAPPDATA points at a temporary folder for the whole run, so no test touches the user's data.
+#include <aclapi.h>
 #include <gtest/gtest.h>
+#include <sddl.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <filesystem>
 #include <fstream>
@@ -345,6 +348,27 @@ TEST(Win32SettingsWatcher, PostsAMessageWhenTheFolderChanges) {
     EXPECT_TRUE(pump_until([&] { return recorder.saw(WM_APP + 7); }));
 }
 
+TEST(Win32SettingsWatcher, WarnsOnceAndRetriesWhenTheFolderCannotBeWatched) {  // CFG-030
+    Recorder recorder;
+    win32::MessageWindow window{recorder};
+    const auto dir = win32::data_dir() / L"watched-later";
+    std::error_code ec;
+    fs::remove_all(dir, ec);
+    std::atomic<int> warnings{0};
+    win32::SettingsWatcher watcher{dir, window.hwnd(), WM_APP + 8,
+                                   [&](const std::string& m) {
+                                       if (m.starts_with("settings: could not watch")) ++warnings;
+                                   },
+                                   50};
+    std::this_thread::sleep_for(std::chrono::milliseconds(200));
+    EXPECT_EQ(warnings.load(), 1);
+    fs::create_directories(dir);
+    // Once the folder exists the watcher starts and posts once for changes it may have missed.
+    EXPECT_TRUE(pump_until([&] { return recorder.saw(WM_APP + 8); }));
+    fs::remove_all(dir,
+                   ec);  // may fail while the watcher holds the folder; data_dir is a test folder
+}
+
 TEST(Win32Inventory, SnapshotOfTheDesktopHasAPositiveDpiScale) {
     win32::WindowRegistry registry({});
     win32::Win32Inventory inventory{registry};
@@ -424,17 +448,175 @@ TEST(Win32SystemDiagnostics, ReportsSystemAndMonitorLines) {
     EXPECT_TRUE(log.lines[0].starts_with("diag: system os_build="));
 }
 
-TEST(Win32Pipe, ServerAnswersRequestLines) {
-    if (win32::pipe_request(R"({"cmd":"status"})", 50))
-        GTEST_SKIP() << "an engine is already running";
-    win32::PipeServer server([](const std::string& line) { return "echo:" + line; });
+namespace {
+/// A pipe name of its own for each test, so a running engine or another test cannot answer.
+std::wstring test_pipe_name() {
+    static std::atomic<int> n{0};
+    return L"\\\\.\\pipe\\MagneticBordersTest-" + std::to_wstring(GetCurrentProcessId()) + L"-" +
+           std::to_wstring(n++);
+}
+
+/// Asks `name` until the server answers (its accept thread may still be starting).
+std::optional<std::string> ask(const std::wstring& name, const std::string& line) {
     std::optional<std::string> reply;
     for (int i = 0; i < 40 && !reply; ++i) {
-        reply = win32::pipe_request("hi", 250);
+        reply = win32::pipe_request(line, 250, name);
         if (!reply) std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
+    return reply;
+}
+}  // namespace
+
+TEST(Win32Pipe, ServerAnswersRequestLines) {
+    const std::wstring name = test_pipe_name();
+    win32::PipeServer server(
+        [](const std::string& line) { return win32::PipeServer::Reply{"echo:" + line, {}}; }, {},
+        name);
+    const auto reply = ask(name, "hi");
     ASSERT_TRUE(reply);
     EXPECT_EQ(*reply, "echo:hi");
+}
+
+TEST(Win32Pipe, TheAfterActionRunsOnceTheReplyIsWritten) {  // PIPE-014
+    const std::wstring name = test_pipe_name();
+    std::atomic<int> after{0};
+    win32::PipeServer server(
+        [&](const std::string&) { return win32::PipeServer::Reply{"bye", [&] { ++after; }}; }, {},
+        name);
+    const auto reply = ask(name, R"({"cmd":"quit"})");
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(*reply, "bye");
+    for (int i = 0; i < 100 && after == 0; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(10));
+    EXPECT_EQ(after.load(), 1);
+}
+
+TEST(Win32Pipe, DestructionEndsAClientThatNeverWrites) {
+    const std::wstring name = test_pipe_name();
+    std::atomic<int> calls{0};
+    auto server = std::make_unique<win32::PipeServer>(
+        [&](const std::string&) {
+            ++calls;
+            return win32::PipeServer::Reply{"x", {}};
+        },
+        win32::PipeServer::Warn{}, name);
+    ASSERT_TRUE(ask(name, "ready"));
+    // A client that connects and sends nothing keeps its server thread blocked in a read.
+    win32::UniqueHandle idle;
+    for (int i = 0; i < 40 && !idle; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            idle = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(idle));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    const auto start = std::chrono::steady_clock::now();
+    server.reset();  // must cancel the blocked read and join its thread
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+    EXPECT_EQ(calls.load(), 1);
+}
+
+TEST(Win32Pipe, TheNameIsPerUserAndSession) {  // PIPE-001
+    const std::wstring sid = win32::current_user_sid();
+    ASSERT_FALSE(sid.empty());
+    DWORD session = 0;
+    ProcessIdToSessionId(GetCurrentProcessId(), &session);
+    EXPECT_EQ(win32::pipe_name(),
+              L"\\\\.\\pipe\\MagneticBorders-" + sid + L"-" + std::to_wstring(session));
+}
+
+TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
+    const std::wstring name = test_pipe_name();
+    win32::PipeServer server([](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
+                             {}, name);
+    ASSERT_TRUE(ask(name, "ready"));
+    win32::UniqueHandle client;
+    for (int i = 0; i < 40 && !client; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE | READ_CONTROL, 0,
+                                     nullptr, OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            client = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(client));
+    // Compared as SIDs: SDDL text may print a well-known account as an alias (the runner's built-in Administrator is
+    // "LA"). The owner stays the user on the elevated CI runner too.
+    PSID owner = nullptr;
+    PACL dacl = nullptr;
+    PSECURITY_DESCRIPTOR sd = nullptr;
+    ASSERT_EQ(GetSecurityInfo(client.get(), SE_KERNEL_OBJECT,
+                              OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
+                              nullptr, &dacl, nullptr, &sd),
+              static_cast<DWORD>(ERROR_SUCCESS));
+    PSID me = nullptr;
+    ASSERT_TRUE(ConvertStringSidToSidW(win32::current_user_sid().c_str(), &me));
+    EXPECT_TRUE(EqualSid(owner, me));
+    // One allow entry, for the user, and nothing inherited.
+    ASSERT_NE(dacl, nullptr);
+    EXPECT_EQ(dacl->AceCount, 1);
+    void* ace = nullptr;
+    ASSERT_TRUE(GetAce(dacl, 0, &ace));
+    auto* allowed = static_cast<ACCESS_ALLOWED_ACE*>(ace);
+    EXPECT_EQ(allowed->Header.AceType, ACCESS_ALLOWED_ACE_TYPE);
+    EXPECT_TRUE(EqualSid(&allowed->SidStart, me));
+    SECURITY_DESCRIPTOR_CONTROL control = 0;
+    DWORD revision = 0;
+    ASSERT_TRUE(GetSecurityDescriptorControl(sd, &control, &revision));
+    EXPECT_NE(control & SE_DACL_PROTECTED, 0);
+    LocalFree(me);
+    LocalFree(sd);
+}
+
+TEST(Win32Pipe, AClientThatNeverReadsDoesNotStallThePipe) {  // R-01
+    const std::wstring name = test_pipe_name();
+    win32::PipeServer server(
+        [](const std::string& line) { return win32::PipeServer::Reply{"echo:" + line, {}}; }, {},
+        name);
+    ASSERT_TRUE(ask(name, "ready"));
+    win32::UniqueHandle idle;
+    for (int i = 0; i < 40 && !idle; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            idle = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(idle));
+    const std::string request = "status\n";
+    DWORD written = 0;
+    ASSERT_TRUE(WriteFile(idle.get(), request.data(), static_cast<DWORD>(request.size()), &written,
+                          nullptr));
+    // The idle client never reads its reply; another client is still answered.
+    const auto reply = ask(name, "hi");
+    ASSERT_TRUE(reply);
+    EXPECT_EQ(*reply, "echo:hi");
+}
+
+TEST(Win32Pipe, ASecondServerOnTheSameNameWarnsOnceAndKeepsTrying) {  // PIPE-001
+    // Another program holding the name: the server does not take it over, warns once, and keeps trying.
+    const std::wstring name = test_pipe_name();
+    win32::PipeServer first(
+        [](const std::string&) { return win32::PipeServer::Reply{"first", {}}; }, {}, name);
+    ASSERT_TRUE(ask(name, "ready"));
+    std::atomic<int> warnings{0};
+    {
+        win32::PipeServer second(
+            [](const std::string&) { return win32::PipeServer::Reply{"second", {}}; },
+            [&](const std::string& m) {
+                if (m.starts_with("pipe: could not create")) ++warnings;
+            },
+            name);
+        for (int i = 0; i < 100 && warnings == 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        std::this_thread::sleep_for(std::chrono::milliseconds(500));
+        EXPECT_EQ(warnings.load(), 1);
+        EXPECT_EQ(ask(name, "who"), std::optional<std::string>{"first"});
+    }
 }
 
 namespace {
