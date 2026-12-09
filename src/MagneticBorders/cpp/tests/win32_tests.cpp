@@ -176,7 +176,8 @@ TEST(Win32Paths, ExecutablePathExists) { EXPECT_TRUE(fs::exists(win32::exe_path(
 
 TEST(Win32Paths, SettingsAppIsNotLaunchedWhenMissing) {
     // The test executables never have the settings app beside them, so this checks the missing case.
-    ASSERT_FALSE(win32::find_settings_app()) << "a settings app was found next to the test executable";
+    ASSERT_FALSE(win32::find_settings_app())
+        << "a settings app was found next to the test executable";
     EXPECT_FALSE(win32::launch_settings_app(nullptr));
 }
 
