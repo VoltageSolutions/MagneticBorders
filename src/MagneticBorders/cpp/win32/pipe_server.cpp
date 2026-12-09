@@ -3,12 +3,16 @@
 
 #include <sddl.h>
 
+#include <array>
 #include <vector>
 
 namespace mb::win32 {
 namespace {
 
-bool read_line(HANDLE pipe, std::string& pending, std::string& line) {
+/// Reads into `pending` with `read` until it holds a whole line, then moves that line into `line`. False when the
+/// read fails, the other end closes, or a line grows past 1 MiB.
+template <typename Read>
+bool read_line(std::string& pending, std::string& line, const Read& read) {
     for (;;) {
         if (const auto nl = pending.find('\n'); nl != std::string::npos) {
             line = pending.substr(0, nl);
@@ -18,29 +22,84 @@ bool read_line(HANDLE pipe, std::string& pending, std::string& line) {
         }
         char buf[4096];
         DWORD got = 0;
-        if (!ReadFile(pipe, buf, sizeof(buf), &got, nullptr) || got == 0) return false;
+        if (!read(buf, static_cast<DWORD>(sizeof(buf)), got) || got == 0) return false;
         pending.append(buf, got);
         if (pending.size() > (1u << 20)) return false;
     }
 }
 
-void serve_client(HANDLE raw, const PipeServer::Handler& handler,
-                  const std::atomic<bool>& stopping) {
-    UniqueHandle pipe{raw};
+/// True once the stop event is set (or when there is no event to wait on).
+bool stopped(HANDLE stop) { return WaitForSingleObject(stop, 0) != WAIT_TIMEOUT; }
+
+/// One overlapped operation on a pipe: its OVERLAPPED and the manual-reset event that the operation signals.
+class PendingIo {
+public:
+    PendingIo() : event_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) { ov_.hEvent = event_.get(); }
+    PendingIo(const PendingIo&) = delete;
+    PendingIo& operator=(const PendingIo&) = delete;
+    PendingIo(PendingIo&&) = delete;
+    PendingIo& operator=(PendingIo&&) = delete;
+    ~PendingIo() = default;
+
+    /// False when the event could not be created; the operation must not start.
+    [[nodiscard]] bool ready() const { return static_cast<bool>(event_); }
+    [[nodiscard]] OVERLAPPED* get() { return &ov_; }
+
+    /// Finishes an operation that has been started: `started` and `error` are its return value and GetLastError().
+    /// A pending operation is waited for together with `stop`. When `stop` comes first, the operation is cancelled
+    /// and the cancel is waited for, so the OVERLAPPED is free again. True when the operation succeeded.
+    bool finish(HANDLE pipe, HANDLE stop, BOOL started, DWORD error, DWORD& bytes) {
+        if (started) return GetOverlappedResult(pipe, &ov_, &bytes, FALSE) != FALSE;
+        if (error != ERROR_IO_PENDING) return false;
+        const std::array<HANDLE, 2> waits{event_.get(), stop};
+        if (WaitForMultipleObjects(2, waits.data(), FALSE, INFINITE) == WAIT_OBJECT_0)
+            return GetOverlappedResult(pipe, &ov_, &bytes, FALSE) != FALSE;
+        CancelIoEx(pipe, &ov_);
+        GetOverlappedResult(pipe, &ov_, &bytes, TRUE);
+        return false;
+    }
+
+private:
+    OVERLAPPED ov_{};
+    UniqueHandle event_;
+};
+
+/// Reads from an overlapped pipe instance, giving up when `stop` is set.
+bool read_some(HANDLE pipe, HANDLE stop, char* buf, DWORD size, DWORD& got) {
+    PendingIo io;
+    if (!io.ready()) return false;
+    const BOOL started = ReadFile(pipe, buf, size, nullptr, io.get());
+    const DWORD error = GetLastError();
+    return io.finish(pipe, stop, started, error, got);
+}
+
+/// Writes all of `data` to an overlapped pipe instance, giving up when `stop` is set.
+bool write_all(HANDLE pipe, HANDLE stop, const std::string& data) {
+    PendingIo io;
+    if (!io.ready()) return false;
+    const BOOL started =
+        WriteFile(pipe, data.data(), static_cast<DWORD>(data.size()), nullptr, io.get());
+    const DWORD error = GetLastError();
+    DWORD written = 0;
+    return io.finish(pipe, stop, started, error, written) && written == data.size();
+}
+
+void serve_client(HANDLE pipe, HANDLE stop, const PipeServer::Handler& handler) {
+    const auto read = [&](char* buf, DWORD size, DWORD& got) {
+        return read_some(pipe, stop, buf, size, got);
+    };
     std::string pending, line;
-    while (!stopping && read_line(pipe.get(), pending, line)) {
+    while (!stopped(stop) && read_line(pending, line, read)) {
         PipeServer::Reply reply = handler(line);
         reply.line.push_back('\n');
-        DWORD written = 0;
-        const bool ok =
-            WriteFile(pipe.get(), reply.line.data(), static_cast<DWORD>(reply.line.size()),
-                      &written, nullptr) != FALSE;
-        if (ok) FlushFileBuffers(pipe.get());
+        const bool ok = write_all(pipe, stop, reply.line);
+        // FlushFileBuffers has no overlapped form; the destructor cancels it when the client never reads.
+        if (ok) FlushFileBuffers(pipe);
         // PIPE-014: the reply is written and flushed before the engine acts on it, so a quit needs no wait.
         if (reply.after) reply.after();
         if (!ok) break;
     }
-    DisconnectNamedPipe(pipe.get());
+    DisconnectNamedPipe(pipe);
 }
 
 /// Owns a security descriptor from ConvertStringSecurityDescriptorToSecurityDescriptorW.
@@ -92,26 +151,26 @@ std::wstring pipe_name() {
     return L"\\\\.\\pipe\\MagneticBorders-" + current_user_sid() + L"-" + std::to_wstring(session);
 }
 
-PipeServer::PipeServer(Handler handler, Warn warn, std::wstring name)
-    : handler_(std::move(handler)), warn_(std::move(warn)), name_(std::move(name)) {
+PipeServer::PipeServer(Handler handler, Warn warn, std::wstring name,
+                       BetweenInstances between_instances)
+    : handler_(std::move(handler)), warn_(std::move(warn)), name_(std::move(name)),
+      between_instances_(std::move(between_instances)),
+      stop_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {
     thread_ = std::thread([this] { accept_loop(); });
 }
 
 PipeServer::~PipeServer() {
-    stopping_ = true;
-    // Unblock ConnectNamedPipe with a throw-away client.
-    const HANDLE h = CreateFileW(name_.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
-                                 OPEN_EXISTING, 0, nullptr);
-    if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    SetEvent(stop_.get());
+    // The accept thread waits on the stop event in every wait, so it returns.
     if (thread_.joinable()) thread_.join();
-    // The clients may be blocked in a read, a write, or a flush. Cancel that I/O until each thread has seen
-    // stopping_ and returned; a cancel can miss a thread that is between two calls, so it is repeated. The handler
-    // itself returns within its own timeout, so every wait here ends.
+    // The clients return at their next wait. Only a flush cannot wait on the event: cancelling the instance's I/O
+    // ends it, and the cancel is repeated for a flush that starts after it. The handler itself returns within its
+    // own timeout, so every wait here ends.
     while (reap() > 0) {
         {
             const std::scoped_lock lock(clients_mu_);
             for (const auto& c : clients_)
-                if (!c->done) CancelSynchronousIo(c->thread.native_handle());
+                if (!c->done) CancelIoEx(c->pipe.get(), nullptr);
         }
         Sleep(20);
     }
@@ -131,6 +190,11 @@ std::size_t PipeServer::reap() {
 }
 
 void PipeServer::accept_loop() {
+    if (!stop_) {
+        if (warn_) warn_("pipe: could not create the stop event; the control pipe is off");
+        return;
+    }
+    const HANDLE stop = stop_.get();
     LocalDescriptor descriptor;
     const bool secured = user_only_descriptor(descriptor);
     if (!secured && warn_)
@@ -138,38 +202,49 @@ void PipeServer::accept_loop() {
     SECURITY_ATTRIBUTES sa{static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES)), descriptor.sd, FALSE};
     bool first = true;
     bool warned = false;
-    while (!stopping_) {
+    while (!stopped(stop)) {
         if (reap() >= static_cast<std::size_t>(kMaxClients)) {
-            Sleep(20);
+            WaitForSingleObject(stop, 20);
             continue;
         }
-        const HANDLE pipe = CreateNamedPipeW(
-            name_.c_str(), PIPE_ACCESS_DUPLEX | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
+        // A test can hold the thread here, after the stop check and before the next instance exists.
+        if (!first && between_instances_) between_instances_();
+        const HANDLE raw = CreateNamedPipeW(
+            name_.c_str(),
+            PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
             PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, secured ? &sa : nullptr);
-        if (pipe == INVALID_HANDLE_VALUE) {
-            if (stopping_) break;
+        if (raw == INVALID_HANDLE_VALUE) {
             if (!warned && warn_) {
                 warn_("pipe: could not create the control pipe (error " +
                       std::to_string(GetLastError()) + "); retrying");
             }
             warned = true;
-            Sleep(200);
+            WaitForSingleObject(stop, 200);
             continue;
         }
+        UniqueHandle pipe{raw};
         if (warned && warn_) warn_("pipe: created the control pipe");
         warned = false;
         first = false;
-        const BOOL ok = ConnectNamedPipe(pipe, nullptr) || GetLastError() == ERROR_PIPE_CONNECTED;
-        if (!ok || stopping_) {
-            CloseHandle(pipe);
+        PendingIo io;
+        if (!io.ready()) {
+            WaitForSingleObject(stop, 200);
             continue;
         }
+        const BOOL started = ConnectNamedPipe(pipe.get(), io.get());
+        const DWORD error = GetLastError();
+        DWORD unused = 0;
+        // ERROR_PIPE_CONNECTED: the client connected between CreateNamedPipeW and ConnectNamedPipe.
+        const bool connected = (!started && error == ERROR_PIPE_CONNECTED) ||
+                               io.finish(pipe.get(), stop, started, error, unused);
+        if (!connected || stopped(stop)) continue;
         const std::scoped_lock lock(clients_mu_);
         auto client = std::make_unique<Client>();
         Client* c = client.get();
-        c->thread = std::thread([this, pipe, c] {
-            serve_client(pipe, handler_, stopping_);
+        c->pipe = std::move(pipe);
+        c->thread = std::thread([this, c, stop] {
+            serve_client(c->pipe.get(), stop, handler_);
             c->done = true;
         });
         clients_.push_back(std::move(client));
@@ -187,7 +262,10 @@ std::optional<std::string> pipe_request(const std::string& request_line, DWORD t
     if (!WriteFile(pipe.get(), msg.data(), static_cast<DWORD>(msg.size()), &n, nullptr))
         return std::nullopt;
     std::string pending, line;
-    if (!read_line(pipe.get(), pending, line)) return std::nullopt;
+    const auto read = [&](char* buf, DWORD size, DWORD& got) {
+        return ReadFile(pipe.get(), buf, size, &got, nullptr) != FALSE;
+    };
+    if (!read_line(pending, line, read)) return std::nullopt;
     return line;
 }
 

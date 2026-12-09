@@ -9,7 +9,6 @@
 #include <chrono>
 #include <filesystem>
 #include <fstream>
-#include <iostream>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
@@ -588,6 +587,104 @@ TEST(Win32Pipe, DestructionEndsAClientThatNeverWrites) {
     EXPECT_EQ(calls.load(), 1);
 }
 
+TEST(Win32Pipe, DestructionNeverWaitsForAConnectionThatWillNotCome) {
+    // Right after a client connects, the server has no free instance until the accept thread creates the next one.
+    // The pause holds the accept thread in that moment, past its stop check, and the server is destroyed while it
+    // is held. The thread then creates an instance and waits for a client that never comes; destruction must still
+    // return.
+    std::atomic<bool> pause{false};
+    std::atomic<bool> held{false};
+    const std::wstring name = test_pipe_name();
+    auto server = std::make_unique<win32::PipeServer>(
+        [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
+        win32::PipeServer::Warn{}, name,
+        [&] {
+            if (!pause) return;
+            held = true;
+            std::this_thread::sleep_for(std::chrono::milliseconds(300));
+        });
+    ASSERT_TRUE(ask(name, "ready"));
+    pause = true;
+    win32::UniqueHandle client;
+    for (int i = 0; i < 40 && !client; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            client = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(client));
+    for (int i = 0; i < 200 && !held; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    ASSERT_TRUE(held.load());
+    const auto start = std::chrono::steady_clock::now();
+    server.reset();  // while the accept thread is held between instances
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(5));
+}
+
+TEST(Win32Pipe, DestructionEndsAFlushTheClientNeverReads) {
+    // The reply fits in the pipe's buffer, so the write completes and the server thread waits in FlushFileBuffers
+    // until the client reads. This client never reads; destruction must still end that wait.
+    const std::wstring name = test_pipe_name();
+    std::atomic<bool> answered{false};
+    auto server = std::make_unique<win32::PipeServer>(
+        [&](const std::string&) {
+            answered = true;
+            return win32::PipeServer::Reply{"x", {}};
+        },
+        win32::PipeServer::Warn{}, name);
+    ASSERT_TRUE(ask(name, "ready"));
+    answered = false;
+    win32::UniqueHandle mute;
+    for (int i = 0; i < 40 && !mute; ++i) {
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        if (h != INVALID_HANDLE_VALUE)
+            mute = win32::UniqueHandle{h};
+        else
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    }
+    ASSERT_TRUE(static_cast<bool>(mute));
+    const std::string request = "status\n";
+    DWORD written = 0;
+    ASSERT_TRUE(WriteFile(mute.get(), request.data(), static_cast<DWORD>(request.size()), &written,
+                          nullptr));
+    for (int i = 0; i < 200 && !answered; ++i)
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    ASSERT_TRUE(answered.load());
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // into the flush
+    const auto start = std::chrono::steady_clock::now();
+    server.reset();
+    EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}
+
+TEST(Win32Pipe, DestructionReturnsPromptlyEveryTime) {
+    // Shutdown must not depend on timing: many servers, each destroyed right after a client connects and is held,
+    // so the accept thread is somewhere between that connection and its next instance.
+    for (int round = 0; round < 200; ++round) {
+        const std::wstring name = test_pipe_name();
+        auto server = std::make_unique<win32::PipeServer>(
+            [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
+            win32::PipeServer::Warn{}, name);
+        ASSERT_TRUE(ask(name, "ready")) << "round " << round;
+        win32::UniqueHandle held;
+        for (int i = 0; i < 40 && !held; ++i) {
+            const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                         OPEN_EXISTING, 0, nullptr);
+            if (h != INVALID_HANDLE_VALUE)
+                held = win32::UniqueHandle{h};
+            else
+                std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        }
+        ASSERT_TRUE(static_cast<bool>(held)) << "round " << round;
+        const auto start = std::chrono::steady_clock::now();
+        server.reset();
+        ASSERT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2))
+            << "round " << round;
+    }
+}
+
 TEST(Win32Pipe, TheNameIsPerUserAndSession) {  // PIPE-001
     const std::wstring sid = win32::current_user_sid();
     ASSERT_FALSE(sid.empty());
@@ -598,14 +695,10 @@ TEST(Win32Pipe, TheNameIsPerUserAndSession) {  // PIPE-001
 }
 
 TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
-    // Each step is printed, so a test that hangs shows where.
-    const auto progress = [](const char* step) { std::cerr << "[step] " << step << '\n'; };
     const std::wstring name = test_pipe_name();
     win32::PipeServer server([](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
                              {}, name);
-    progress("server started");
     ASSERT_TRUE(ask(name, "ready"));
-    progress("server answered");
     win32::UniqueHandle client;
     for (int i = 0; i < 40 && !client; ++i) {
         const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE | READ_CONTROL, 0,
@@ -616,7 +709,6 @@ TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
             std::this_thread::sleep_for(std::chrono::milliseconds(50));
     }
     ASSERT_TRUE(static_cast<bool>(client));
-    progress("client connected with READ_CONTROL");
     // Compared as SIDs: SDDL text may print a well-known account as an alias (the runner's built-in Administrator is
     // "LA"). The owner stays the user on the elevated CI runner too.
     PSID owner = nullptr;
@@ -626,7 +718,6 @@ TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
                               OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION, &owner,
                               nullptr, &dacl, nullptr, &sd),
               static_cast<DWORD>(ERROR_SUCCESS));
-    progress("security read");
     PSID me = nullptr;
     ASSERT_TRUE(ConvertStringSidToSidW(win32::current_user_sid().c_str(), &me));
     EXPECT_TRUE(EqualSid(owner, me));
@@ -644,7 +735,6 @@ TEST(Win32Pipe, ThePipeIsOwnedByAndOpenToTheCurrentUserOnly) {  // PIPE-002
     EXPECT_NE(control & SE_DACL_PROTECTED, 0);
     LocalFree(me);
     LocalFree(sd);
-    progress("checks done; destroying the client and the server");
 }
 
 TEST(Win32Pipe, AClientThatNeverReadsDoesNotStallThePipe) {  // R-01

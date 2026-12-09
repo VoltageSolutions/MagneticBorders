@@ -22,9 +22,9 @@ namespace mb::win32 {
 
 /// Named-pipe server (UTF-8, one JSON line per request and response). Runs on background threads: one accept thread
 /// plus one thread per client, at most kMaxClients at a time. The handler is invoked on those threads and must be
-/// thread-safe. The pipe is owned by the current user and only the current user may open it (PIPE-002). On
-/// destruction it stops accepting, cancels the clients' pending I/O, and joins every thread, so no thread calls the
-/// handler afterwards.
+/// thread-safe. The pipe is owned by the current user and only the current user may open it (PIPE-002). Every wait
+/// on the pipe is overlapped and also waits on a stop event, so on destruction each thread sees the event, cancels
+/// its own I/O, and returns; the destructor joins every thread, so no thread calls the handler afterwards.
 class PipeServer {
 public:
     /// The reply to one request line.
@@ -41,26 +41,35 @@ public:
     /// Most clients served at the same time; more wait for a free instance.
     static constexpr int kMaxClients = 4;
 
+    /// Runs on the accept thread after its stop check and before it creates the next instance (not the first).
+    /// Tests use it to hold the server in that moment; the engine passes none.
+    using BetweenInstances = std::function<void()>;
+
     /// Starts the accept thread on `name` (pipe_name() by default).
-    explicit PipeServer(Handler handler, Warn warn = {}, std::wstring name = pipe_name());
-    /// Stops accepting, cancels the clients' I/O until they return, and joins every thread.
+    explicit PipeServer(Handler handler, Warn warn = {}, std::wstring name = pipe_name(),
+                        BetweenInstances between_instances = {});
+    /// Sets the stop event and joins every thread.
     ~PipeServer();
     PipeServer(const PipeServer&) = delete;
     PipeServer& operator=(const PipeServer&) = delete;
 
 private:
-    /// One connected client and its thread.
+    /// One connected client: its pipe instance and its thread. The handle stays open until the thread is joined.
     struct Client {
+        UniqueHandle pipe;
         std::thread thread;
         std::atomic<bool> done{false};
     };
+    /// Creates instances and waits for clients until the stop event is set.
     void accept_loop();
     /// Joins and removes clients that have finished; returns how many are still running.
     std::size_t reap();
     Handler handler_;
     Warn warn_;
     std::wstring name_;
-    std::atomic<bool> stopping_{false};
+    BetweenInstances between_instances_;
+    /// Manual-reset event, set once by the destructor.
+    UniqueHandle stop_;
     std::mutex clients_mu_;
     std::list<std::unique_ptr<Client>> clients_;
     std::thread thread_;
