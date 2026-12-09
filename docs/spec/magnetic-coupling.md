@@ -85,13 +85,15 @@ A window is eligible when all of these hold.
 
 ## Logging
 
+The log lines of a resize are specified once, in the [engine spec](engine.md) (ENG-092 to ENG-096, ENG-099).
+
 | ID | Rule |
 |---|---|
-| RESIZE-050 | Every log line must start with the build name and the milliseconds since drag start. |
-| RESIZE-051 | A built seam must log one line with the grabbed edges and the member ids. |
-| RESIZE-052 | A Settle that re-plans must log one `settled` line with the dragged position, the clamp, the gap, and each mismatching member's requested and actual size. |
-| RESIZE-053 | Verify must log `end +<ms> ok` or `end +<ms> fixed` with details. |
-| RESIZE-054 | With verbose logging on (ENG-008), every apply must log its position, clamp, and member count. |
+| RESIZE-050 | Retired. |
+| RESIZE-051 | Retired. |
+| RESIZE-052 | Retired. |
+| RESIZE-053 | Retired. |
+| RESIZE-054 | Retired. |
 
 ## Input
 

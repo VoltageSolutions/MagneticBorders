@@ -47,11 +47,10 @@ The installers are not signed yet, so Windows SmartScreen may ask before one sta
 ## Roadmap
 
 - Improved error handling, such as for invalid settings files.
-- Use benchmarking to select an implementation to stick with, C++ or Rust.
 - Running as administrator: resize windows of elevated apps (uiAccess, which needs a signed build installed under Program Files).
 - Packaging: MSIX installer, Microsoft Store listing, a winget package, and signed installers.
 - Updates: automatic updates through MSIX/Store, and an update check against GitHub Releases for the zip build.
-- Support tools: a detailed logging switch in the settings app, a "Copy diagnostics" button that bundles logs for bug reports, and issue templates.
+- Support tools: a "Copy diagnostics" button that bundles logs for bug reports, and issue templates.
 - Privacy policy (Magnetic Borders does not collect your data)
 - Accessibility checks in CI pipeline
 - Localization

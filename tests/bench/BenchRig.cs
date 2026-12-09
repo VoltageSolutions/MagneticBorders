@@ -1188,15 +1188,25 @@ namespace MagneticBorders.Bench
         }
     }
 
-    /// <summary>One request line and one response line on \\.\pipe\MagneticBorders.</summary>
+    /// <summary>One request line and one response line on the engine's pipe for this user and session.</summary>
     public static class Pipe
     {
+        /// <summary>MagneticBorders-&lt;user SID&gt;-&lt;session id&gt; (PIPE-001).</summary>
+        public static string Name()
+        {
+            string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+            using (var self = Process.GetCurrentProcess())
+            {
+                return "MagneticBorders-" + sid + "-" + self.SessionId;
+            }
+        }
+
         /// <summary>Returns the response line, or null when the pipe is missing, busy, or silent.</summary>
         public static string Request(string json, int connectTimeoutMs, int readTimeoutMs)
         {
             try
             {
-                using (var client = new NamedPipeClientStream(".", "MagneticBorders", PipeDirection.InOut))
+                using (var client = new NamedPipeClientStream(".", Name(), PipeDirection.InOut))
                 {
                     client.Connect(connectTimeoutMs);
                     byte[] request = new UTF8Encoding(false).GetBytes(json + "\n");

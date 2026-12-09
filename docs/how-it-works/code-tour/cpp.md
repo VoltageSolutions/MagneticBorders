@@ -142,7 +142,7 @@ This section traces a right-edge resize of window A with window B coupled on its
 
 **Settings.**
 
-1. `EngineApp::run` creates `SettingsWatcher` on `win32::data_dir()`. Its thread waits on `FindFirstChangeNotification` and only posts `kMsgSettingsChanged` to the message window.
+1. `EngineApp::run` creates `SettingsWatcher` on `win32::data_dir()`. Its thread waits on `FindFirstChangeNotification` and only posts `kMsgSettingsChanged` to the message window. When the folder cannot be watched it logs one warning and tries again every 5 seconds.
 2. `EngineApp::on_message` starts a 100 ms `kTimerReload` timer, so bursts of writes collapse into one reload.
 3. When it fires, `reload_settings(false)` calls `read_settings_file` and `parse_settings`. A missing file gives `Settings{}`. A file that is not a JSON object keeps the previous settings and logs a warning.
 4. `apply_settings` stores the settings, calls `WindowRegistry::set_excluded`, and calls `refresh_coupling` (which calls `DragController::set_coupling_active` and `set_coupling_tolerance`).
@@ -150,10 +150,10 @@ This section traces a right-edge resize of window A with window B coupled on its
 
 **Pipe.**
 
-1. `PipeServer` runs an accept thread on `\\.\pipe\MagneticBorders` and one detached thread per client. Each request is one JSON line.
+1. `PipeServer` runs an accept thread on the pipe named by `pipe_name()`, owned by and open to the current user only, and one thread per client, at most four at a time. Each request is one JSON line. On destruction it cancels the clients' blocking I/O and joins their threads.
 2. Its handler is `EngineApp::serve`. On the pipe thread, `serve` builds a `PipeJob`, posts `kMsgPipeRequest` to the message window, and waits up to 500 ms. On timeout the client gets `{"ok":false,"error":"timeout"}`.
 3. On the UI thread, `on_message` calls `handle_pipe`, which builds an `EngineStatus` with `status()` and calls the pure `handle_pipe_request`.
-4. `handle_pipe` performs the returned `PipeAction`: `reload_settings(false)` for `Reload`, `PostQuitMessage` for `Quit`, nothing for `None`. It then returns the reply line, and `on_message` wakes the pipe thread through the condition variable.
+4. `handle_pipe` performs the returned `PipeAction`: `reload_settings(false)` for `Reload`, nothing for `None`, and for `Quit` only a log line. `on_message` stores the reply and whether it was a quit, and wakes the pipe thread through the condition variable. For a quit, the pipe thread writes and flushes the reply, then posts `kMsgPipeQuit`, and the UI thread calls `PostQuitMessage` (PIPE-014).
 5. A second instance uses `pipe_request` in `main.cpp` to send `status` before it shows its "already running" message.
 
 **Notification area menu and the Enabled switch.** `on_tray` opens the flyout on a left click (`launch_settings_app(L"--flyout")`) and calls `show_menu` otherwise. `show_menu` builds the menu: a grayed header, a checkable **Enabled** item (`kMenuEnabled`, checked when `settings_.enabled` is true), **Settings**, a separator, and **Exit**. Choosing Enabled calls `toggle_enabled`. It reads the file with `read_settings_file`, flips the key with `with_enabled`, and writes it back with `write_settings_file`. The settings watcher then reloads it like any other edit, so the tray, the flyout, and the settings window all flip the same saved `enabled` key. The tooltip adds "disabled" when it is off. There is no pause.

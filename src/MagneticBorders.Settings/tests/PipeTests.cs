@@ -1,4 +1,6 @@
 using System.IO.Pipes;
+using System.Security.AccessControl;
+using System.Security.Principal;
 using System.Text;
 using MagneticBorders.Settings.Core;
 using Xunit;
@@ -90,8 +92,9 @@ public class PipeEngineClientTests
 {
     private static string UniquePipe() => "MagneticBordersTest-" + Guid.NewGuid().ToString("N");
 
+    // CurrentUserOnly makes the current user the pipe's owner, which the client checks, also on an elevated runner.
     private static NamedPipeServerStream NewServer(string name) =>
-        new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous);
+        new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
 
     /// <summary>Accepts one client, reads its request line, optionally answers with <paramref name="reply"/>, and returns the request.</summary>
     private static Task<string> ServeOnceAsync(NamedPipeServerStream server, string? reply, int holdMs = 0) =>
@@ -113,6 +116,22 @@ public class PipeEngineClientTests
     public void DefaultPipeName_IsTheSharedContract() =>
         Assert.Equal("MagneticBorders", PipeEngineClient.PipeName);
 
+    [Theory]
+    [InlineData("status", "{\"cmd\":\"status\"}\n")]
+    [InlineData("a\"b\\c", "{\"cmd\":\"a\\u0022b\\\\c\"}\n")]
+    public void Request_IsOneJsonLineWithTheCommandEscaped(string cmd, string expected) =>
+        Assert.Equal(expected, Encoding.UTF8.GetString(PipeEngineClient.Request(cmd)));
+
+    [Fact]
+    public void DefaultPipeName_AddsTheUserAndTheSession()
+    {
+        // PIPE-001: MagneticBorders-<user SID>-<session id>
+        using var self = System.Diagnostics.Process.GetCurrentProcess();
+        var name = PipeEngineClient.DefaultPipeName();
+        Assert.StartsWith("MagneticBorders-S-1-", name, StringComparison.Ordinal);
+        Assert.EndsWith("-" + self.SessionId.ToString(System.Globalization.CultureInfo.InvariantCulture), name, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task SendAsync_WritesCommandLine_AndParsesReply()
     {
@@ -124,6 +143,25 @@ public class PipeEngineClientTests
         Assert.True(r.Ok);
         Assert.Equal("cpp", r.Status!.Engine);
         Assert.Equal(8, r.Status.UptimeSeconds);
+    }
+
+    [Fact]
+    public async Task SendAsync_RefusesAPipeOwnedBySomeoneElse()
+    {
+        // PIPE-002: the client talks only to a pipe its own user owns, so another account's pipe under the engine's
+        // name is never trusted. Only an elevated process can make the Administrators group the owner, so this runs
+        // on the elevated CI runner and returns early in a normal session.
+        if (!OperatingSystem.IsWindows()) return;
+        using var me = WindowsIdentity.GetCurrent();
+        if (!new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return;
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(me.User!, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        var name = UniquePipe();
+        using var server = NamedPipeServerStreamAcl.Create(
+            name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+        var r = await new PipeEngineClient(name, 2000).SendAsync("status");
+        Assert.False(r.Ok);
     }
 
     [Fact]

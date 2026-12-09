@@ -14,7 +14,7 @@ mod pointer;
 mod timer;
 mod util;
 
-pub use app::{pipe_request, AppHandler, AppInfo, Tray};
+pub use app::{current_user_sid, pipe_name, pipe_request, AppHandler, AppInfo, Tray, PIPE_PREFIX};
 pub use diagnostics::log_system_diagnostics;
 pub use events::EventSource;
 pub use inventory::Win32Inventory;

@@ -8,8 +8,9 @@ Every user-facing string belongs in a resource file so it can be translated. The
 |---|---|
 | L10N-001 | New user-facing text must be added to a resource file, never hard-coded. |
 | L10N-002 | The settings app must keep strings in `Strings/en-US/Resources.resw`, use `x:Uid` in XAML and `ResourceLoader` in code. |
-| L10N-003 | The C++ and Rust engines must share one Win32 `STRINGTABLE` resource file, loaded with `LoadStringW`. |
-| L10N-005 | The engines' strings are the notification area icon tooltip, the menu items, and the message boxes. None of them may name the build (C++ or Rust). |
+| L10N-003 | **Planned.** The C++ and Rust engines must share one Win32 `STRINGTABLE` resource file, loaded with `LoadStringW`. |
+| L10N-004 | Retired. |
+| L10N-005 | **Planned.** The engines' strings are the notification area icon tooltip, the menu items, and the message boxes, and they come from the resource file (L10N-003). None of them may name the build (C++ or Rust). |
 | L10N-006 | Log lines and pipe protocol text are not user-facing and must stay in English. |
 | L10N-007 | The pipe commands and the keys in `settings.json` must never be translated. |
 
@@ -26,8 +27,7 @@ Every user-facing string belongs in a resource file so it can be translated. The
 
 | ID | Rule |
 |---|---|
-| L10N-020 | A pseudo-locale build with stretched, accented text must exist, and a screen with a plain English string in it is a bug. |
+| L10N-020 | **Planned.** A pseudo-locale build with stretched, accented text must exist, and a screen with a plain English string in it is a bug. |
 | L10N-021 | The right-to-left layout must be checked before a language such as Arabic ships. |
 
-??? note "Status"
-    English text is still written in XAML and in the engines' source in places. Moving it into resource files is still to do.
+The engines still write their few strings in code, and some English text is still written in XAML. The rules marked Planned describe where that text goes.

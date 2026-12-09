@@ -12,9 +12,9 @@ Each build is a background Windows app with a notification area icon, a context 
 | ENG-004 | The engine must always write the log file, with or without `--console`. |
 | ENG-005 | At startup the engine must check `SPI_GETDRAGFULLWINDOWS` and log a warning if it is off. |
 | ENG-006 | The engine must log its build name, version, and pid at startup. |
+| ENG-007 | An unhandled startup error must show an error message box titled `Magnetic Borders - fatal error` and exit with code 2. |
 | ENG-008 | Verbose logging is on while `--verbose` was given or `logging.verbose` is `true` ([contract](contract.md)). A change to `logging.verbose` must take effect when the engine applies the new settings, without a restart. |
 | ENG-009 | When verbose logging turns on or off, the engine must write `verbose logging on (--verbose)`, `verbose logging on (logging.verbose)`, or `verbose logging off (logging.verbose)`. Starting with verbose logging off writes no line. |
-| ENG-007 | An unhandled startup error must show an error message box titled `Magnetic Borders - fatal error` and exit with code 2. |
 
 ## Single instance
 
@@ -86,7 +86,6 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-081 | With verbose logging on, every move batch must write one `move: batch` line, then one `move: hwnd` line per window in the batch. |
 | ENG-082 | With verbose logging on, a window left out of a batch must write a `move: skipped` line. |
 | ENG-083 | With verbose logging on, a failed deferred batch must write a `move: deferred batch failed` line with the Win32 error number, and every `SetWindowPos` failure in the fallback or for a slow window must write a `move: SetWindowPos failed` line. |
-| ENG-098 | With verbose logging on, a slow window moved on its own must write a `move: posted` line, and a slow window that keeps a request while its last move is in flight must write a `move: waiting` line. |
 | ENG-084 | While verbose logging is off, the mover must not build any of these lines. It reads window rectangles and measures batch time only to find slow windows (RESIZE-048, RESIZE-049). |
 | ENG-085 | Both engines must write the same text after the log prefix. The prefix (time stamp and level) may differ. |
 | ENG-086 | With verbose logging on, taking the snapshot at the start of a drag must write one `diag: window` line per candidate window, the dragged window included when it is eligible. |
@@ -95,12 +94,14 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-089 | With verbose logging on, a mouse button release seen by the pointer hook during a move must write `diag: pointer release cursor=x,y expected=x,y`: the position of the release event and the last cursor position the engine set or let through. |
 | ENG-090 | With verbose logging on, a grip learned from a location change (SNAP-077) must write `diag: pointer grip before=x,y after=x,y`: the cursor's offset from the window's top-left corner before and after. A grip that stays the same writes nothing. |
 | ENG-091 | With verbose logging on, a held axis that landed off its target (SNAP-078) must write `diag: pointer settle cursor=x,y window=l,t,r,b`: the cursor position MB sets and the window position it puts the window at. |
-| ENG-092 | Every resize line must start with `[<build> +<ms>ms] `, where `<ms>` counts from the start of the drag. |
+| ENG-092 | Every resize line must start with `[<build> +<ms>ms] `, where `<build>` is the engine id, `cpp` or `rust` (the `engine` field of PIPE-010), and `<ms>` counts from the start of the drag. |
 | ENG-093 | A resize that builds a seam or attracts an edge must write `resize start id=<id>`, then ` <edge>=[<ids>]` per seam with the member ids separated by commas, then ` attract=<edges>` with the attracted edges separated by commas when there are any (SNAP-090). |
 | ENG-094 | With verbose logging on, every throttled batch of a resize must write `apply`, then ` <edge>=<pos> clamp=<pos> members=<count>` per seam. |
 | ENG-095 | When Settle fires during a resize, the engine must write `settled +<ms>`, then ` <edge>=<pos> clamp=<pos> gap=<px>` per seam, then ` id<id> req=<w>x<h> got=<w>x<h>` per member whose size differs from the request, in id order. |
 | ENG-096 | The end of a resize must write `resize end id=<id> ok`, or `resize end id=<id> snapped-back` when the dragged edge was moved to the clamp. A resize that held the cursor adds `snaps=<n>`, then `lag` when the window did not follow the cursor (SNAP-081) and `dropped` when it was put on a line at the end (SNAP-082). When Verify fires, the engine must write `end +<ms> ok`, or `end +<ms> fixed` followed by the ENG-095 member details and ` dragged <edge>=<pos> want=<pos>` per seam whose dragged edge is off the clamp. When the resize attracted an edge, ` snaps=<n>` follows `ok` or `snapped-back`. A resize without a seam writes only the `resize end` line. |
 | ENG-097 | Loading settings at startup, and every change on reload, must write `settings: enabled=<true or false> magnetic_coupling=<on or off> tolerance_px=<n> magnetic_attraction=<on or off> attraction_distance_px=<n> attraction_breakaway_px=<n> attraction_max_speed=<n> attraction_screen_edges=<on or off> attraction_windows=<on or off> excluded_apps=<count> verbose_logging=<on or off>`. |
+| ENG-098 | With verbose logging on, a slow window moved on its own must write a `move: posted` line, and a slow window that keeps a request while its last move is in flight must write a `move: waiting` line. |
+| ENG-099 | The Verify pass after a resize (RESIZE-046, RESIZE-047) must write `end +<ms> ok`, or `end +<ms> fixed` with the members it moved back when a member or the dragged edge had moved. |
 
 ### Capture a log
 
@@ -113,7 +114,7 @@ To capture one run instead, exit Magnetic Borders from its notification area men
 
 | Engine | Command |
 |---|---|
-| C++ | `MagneticBorders.Cpp.exe --verbose` |
+| C++ | `MagneticBorders.Cpp.exe --verbose` (`-v` also works) |
 | Rust | `magnetic-borders-rs.exe --verbose` (`-v` also works) |
 
 A drag writes many lines. The engine trims the file at startup when it is over 1 MB and rolls it over to `<engine>.log.1` while running when it passes 8 MB (ENG-051, ENG-054). Capture one problem at a time.

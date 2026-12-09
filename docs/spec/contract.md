@@ -1,6 +1,6 @@
 # Contract
 
-The two engines and the settings app share two interfaces: the file `settings.json` and the named pipe `\\.\pipe\MagneticBorders`. Every engine implements the same contract, so one settings app drives whichever engine runs. Changing either interface means changing all four apps and this page.
+The two engines and the settings app share two interfaces: the file `settings.json` and the named pipe `\\.\pipe\MagneticBorders-<user SID>-<session id>`. Both engines implement the same contract, so one settings app drives whichever engine runs. Changing either interface means changing both engines, the settings app, and this page.
 
 ## Paths
 
@@ -35,7 +35,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 
 | ID | Rule |
 |---|---|
-| CFG-001 | The file must be a UTF-8 JSON object with `"schema": 1`. A file with a higher `schema` comes from a newer version: readers use the keys they know, and the settings app keeps the higher value when it saves (UI-064). |
+| CFG-001 | The file must be a UTF-8 JSON object with `"schema": 1`, in strict JSON: every reader treats a file with comments or trailing commas as unreadable. A file without `schema`, or with a lower value, is read as schema 1. A file with a higher `schema` comes from a newer version: readers use the keys they know, and the settings app keeps the higher value when it saves (UI-064). |
 | CFG-002 | `enabled` must be a boolean, default `true`. It is the saved master switch. |
 | CFG-003 | `coupling.enabled` must be a boolean, default `true`. |
 | CFG-004 | `coupling.tolerance_px` must be an integer from 0 to 64, default 12. 0 means edges must touch exactly. |
@@ -70,7 +70,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 
 | ID | Rule |
 |---|---|
-| CFG-030 | Each engine must watch the data directory for changes on a background thread that only posts a message to the UI thread. |
+| CFG-030 | Each engine must watch the data directory for changes on a background thread that only posts a message to the UI thread. When the folder cannot be watched, the engine logs one warning and tries again every 5 seconds; once watching, it reloads settings once for changes it missed. |
 | CFG-031 | Changes must be debounced by 100 ms before the file is re-read. |
 | CFG-032 | `enabled`, `coupling.enabled`, `coupling.tolerance_px`, and `excluded_apps` must apply on the next drag without a restart. |
 | CFG-033 | Magnetic coupling must act only when `enabled` and `coupling.enabled` are both true. |
@@ -78,13 +78,13 @@ The two engines and the settings app share two interfaces: the file `settings.js
 
 ## Named pipe
 
-The engine is the server and the settings app is the client. The pipe name is `\\.\pipe\MagneticBorders`.
+The engine is the server and the settings app is the client. The pipe name is `\\.\pipe\MagneticBorders-<user SID>-<session id>`, for example `\\.\pipe\MagneticBorders-S-1-5-21-1111111111-2222222222-3333333333-1001-1`: one pipe per user and session, like the engine's single-instance lock. The installer's helper and the benchmark use the same name.
 
 | ID | Rule |
 |---|---|
 | PIPE-001 | The protocol must be UTF-8, one JSON object per line, one response line per request line. The server must answer every line on a connection until the client closes it. |
-| PIPE-002 | The pipe must be reachable by the current user only (default DACL). |
-| PIPE-003 | The server must run on a background thread. Anything that touches engine state must be posted to the UI thread, and the reply must wait up to 500 ms for it. |
+| PIPE-002 | The pipe must be owned by the current user and open to the current user only: an explicit owner and a DACL that allows only the user's SID. The owner is set explicitly so it stays the user when the engine runs elevated. The settings app must talk only to a pipe owned by its own user (`PipeOptions.CurrentUserOnly`). |
+| PIPE-003 | The server must run on a background thread. Anything that touches engine state must be posted to the UI thread, and the reply must wait up to 500 ms for it. When the UI thread does not answer in time, the reply is `{"ok":false,"error":"timeout"}`; Rust also answers `busy` or `engine busy` when it cannot post or handle the request. A client must treat any `ok:false` as a failure. |
 | PIPE-004 | Request handling must be a pure function from a request line and state to a response line and an action, so tests need no Win32. |
 | PIPE-005 | Every response must be a JSON object with an `ok` boolean. |
 
@@ -92,7 +92,7 @@ The engine is the server and the settings app is the client. The pipe name is `\
 
 | ID | Request | Response and effect |
 |---|---|---|
-| PIPE-010 | `{"cmd":"status"}` | `{"ok":true,"engine":"cpp","version":"0.2.0","pid":1234,"enabled":true,"coupling":{"enabled":true,"tolerance_px":12},"drags":17,"coupled_drags":9,"uptime_s":360}`. `engine` is `cpp` or `rust`. |
+| PIPE-010 | `{"cmd":"status"}` | `{"ok":true,"engine":"cpp","version":"<version>","pid":1234,"enabled":true,"coupling":{"enabled":true,"tolerance_px":12},"drags":17,"coupled_drags":9,"uptime_s":360}`. `engine` is `cpp` or `rust`, and `version` is the engine's version. The status reports coupling only; attraction is not part of it. |
 | PIPE-011 | Retired | There is no pause command. |
 | PIPE-012 | Retired | There is no resume command. |
 | PIPE-013 | `{"cmd":"reload"}` | `{"ok":true}`. The engine re-reads `settings.json` now. |

@@ -43,7 +43,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-026 | **About** must show the icon, the version, and a link to the documentation. |
 | UI-027 | Every change must save immediately, debounced by 300 ms. |
 | UI-028 | While a window is open, the app must ask Magnetic Borders for its status every 2 seconds over the pipe, and re-read `settings.json` when its write time changed. The app exits when its last window closes, so nothing polls while no window is open. |
-| UI-029 | **Quit Magnetic Borders** must send `quit`. |
+| UI-029 | **Quit Magnetic Borders** must send `quit`, then read the status every 100 ms until the engine stops answering or 2 seconds pass. |
 | UI-030 | When Magnetic Borders is not running, the status area must say "Not running" and the buttons that need it must be disabled. |
 | UI-031 | A **Troubleshooting** group after **Excluded apps** must have a **Detailed logging** toggle that saves `logging.verbose` (CFG-019) and a **Log files** card with an **Open folder** button that opens `%LOCALAPPDATA%\MagneticBorders\logs` in File Explorer, creating the folder when it does not exist. Neither depends on Enabled. |
 

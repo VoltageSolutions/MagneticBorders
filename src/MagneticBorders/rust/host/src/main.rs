@@ -112,6 +112,10 @@ mod app {
             self.settings.enabled
         }
 
+        fn on_warning(&mut self, message: &str) {
+            self.log.warn(message);
+        }
+
         fn toggle_enabled(&mut self) {
             use mb_app::Log;
             let text = match self.read_settings() {

@@ -38,6 +38,8 @@ constexpr UINT kMsgSettingsChanged = WM_APP + 1;
 constexpr UINT kMsgPipeRequest = WM_APP + 2;
 /// Tray icon callback message.
 constexpr UINT kMsgTray = WM_APP + 3;
+/// Posted by a pipe thread after it wrote and flushed the reply to `quit` (PIPE-014).
+constexpr UINT kMsgPipeQuit = WM_APP + 4;
 /// Id of the settings reload debounce timer on the message window.
 constexpr UINT_PTR kTimerReload = 1;
 /// Debounce delay before reloading settings.
@@ -53,6 +55,8 @@ enum MenuId : UINT { kMenuHeader = 1, kMenuEnabled, kMenuSettings, kMenuExit };
 struct PipeJob {
     std::string request;
     std::string response;
+    /// The request asked the engine to quit.
+    bool quit{false};
     bool done{false};
     std::mutex mu;
     std::condition_variable cv;
@@ -87,7 +91,7 @@ public:
         : log_(win32::log_path(kEngineId), opts.console, false), registry_({}),
           inventory_(registry_), mover_(registry_),
           controller_(inventory_, mover_, clock_, timer_, log_,
-                      ControllerOptions{12, "MagneticBorders.Cpp", false}),
+                      ControllerOptions{12, kEngineId, false}),
           cli_verbose_(opts.verbose), started_(std::chrono::steady_clock::now()) {
         timer_.set_sink(controller_);
     }
@@ -112,12 +116,12 @@ public:
         reload_settings(true);
         controller_.set_pointer_hook(&pointer_hook_);
         win32::WinEventSource events{controller_};
-        win32::SettingsWatcher watcher{win32::data_dir(), hwnd_, kMsgSettingsChanged};
+        const auto warn = [this](const std::string& message) { log_.warn(message); };
+        win32::SettingsWatcher watcher{win32::data_dir(), hwnd_, kMsgSettingsChanged, warn};
         std::unique_ptr<win32::PipeServer> pipe;
         pipe = std::make_unique<win32::PipeServer>(
-            [this](const std::string& line) { return serve(line); });
+            [this](const std::string& line) { return serve(line); }, warn);
 
-        g_ui_thread = GetCurrentThreadId();
         MSG msg;
         while (GetMessageW(&msg, nullptr, 0, 0) > 0) {
             TranslateMessage(&msg);
@@ -152,15 +156,17 @@ public:
                 std::unique_ptr<std::shared_ptr<PipeJob>> holder{
                     reinterpret_cast<std::shared_ptr<PipeJob>*>(lp)};
                 PipeJob& job = **holder;
-                const std::string reply = handle_pipe(job.request);
+                const PipeReply reply = handle_pipe(job.request);
                 {
                     std::scoped_lock lock(job.mu);
-                    job.response = reply;
+                    job.response = reply.line;
+                    job.quit = reply.action == PipeAction::Quit;
                     job.done = true;
                 }
                 job.cv.notify_all();
                 return 0;
             }
+            case kMsgPipeQuit: PostQuitMessage(0); return 0;
             case kMsgTray: on_tray(LOWORD(lp)); return 0;
             case WM_DESTROY: return 0;
             default: break;
@@ -274,37 +280,38 @@ private:
         return st;
     }
 
-    /// Handles one pipe request on the UI thread and performs the requested action.
-    std::string handle_pipe(const std::string& line) {
-        const PipeReply reply = handle_pipe_request(line, status());
+    /// Handles one pipe request on the UI thread and performs the requested action. A quit is left to the pipe
+    /// thread, which posts it once the reply is written (PIPE-014).
+    PipeReply handle_pipe(const std::string& line) {
+        PipeReply reply = handle_pipe_request(line, status());
         switch (reply.action) {
             case PipeAction::Reload: reload_settings(false); break;
-            case PipeAction::Quit:
-                log_.info("quit requested over pipe");
-                PostQuitMessage(0);
-                break;
+            case PipeAction::Quit: log_.info("quit requested over pipe"); break;
             case PipeAction::None: break;
         }
-        return reply.line;
+        return reply;
     }
 
-    /// Pipe handler. Runs on a pipe thread: posts the request to the UI thread and waits up to 500 ms
-    /// (returns a timeout error reply otherwise).
-    std::string serve(const std::string& line) {
+    /// Pipe handler. Runs on a pipe thread: posts the request to the UI thread and waits up to 500 ms (returns a
+    /// timeout error reply otherwise). The reply to quit posts kMsgPipeQuit after it is written.
+    win32::PipeServer::Reply serve(const std::string& line) {
         static const std::string kTimeout = R"({"ok":false,"error":"timeout"})";
-        if (!alive_) return kTimeout;
+        if (!alive_) return {kTimeout, {}};
         auto job = std::make_shared<PipeJob>();
         job->request = line;
         auto holder = std::make_unique<std::shared_ptr<PipeJob>>(job);
         if (!PostMessageW(hwnd_, kMsgPipeRequest, 0, reinterpret_cast<LPARAM>(holder.get())))
-            return kTimeout;
+            return {kTimeout, {}};
         // NOLINTNEXTLINE(bugprone-unused-return-value): the UI thread now owns the job.
         holder.release();
         std::unique_lock lock(job->mu);
         if (!job->cv.wait_for(lock, std::chrono::milliseconds(kPipeTimeoutMs),
                               [&] { return job->done; }))
-            return kTimeout;
-        return job->response;
+            return {kTimeout, {}};
+        if (!job->quit) return {job->response, {}};
+        // PIPE-014: the engine exits once the reply is written and flushed.
+        const HWND hwnd = hwnd_;
+        return {job->response, [hwnd] { PostMessageW(hwnd, kMsgPipeQuit, 0, 0); }};
     }
 
     /// Left click opens the settings flyout (falls back to the menu); the context menu event shows the menu.
@@ -366,6 +373,8 @@ private:
 
 /// Runs the engine until quit; see engine_app.hpp.
 int run_engine(const EngineOptions& options) {
+    // Set before the console handler is installed, so a Ctrl+C at any point posts WM_QUIT to this thread.
+    g_ui_thread = GetCurrentThreadId();
     try {
         EngineApp app{options};
         int rc = 0;
@@ -375,6 +384,10 @@ int run_engine(const EngineOptions& options) {
         return rc;
     } catch (const std::exception& e) {
         MessageBoxA(nullptr, e.what(), "Magnetic Borders - fatal error", MB_OK | MB_ICONERROR);
+        return 2;
+    } catch (...) {  // ENG-007 covers every error, not only std::exception
+        MessageBoxA(nullptr, "Unknown error.", "Magnetic Borders - fatal error",
+                    MB_OK | MB_ICONERROR);
         return 2;
     }
 }

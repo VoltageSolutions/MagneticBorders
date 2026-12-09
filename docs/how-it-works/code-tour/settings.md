@@ -115,14 +115,14 @@ Closing (`CloseSafe` guarantees a single `Close`):
 
 **settings.json.** The default path is `%LOCALAPPDATA%\MagneticBorders\settings.json`, and Magnetic Borders watches it.
 
-- `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, `FlushSave` runs on a thread-pool thread under a lock.
+- `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, the timer posts `FlushSave` to the UI thread, which reads the settings there, the thread that changes them, and writes under a lock.
 - `FlushSave` reloads the file, applies the view model values (zones clamped to 0 through 64), and calls `SettingsStore.Save`.
 - `Save` reads the current JSON object, lets `AppSettings.WriteTo` overwrite only the keys the app knows (`schema`, `enabled`, `coupling`, `attraction`, `ui`, `excluded_apps`, and `logging`), and keeps everything else. Nested `coupling`, `attraction`, `ui`, and `logging` objects are merged, so unknown keys inside them survive too.
 - The result goes to a temp file in the same folder, then `File.Replace` swaps it in (`File.Move` for the first save). Magnetic Borders never reads a half-written file.
 - `ReloadFromDisk` sets `_loading` so assigning properties does not trigger a save. `RefreshAsync` calls it when the file's write time changed and nothing is pending.
 - `Closed` on `MainWindow` and `Dispose` both call `FlushSave`, so a quick change is not lost.
 
-**Pipe client.** `PipeEngineClient.SendAsync` opens `\\.\pipe\MagneticBorders`, writes `{"cmd":"status"}` plus a newline, reads one line, and parses it with `PipeResponse.Parse`. One connection per call. A 1 second timeout covers the whole exchange. If Magnetic Borders is missing, slow, or the pipe errors, it returns `PipeResponse.Failure("engine not reachable")` instead of throwing. The app sends `status` (the poll) and `quit` (the Quit Magnetic Borders button). There is no pause. The master **Enabled** switch is a saved setting, so the flyout, the settings window, and the notification area menu all write the same `enabled` key.
+**Pipe client.** `PipeEngineClient.SendAsync` opens the pipe for the current user and session (`DefaultPipeName`), only when the current user owns it (`PipeOptions.CurrentUserOnly`), writes `{"cmd":"status"}` plus a newline, reads one line, and parses it with `PipeResponse.Parse`. One connection per call. A 1 second timeout covers the whole exchange. If Magnetic Borders is missing, slow, or the pipe errors, it returns `PipeResponse.Failure("engine not reachable")` instead of throwing. The app sends `status` (the poll) and `quit` (the Quit Magnetic Borders button). There is no pause. The master **Enabled** switch is a saved setting, so the flyout, the settings window, and the notification area menu all write the same `enabled` key.
 
 **Status polling.** `App` calls `RefreshAsync` every 2 seconds. It sets `Status` to the parsed `EngineStatus`, or to null when no running copy answers. `EngineRunning` follows `Status`, and the display text comes from `Fmt.StatusLine` and `Fmt.Summary`. `FeaturesEnabled`, `CouplingZoneEnabled`, and `AttractionZoneEnabled` dim the cards that do not apply when the master switch or a feature is off.
 
@@ -149,7 +149,7 @@ WinUI 3 has no XAML designer in Visual Studio, so design happens against the run
 
 | To... | Change... |
 |---|---|
-| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and all three builds. |
+| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and both engines. |
 | Add a control to the window | `src/MagneticBorders.Settings/app/MainWindow.xaml` |
 | Add a control to the flyout | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml` |
 | Change the flyout background choices | `FlyoutBackdrop` in `src/MagneticBorders.Settings/core/AppSettings.cs`, `FlyoutWindow.ApplyBackdrop`, and the Flyout card in `src/MagneticBorders.Settings/app/MainWindow.xaml` |
