@@ -83,7 +83,7 @@ The engine is the server and the settings app is the client. The pipe name is `\
 | ID | Rule |
 |---|---|
 | PIPE-001 | The protocol must be UTF-8, one JSON object per line, one response line per request line. The server must answer every line on a connection until the client closes it. |
-| PIPE-002 | The pipe must be owned by the current user and open to the current user only: an explicit owner and a DACL that allows only the user's SID. The owner is set explicitly so it stays the user when the engine runs elevated. The settings app must talk only to a pipe owned by its own user (`PipeOptions.CurrentUserOnly`). |
+| PIPE-002 | The pipe must be owned by the current user and open to the current user only: an explicit owner and a DACL that allows only the user's SID. The owner is set explicitly so it stays the user when the engine runs elevated. When the engine cannot build that descriptor, it warns once and creates no pipe. The settings app must talk only to a pipe owned by its own user (`PipeOptions.CurrentUserOnly`). |
 | PIPE-003 | The server must run on a background thread. Anything that touches engine state must be posted to the UI thread, and the reply must wait up to 500 ms for it. When the UI thread does not answer in time, the reply is `{"ok":false,"error":"timeout"}`; Rust also answers `busy` or `engine busy` when it cannot post or handle the request. A client must treat any `ok:false` as a failure. |
 | PIPE-004 | Request handling must be a pure function from a request line and state to a response line and an action, so tests need no Win32. |
 | PIPE-005 | Every response must be a JSON object with an `ok` boolean. |

@@ -597,12 +597,11 @@ TEST(Win32Pipe, DestructionNeverWaitsForAConnectionThatWillNotCome) {
     const std::wstring name = test_pipe_name();
     auto server = std::make_unique<win32::PipeServer>(
         [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
-        win32::PipeServer::Warn{}, name,
-        [&] {
+        win32::PipeServer::Warn{}, name, win32::PipeServer::Hooks{.between_instances = [&] {
             if (!pause) return;
             held = true;
             std::this_thread::sleep_for(std::chrono::milliseconds(300));
-        });
+        }});
     ASSERT_TRUE(ask(name, "ready"));
     pause = true;
     win32::UniqueHandle client;
@@ -627,15 +626,12 @@ TEST(Win32Pipe, DestructionEndsAFlushTheClientNeverReads) {
     // The reply fits in the pipe's buffer, so the write completes and the server thread waits in FlushFileBuffers
     // until the client reads. This client never reads; destruction must still end that wait.
     const std::wstring name = test_pipe_name();
-    std::atomic<bool> answered{false};
+    std::atomic<int> flushes{0};
     auto server = std::make_unique<win32::PipeServer>(
-        [&](const std::string&) {
-            answered = true;
-            return win32::PipeServer::Reply{"x", {}};
-        },
-        win32::PipeServer::Warn{}, name);
-    ASSERT_TRUE(ask(name, "ready"));
-    answered = false;
+        [](const std::string&) { return win32::PipeServer::Reply{"x", {}}; },
+        win32::PipeServer::Warn{}, name,
+        win32::PipeServer::Hooks{.before_flush = [&] { ++flushes; }});
+    ASSERT_TRUE(ask(name, "ready"));  // the first flush
     win32::UniqueHandle mute;
     for (int i = 0; i < 40 && !mute; ++i) {
         const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
@@ -650,13 +646,42 @@ TEST(Win32Pipe, DestructionEndsAFlushTheClientNeverReads) {
     DWORD written = 0;
     ASSERT_TRUE(WriteFile(mute.get(), request.data(), static_cast<DWORD>(request.size()), &written,
                           nullptr));
-    for (int i = 0; i < 200 && !answered; ++i)
+    // The hook shows the thread has reached the flush for this client. The destructor cancels a flush that is
+    // under way and repeats the cancel for one that starts after it, so either way it must return.
+    for (int i = 0; i < 400 && flushes < 2; ++i)
         std::this_thread::sleep_for(std::chrono::milliseconds(5));
-    ASSERT_TRUE(answered.load());
-    std::this_thread::sleep_for(std::chrono::milliseconds(100));  // into the flush
+    ASSERT_EQ(flushes.load(), 2);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
     const auto start = std::chrono::steady_clock::now();
     server.reset();
     EXPECT_LT(std::chrono::steady_clock::now() - start, std::chrono::seconds(2));
+}
+
+TEST(Win32Pipe, WithoutAUserOnlyDescriptorThePipeStaysOff) {  // PIPE-002
+    // A pipe with the default DACL would be open to others, so the server creates none and says so once.
+    const std::wstring name = test_pipe_name();
+    std::atomic<int> warnings{0};
+    {
+        win32::PipeServer server(
+            [](const std::string&) { return win32::PipeServer::Reply{"ok", {}}; },
+            [&](const std::string& m) {
+                if (m.starts_with("pipe: could not build the user-only security descriptor"))
+                    ++warnings;
+            },
+            name, win32::PipeServer::Hooks{.user_sid = [] { return std::wstring{}; }});
+        for (int i = 0; i < 200 && warnings == 0; ++i)
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        EXPECT_EQ(warnings.load(), 1);
+        EXPECT_FALSE(win32::pipe_request("status", 200, name));
+        const HANDLE h = CreateFileW(name.c_str(), GENERIC_READ | GENERIC_WRITE, 0, nullptr,
+                                     OPEN_EXISTING, 0, nullptr);
+        const DWORD error = GetLastError();
+        EXPECT_EQ(h, INVALID_HANDLE_VALUE);
+        EXPECT_EQ(error, static_cast<DWORD>(ERROR_FILE_NOT_FOUND));
+        if (h != INVALID_HANDLE_VALUE) CloseHandle(h);
+    }
+    EXPECT_EQ(warnings.load(), 1);
 }
 
 TEST(Win32Pipe, DestructionReturnsPromptlyEveryTime) {

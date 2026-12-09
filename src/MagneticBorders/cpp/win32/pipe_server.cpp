@@ -84,7 +84,8 @@ bool write_all(HANDLE pipe, HANDLE stop, const std::string& data) {
     return io.finish(pipe, stop, started, error, written) && written == data.size();
 }
 
-void serve_client(HANDLE pipe, HANDLE stop, const PipeServer::Handler& handler) {
+void serve_client(HANDLE pipe, HANDLE stop, const PipeServer::Handler& handler,
+                  const std::function<void()>& before_flush) {
     const auto read = [&](char* buf, DWORD size, DWORD& got) {
         return read_some(pipe, stop, buf, size, got);
     };
@@ -94,7 +95,10 @@ void serve_client(HANDLE pipe, HANDLE stop, const PipeServer::Handler& handler) 
         reply.line.push_back('\n');
         const bool ok = write_all(pipe, stop, reply.line);
         // FlushFileBuffers has no overlapped form; the destructor cancels it when the client never reads.
-        if (ok) FlushFileBuffers(pipe);
+        if (ok) {
+            if (before_flush) before_flush();
+            FlushFileBuffers(pipe);
+        }
         // PIPE-014: the reply is written and flushed before the engine acts on it, so a quit needs no wait.
         if (reply.after) reply.after();
         if (!ok) break;
@@ -115,11 +119,10 @@ struct LocalDescriptor {
     }
 };
 
-/// Owner and DACL of the pipe: owned by the current user and open to the current user only (PIPE-002). The owner is
-/// set explicitly, because an elevated engine would otherwise make the Administrators group the owner, and the
-/// settings app checks that the pipe's owner is its own user.
-bool user_only_descriptor(LocalDescriptor& out) {
-    const std::wstring sid = current_user_sid();
+/// Owner and DACL of the pipe: owned by `sid` and open to `sid` only, the current user in the engine (PIPE-002).
+/// The owner is set explicitly, because an elevated engine would otherwise make the Administrators group the owner,
+/// and the settings app checks that the pipe's owner is its own user. False when `sid` is empty or not a SID.
+bool user_only_descriptor(const std::wstring& sid, LocalDescriptor& out) {
     if (sid.empty()) return false;
     const std::wstring sddl = L"O:" + sid + L"D:P(A;;GA;;;" + sid + L")";
     return ConvertStringSecurityDescriptorToSecurityDescriptorW(sddl.c_str(), SDDL_REVISION_1,
@@ -151,11 +154,9 @@ std::wstring pipe_name() {
     return L"\\\\.\\pipe\\MagneticBorders-" + current_user_sid() + L"-" + std::to_wstring(session);
 }
 
-PipeServer::PipeServer(Handler handler, Warn warn, std::wstring name,
-                       BetweenInstances between_instances)
+PipeServer::PipeServer(Handler handler, Warn warn, std::wstring name, Hooks hooks)
     : handler_(std::move(handler)), warn_(std::move(warn)), name_(std::move(name)),
-      between_instances_(std::move(between_instances)),
-      stop_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {
+      hooks_(std::move(hooks)), stop_(CreateEventW(nullptr, TRUE, FALSE, nullptr)) {
     thread_ = std::thread([this] { accept_loop(); });
 }
 
@@ -196,9 +197,14 @@ void PipeServer::accept_loop() {
     }
     const HANDLE stop = stop_.get();
     LocalDescriptor descriptor;
-    const bool secured = user_only_descriptor(descriptor);
-    if (!secured && warn_)
-        warn_("pipe: could not build the user-only security descriptor; using the default");
+    const std::wstring sid = hooks_.user_sid ? hooks_.user_sid() : current_user_sid();
+    if (!user_only_descriptor(sid, descriptor)) {
+        // A pipe with the default DACL would be open to others (PIPE-002), and the settings app refuses it anyway.
+        if (warn_)
+            warn_(
+                "pipe: could not build the user-only security descriptor; the control pipe is off");
+        return;
+    }
     SECURITY_ATTRIBUTES sa{static_cast<DWORD>(sizeof(SECURITY_ATTRIBUTES)), descriptor.sd, FALSE};
     bool first = true;
     bool warned = false;
@@ -208,12 +214,12 @@ void PipeServer::accept_loop() {
             continue;
         }
         // A test can hold the thread here, after the stop check and before the next instance exists.
-        if (!first && between_instances_) between_instances_();
+        if (!first && hooks_.between_instances) hooks_.between_instances();
         const HANDLE raw = CreateNamedPipeW(
             name_.c_str(),
             PIPE_ACCESS_DUPLEX | FILE_FLAG_OVERLAPPED | (first ? FILE_FLAG_FIRST_PIPE_INSTANCE : 0),
             PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
-            PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, secured ? &sa : nullptr);
+            PIPE_UNLIMITED_INSTANCES, 65536, 65536, 0, &sa);
         if (raw == INVALID_HANDLE_VALUE) {
             if (!warned && warn_) {
                 warn_("pipe: could not create the control pipe (error " +
@@ -244,7 +250,7 @@ void PipeServer::accept_loop() {
         Client* c = client.get();
         c->pipe = std::move(pipe);
         c->thread = std::thread([this, c, stop] {
-            serve_client(c->pipe.get(), stop, handler_);
+            serve_client(c->pipe.get(), stop, handler_, hooks_.before_flush);
             c->done = true;
         });
         clients_.push_back(std::move(client));

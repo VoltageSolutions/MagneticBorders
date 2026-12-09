@@ -5,14 +5,13 @@
 
 #include <atomic>
 #include <chrono>
-#include <condition_variable>
 #include <exception>
 #include <memory>
-#include <mutex>
 
 #include "app/drag_controller.hpp"
 #include "app/pipe_protocol.hpp"
 #include "app/settings.hpp"
+#include "app/ui_requests.hpp"
 #include "engine_app.hpp"
 #include "mb_version.hpp"
 #include "settings.hpp"
@@ -34,7 +33,7 @@ namespace {
 
 /// Posted by SettingsWatcher when the data folder changes.
 constexpr UINT kMsgSettingsChanged = WM_APP + 1;
-/// Posted by the pipe thread; lParam carries a heap-allocated std::shared_ptr<PipeJob>.
+/// Posted by the pipe thread; lParam carries a heap-allocated std::shared_ptr<UiRequest>.
 constexpr UINT kMsgPipeRequest = WM_APP + 2;
 /// Tray icon callback message.
 constexpr UINT kMsgTray = WM_APP + 3;
@@ -49,18 +48,6 @@ constexpr DWORD kPipeTimeoutMs = 500;
 
 /// Command ids of the tray context menu.
 enum MenuId : UINT { kMenuHeader = 1, kMenuEnabled, kMenuSettings, kMenuExit };
-
-/// A pipe request travelling to the UI thread. The pipe thread waits on `cv` until the UI thread sets `done`.
-/// Shared between both threads through a shared_ptr.
-struct PipeJob {
-    std::string request;
-    std::string response;
-    /// The request asked the engine to quit.
-    bool quit{false};
-    bool done{false};
-    std::mutex mu;
-    std::condition_variable cv;
-};
 
 /// Thread id of the UI thread; read by the console control handler.
 std::atomic<DWORD> g_ui_thread{0};
@@ -127,7 +114,13 @@ public:
             TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
-        alive_ = false;
+        // Pipe threads waiting for this loop answer "timeout" now, and posted requests nobody will handle are freed.
+        requests_.close();
+        MSG pending{};
+        while (PeekMessageW(&pending, hwnd_, kMsgPipeRequest, kMsgPipeRequest, PM_REMOVE)) {
+            const std::unique_ptr<std::shared_ptr<UiRequest>> dropped{
+                reinterpret_cast<std::shared_ptr<UiRequest>*>(pending.lParam)};
+        }
         pipe.reset();
         tray.remove();
         tray_ = nullptr;
@@ -153,17 +146,11 @@ public:
                 }
                 break;
             case kMsgPipeRequest: {
-                std::unique_ptr<std::shared_ptr<PipeJob>> holder{
-                    reinterpret_cast<std::shared_ptr<PipeJob>*>(lp)};
-                PipeJob& job = **holder;
-                const PipeReply reply = handle_pipe(job.request);
-                {
-                    std::scoped_lock lock(job.mu);
-                    job.response = reply.line;
-                    job.quit = reply.action == PipeAction::Quit;
-                    job.done = true;
-                }
-                job.cv.notify_all();
+                const std::unique_ptr<std::shared_ptr<UiRequest>> holder{
+                    reinterpret_cast<std::shared_ptr<UiRequest>*>(lp)};
+                UiRequest& request = **holder;
+                const PipeReply reply = handle_pipe(request.line);
+                requests_.answer(request, reply.line, reply.action == PipeAction::Quit);
                 return 0;
             }
             case kMsgPipeQuit: PostQuitMessage(0); return 0;
@@ -296,22 +283,20 @@ private:
     /// timeout error reply otherwise). The reply to quit posts kMsgPipeQuit after it is written.
     win32::PipeServer::Reply serve(const std::string& line) {
         static const std::string kTimeout = R"({"ok":false,"error":"timeout"})";
-        if (!alive_) return {kTimeout, {}};
-        auto job = std::make_shared<PipeJob>();
-        job->request = line;
-        auto holder = std::make_unique<std::shared_ptr<PipeJob>>(job);
-        if (!PostMessageW(hwnd_, kMsgPipeRequest, 0, reinterpret_cast<LPARAM>(holder.get())))
-            return {kTimeout, {}};
-        // NOLINTNEXTLINE(bugprone-unused-return-value): the UI thread now owns the job.
-        holder.release();
-        std::unique_lock lock(job->mu);
-        if (!job->cv.wait_for(lock, std::chrono::milliseconds(kPipeTimeoutMs),
-                              [&] { return job->done; }))
-            return {kTimeout, {}};
-        if (!job->quit) return {job->response, {}};
-        // PIPE-014: the engine exits once the reply is written and flushed.
         const HWND hwnd = hwnd_;
-        return {job->response, [hwnd] { PostMessageW(hwnd, kMsgPipeQuit, 0, 0); }};
+        const auto post = [hwnd](std::shared_ptr<UiRequest> request) {
+            auto holder = std::make_unique<std::shared_ptr<UiRequest>>(std::move(request));
+            if (!PostMessageW(hwnd, kMsgPipeRequest, 0, reinterpret_cast<LPARAM>(holder.get())))
+                return false;
+            // NOLINTNEXTLINE(bugprone-unused-return-value): the UI thread now owns the request.
+            holder.release();
+            return true;
+        };
+        const auto answered = requests_.ask(line, post, std::chrono::milliseconds(kPipeTimeoutMs));
+        if (!answered) return {kTimeout, {}};
+        if (!answered->quit) return {answered->response, {}};
+        // PIPE-014: the engine exits once the reply is written and flushed.
+        return {answered->response, [hwnd] { PostMessageW(hwnd, kMsgPipeQuit, 0, 0); }};
     }
 
     /// Left click opens the settings flyout (falls back to the menu); the context menu event shows the menu.
@@ -360,7 +345,7 @@ private:
     win32::Win32PointerHook pointer_hook_;  // declared before controller_, so it outlives it
     DragController controller_;
     Settings settings_;
-    std::atomic<bool> alive_{true};
+    UiRequests requests_;
     bool cli_verbose_;
     bool verbose_{false};
     std::chrono::steady_clock::time_point started_;

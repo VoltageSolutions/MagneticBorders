@@ -67,7 +67,8 @@ mb_warnings(mb_core)
 # Version header generated from project(VERSION); mb_app and everything that links it can include "mb_version.hpp".
 configure_file(host/version.hpp.in ${CMAKE_BINARY_DIR}/generated/mb_version.hpp @ONLY)
 
-add_library(mb_app STATIC app/drag_controller.cpp app/settings.cpp app/pipe_protocol.cpp app/slow_windows.cpp)
+add_library(mb_app STATIC app/drag_controller.cpp app/settings.cpp app/pipe_protocol.cpp app/slow_windows.cpp
+  app/ui_requests.cpp)
 target_include_directories(mb_app PUBLIC ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(mb_app PUBLIC mb_core nlohmann_json::nlohmann_json)
 mb_warnings(mb_app)
@@ -98,7 +99,8 @@ if(MB_BUILD_TESTS)
 
   set(MB_TEST_SOURCES
     tests/core_tests.cpp tests/attraction_tests.cpp tests/pointer_drag_tests.cpp tests/controller_tests.cpp tests/settings_tests.cpp
-    tests/move_diagnostics_tests.cpp tests/fixture_tests.cpp tests/slow_windows_tests.cpp)
+    tests/move_diagnostics_tests.cpp tests/fixture_tests.cpp tests/slow_windows_tests.cpp
+    tests/ui_requests_tests.cpp)
   if(WIN32)
     list(APPEND MB_TEST_SOURCES tests/win32_tests.cpp host/settings.cpp)
   endif()
