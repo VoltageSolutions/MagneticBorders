@@ -88,11 +88,17 @@ internal static class Program
         });
 
         // 3. Magnetic coupling between the zoned windows, at the engine's default coupling zone (12 px), then at 24 px.
+        // A goes back into its zone first, so each drag starts 16 px from B.
         foreach (var tolerance in new[] { 12, 24 })
         {
             Probe($"mb_couples_zoned_border_tolerance_{tolerance}", () =>
             {
                 SetTolerance(tolerance);
+                Foreground(_a);
+                var reGrab = new Point(_a.Bounds2.Left + 150, _a.Bounds2.Top + _a.CaptionHeight / 2);
+                Input.Key(0x10, true);
+                Drag(reGrab, new Point(work.Left + 150, work.Top + work.Height / 2), left: true);
+                Input.Key(0x10, false);
                 Thread.Sleep(800);
                 var a0 = _a.Frame; var b0 = _b.Frame;
                 int log0 = LogLines();
@@ -102,54 +108,12 @@ internal static class Program
                 Drag(grab.Value, new Point(grab.Value.X + 60, grab.Value.Y), left: true);
                 var a1 = _a.Frame; var b1 = _b.Frame;
                 bool coupled = b1.Left - b0.Left == a1.Right - a0.Right && a1.Right != a0.Right;
-                return (coupled, $"A right {a0.Right} -> {a1.Right}, B left {b0.Left} -> {b1.Left}; engine log: {NewLog(log0)}");
+                return (coupled, $"gap before {b0.Left - a0.Right} px; A right {a0.Right} -> {a1.Right}, B left {b0.Left} -> {b1.Left}; engine log: {NewLog(log0)}");
             });
         }
         SetTolerance(12);
 
-        // 4. Grab And Move: Alt + left drag inside B's client area moves it, and Magnetic Borders does not hear about it.
-        Probe("gam_alt_drag_B", () =>
-        {
-            var before = _b.Frame;
-            int log0 = LogLines();
-            var c = _b.ClientCenter;
-            Input.Key(0x12, true);
-            Drag(c, new Point(c.X + 120, c.Y + 80), left: true);
-            Input.Key(0x12, false);
-            Thread.Sleep(300);
-            var after = _b.Frame;
-            return (after.Left != before.Left || after.Top != before.Top, $"frame {Fmt(before)} -> {Fmt(after)}; engine log: {NewLog(log0)}");
-        });
-
-        // 5. Grab And Move: Alt + right drag near B's right edge resizes it.
-        Probe("gam_alt_right_resize_B", () =>
-        {
-            var before = _b.Frame;
-            int log0 = LogLines();
-            var from = new Point(before.Right - 40, before.Top + before.Height / 2);
-            Input.Key(0x12, true);
-            Drag(from, new Point(from.X + 100, from.Y), left: false);
-            Input.Key(0x12, false);
-            Thread.Sleep(300);
-            var after = _b.Frame;
-            return (after.Width != before.Width, $"frame {Fmt(before)} -> {Fmt(after)}; engine log: {NewLog(log0)}");
-        });
-
-        // 6. Grab And Move toward A: with Magnetic attraction on, a title bar drag would snap B to A's edge. An Alt drag
-        // ends where the mouse leaves it.
-        Probe("gam_alt_drag_B_near_A", () =>
-        {
-            var a = _a.Frame; var before = _b.Frame;
-            int log0 = LogLines();
-            var c = _b.ClientCenter;
-            int dx = (a.Right + 10) - before.Left; // leave B's left edge 10 px right of A's right edge
-            Input.Key(0x12, true);
-            Drag(c, new Point(c.X + dx, c.Y), left: true);
-            Input.Key(0x12, false);
-            Thread.Sleep(300);
-            var after = _b.Frame;
-            return (true, $"aimed B.left at {a.Right + 10}; B {Fmt(before)} -> {Fmt(after)}; gap to A now {after.Left - a.Right} px (0 would mean it snapped); engine log: {NewLog(log0)}");
-        });
+        // Grab And Move ignores injected input (its hooks pass on LLMHF_INJECTED and LLKHF_INJECTED), so it is not probed.
 
         // 7. The same approach by the title bar, without Alt: Magnetic attraction should snap B to A's edge.
         Probe("mb_title_drag_B_near_A", () =>
