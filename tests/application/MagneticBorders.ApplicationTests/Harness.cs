@@ -88,8 +88,37 @@ internal sealed class Engine : IDisposable
             }
             Thread.Sleep(100);
         }
+        var why = WhyNoAnswer(process);
         engine.Dispose();
-        throw new TimeoutException($"The {name} engine did not answer on its pipe within 10 seconds.");
+        throw new TimeoutException($"The {name} engine did not answer on its pipe within 10 seconds. {why}");
+    }
+
+    /// <summary>What can keep a started engine from answering: a dialog it shows, or another engine running.</summary>
+    private static string WhyNoAnswer(Process started)
+    {
+        var parts = new List<string>();
+        foreach (var hwnd in NativeMethods.WindowsOf(started.Id))
+        {
+            if (NativeMethods.ClassName(hwnd) == "#32770")
+            {
+                parts.Add($"It shows a dialog: \"{NativeMethods.Text(hwnd)}: {NativeMethods.DialogText(hwnd)}\".");
+            }
+        }
+        foreach (var exe in ProcessNames)
+        {
+            foreach (var p in Process.GetProcessesByName(exe))
+            {
+                using (p)
+                {
+                    if (p.Id == started.Id) { continue; }
+                    string path;
+                    try { path = p.MainModule?.FileName ?? "?"; }
+                    catch (System.ComponentModel.Win32Exception) { path = "(path not readable)"; }
+                    parts.Add($"Another engine is running: {path} (pid {p.Id}).");
+                }
+            }
+        }
+        return parts.Count == 0 ? "It shows no dialog, and no other engine is running." : string.Join(" ", parts);
     }
 
     /// <summary>
@@ -115,6 +144,37 @@ internal sealed class Engine : IDisposable
                 }
             }
         }
+    }
+
+    /// <summary>The process names an engine runs under: the published C++ and Rust engines, and the installed app.</summary>
+    public static IReadOnlyList<string> ProcessNames { get; } = ["MagneticBorders.Cpp", "magnetic-borders-rs", "MagneticBorders"];
+
+    /// <summary>Whether any engine holds the single-instance mutex (ENG-010) in this session, answering or not.</summary>
+    public static bool AnyRunning()
+    {
+        if (!Mutex.TryOpenExisting(@"Local\MagneticBorders.Instance", out var mutex)) { return false; }
+        mutex.Dispose();
+        return true;
+    }
+
+    /// <summary>The engine processes running now, with their paths, for an error message.</summary>
+    public static string DescribeRunning()
+    {
+        var found = new List<string>();
+        foreach (var exe in ProcessNames)
+        {
+            foreach (var p in Process.GetProcessesByName(exe))
+            {
+                using (p)
+                {
+                    string path;
+                    try { path = p.MainModule?.FileName ?? exe; }
+                    catch (System.ComponentModel.Win32Exception) { path = exe; }
+                    found.Add($"{path} (pid {p.Id})");
+                }
+            }
+        }
+        return found.Count == 0 ? "no engine process found by name" : string.Join(", ", found);
     }
 
     /// <summary>One request line and its reply, or null when no engine answers.</summary>
@@ -175,6 +235,10 @@ public sealed class Desktop : IDisposable
         if (Engine.TryStatus() is { } running)
         {
             throw new InvalidOperationException($"A Magnetic Borders engine ({running.Engine}) is already running. Quit it first, so the tests control the only instance.");
+        }
+        if (Engine.AnyRunning())
+        {
+            throw new InvalidOperationException($"Magnetic Borders is already running ({Engine.DescribeRunning()}), and it does not answer on the pipe. Quit it first, so the tests control the only instance.");
         }
         _settings = File.Exists(EngineSettings.Path) ? File.ReadAllBytes(EngineSettings.Path) : null;
         // Drag steps are paced with 1 ms sleeps. At the default 15.6 ms timer they arrive in bursts, faster than the

@@ -895,11 +895,28 @@ namespace MagneticBorders.TestRig
         /// <summary>How long a real-input drag waits after the cursor reaches the grab point, and again after the press.</summary>
         private const int PressSettleMs = 120;
 
+        /// <summary>
+        /// Puts the test windows above every other normal window, window 0 on top, without activating them. Windows
+        /// refuses SetForegroundWindow to a process that is not in the foreground (a test run started from a build
+        /// loop or a terminal behind another app), so a full-screen app would otherwise cover the grab point. Making a
+        /// window topmost and then not topmost leaves it at the top of the normal windows, and needs no foreground right.
+        /// </summary>
+        private void RaiseAll()
+        {
+            const uint flags = 0x0001 | 0x0002 | 0x0010; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+            for (int i = _windows.Count - 1; i >= 0; i--)
+            {
+                Native.SetWindowPos(_windows[i], new IntPtr(-1), 0, 0, 0, 0, flags);
+                Native.SetWindowPos(_windows[i], new IntPtr(-2), 0, 0, 0, 0, flags);
+            }
+        }
+
         private Native.POINT Aim(bool caption)
         {
             const uint swpNoMoveNoSize = 0x0001 | 0x0002;
             for (int attempt = 0; ; attempt++)
             {
+                RaiseAll();
                 Native.SetWindowPos(_windows[0], IntPtr.Zero, 0, 0, 0, 0, swpNoMoveNoSize);
                 Native.SetForegroundWindow(_windows[0]);
                 Thread.Sleep(30);
