@@ -16,8 +16,10 @@ public interface IEngineClient
 
 /// <summary>
 /// Named-pipe client for the engine's pipe, \\.\pipe\MagneticBorders-&lt;user SID&gt;-&lt;session id&gt; (PIPE-001): one JSON
-/// line per request and per response, one new connection per call. It only talks to a pipe owned by the current user
-/// (PipeOptions.CurrentUserOnly, PIPE-002). Safe to call from any thread; SettingsViewModel awaits it on the UI thread.
+/// line per request and per response, one new connection per call. It only talks to a pipe whose owner is the current
+/// user's SID (PIPE-002), checked after connecting. PipeOptions.CurrentUserOnly is not used: it compares the pipe's owner
+/// with the token's default owner, which is the Administrators group in an elevated process, so an elevated settings
+/// app would never reach the engine. Safe to call from any thread; SettingsViewModel awaits it on the UI thread.
 /// </summary>
 public sealed class PipeEngineClient : IEngineClient
 {
@@ -42,6 +44,19 @@ public sealed class PipeEngineClient : IEngineClient
         _timeoutMs = timeoutMs;
     }
 
+    /// <summary>
+    /// True when the pipe's owner is the current user's SID (PIPE-002): the engine sets that owner explicitly, so it
+    /// stays the user when either side runs elevated.
+    /// </summary>
+    public static bool IsOwnedByCurrentUser(PipeStream pipe)
+    {
+        ArgumentNullException.ThrowIfNull(pipe);
+        if (!OperatingSystem.IsWindows()) return false;
+        using var me = WindowsIdentity.GetCurrent();
+        var owner = pipe.GetAccessControl().GetOwner(typeof(SecurityIdentifier));
+        return owner is not null && owner == me.User;
+    }
+
     /// <summary>The request line for a command: {"cmd":...} and a newline, written by a JSON writer so any text is escaped.</summary>
     public static byte[] Request(string cmd)
     {
@@ -63,8 +78,9 @@ public sealed class PipeEngineClient : IEngineClient
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
             cts.CancelAfter(_timeoutMs);
-            await using var client = new NamedPipeClientStream(".", _pipe, PipeDirection.InOut, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+            await using var client = new NamedPipeClientStream(".", _pipe, PipeDirection.InOut, PipeOptions.Asynchronous);
             await client.ConnectAsync(cts.Token).ConfigureAwait(false);
+            if (!IsOwnedByCurrentUser(client)) return PipeResponse.Failure("engine not reachable");
             var req = Request(cmd);
             await client.WriteAsync(req, cts.Token).ConfigureAwait(false);
             await client.FlushAsync(cts.Token).ConfigureAwait(false);

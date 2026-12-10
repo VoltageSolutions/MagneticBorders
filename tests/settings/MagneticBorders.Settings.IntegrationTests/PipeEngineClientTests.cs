@@ -1,4 +1,5 @@
 using System.IO.Pipes;
+using System.Runtime.Versioning;
 using System.Security.AccessControl;
 using System.Security.Principal;
 using System.Text;
@@ -7,13 +8,23 @@ using Xunit;
 
 namespace MagneticBorders.Settings.Tests;
 
+[SupportedOSPlatform("windows")]
 public class PipeEngineClientTests
 {
     private static string UniquePipe() => "MagneticBordersTest-" + Guid.NewGuid().ToString("N");
 
-    // CurrentUserOnly makes the current user the pipe's owner, which the client checks, also on an elevated runner.
-    private static NamedPipeServerStream NewServer(string name) =>
-        new(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous | PipeOptions.CurrentUserOnly);
+    // Like the engines (PIPE-002): the current user's SID is the explicit owner, and the only SID allowed in. The owner
+    // stays the user on an elevated runner, where the token's default owner is the Administrators group.
+    private static NamedPipeServerStream NewServer(string name) => NewServer(name, owner: null);
+
+    private static NamedPipeServerStream NewServer(string name, SecurityIdentifier? owner)
+    {
+        using var me = WindowsIdentity.GetCurrent();
+        var security = new PipeSecurity();
+        security.AddAccessRule(new PipeAccessRule(me.User!, PipeAccessRights.ReadWrite, AccessControlType.Allow));
+        security.SetOwner(owner ?? me.User!);
+        return NamedPipeServerStreamAcl.Create(name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+    }
 
     /// <summary>Accepts one client, reads its request line, optionally answers with <paramref name="reply"/>, and returns the request.</summary>
     private static Task<string> ServeOnceAsync(NamedPipeServerStream server, string? reply, int holdMs = 0) =>
@@ -68,19 +79,17 @@ public class PipeEngineClientTests
     public async Task SendAsync_RefusesAPipeOwnedBySomeoneElse()
     {
         // PIPE-002: the client talks only to a pipe its own user owns, so another account's pipe under the engine's
-        // name is never trusted. Only an elevated process can make the Administrators group the owner, so this runs
-        // on the elevated CI runner and returns early in a normal session.
+        // name is never trusted, even when it answers. Only an elevated process can make the Administrators group the
+        // owner, so this runs on the elevated CI runner and returns early in a normal session.
         if (!OperatingSystem.IsWindows()) return;
         using var me = WindowsIdentity.GetCurrent();
         if (!new WindowsPrincipal(me).IsInRole(WindowsBuiltInRole.Administrator)) return;
-        var security = new PipeSecurity();
-        security.AddAccessRule(new PipeAccessRule(me.User!, PipeAccessRights.ReadWrite, AccessControlType.Allow));
-        security.SetOwner(new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
         var name = UniquePipe();
-        using var server = NamedPipeServerStreamAcl.Create(
-            name, PipeDirection.InOut, 1, PipeTransmissionMode.Byte, PipeOptions.Asynchronous, 0, 0, security);
+        using var server = NewServer(name, new SecurityIdentifier(WellKnownSidType.BuiltinAdministratorsSid, null));
+        _ = ServeOnceAsync(server, "{\"ok\":true,\"engine\":\"cpp\"}");
         var r = await new PipeEngineClient(name, 2000).SendAsync("status");
         Assert.False(r.Ok);
+        Assert.Equal("engine not reachable", r.Error);
     }
 
     [Fact]
