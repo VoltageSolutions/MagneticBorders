@@ -11,7 +11,7 @@ This page explains every type in `src/MagneticBorders/cpp/` so the code can be r
 | `src/MagneticBorders/cpp/win32/` | `mb_win32` | Adapters for the ports, hooks, tray, pipe, RAII handles. | `app`, `core` |
 | `src/MagneticBorders/cpp/host/` | `magnetic_borders` | Composition root (`engine_app.cpp`), `main.cpp`, manifest, resources. | all |
 | `src/MagneticBorders/cpp/fixture-runner/` | `mb_fixture`, `fixture_runner` | Parses `tests/fixtures/*.layout` and checks the domain. `mb_fixture` is the library, `fixture_runner` the console tool. | `core` |
-| `src/MagneticBorders/cpp/tests/` | `mb_tests` | GoogleTest: domain, controller with fake ports, settings, pipe, fixtures, and the Win32 adapters. | `app`, `mb_fixture`, `win32` |
+| `tests/cpp/` | `mb_unit_tests`, `mb_integration_tests`, `mb_conformance_tests` | GoogleTest, one executable per test group: domain, controller with fake ports, settings, and pipe (unit); the Win32 adapters and the host settings file (integration); the fixture parser, runner, and checker (conformance). | `app`, `mb_fixture`, `win32` |
 
 The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also builds with g++ or clang. Only two globals exist: the `thread_local` instance slots in `win32_event_source.cpp` and `win32_timer.cpp`, and `g_ui_thread` in `engine_app.cpp` for the Ctrl+C handler.
 
@@ -65,6 +65,7 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `EngineStatus` | struct | `app/pipe_protocol.hpp` | Status snapshot for the `status` command. | `EngineApp::status` |
 | `PipeAction`, `PipeReply` | enum, struct | `app/pipe_protocol.hpp` | `PipeAction` is `None`, `Reload`, or `Quit`. `PipeReply` is the reply line plus the action the host must run. | `EngineApp::handle_pipe` |
 | `handle_pipe_request` | free function | `app/pipe_protocol.cpp` | Pure command parser and reply builder. | `EngineApp` |
+| `UiRequest`, `UiRequests` | struct, class | `app/ui_requests.hpp` | Hands a pipe request to the UI thread and waits up to a timeout for the answer. `close()` ends every waiting and later request at once. | `EngineApp` |
 
 ## win32
 
@@ -99,7 +100,6 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `EngineOptions`, `kEngineId` | struct, constant | `host/engine_app.hpp` | Command-line options and the build id `cpp`. | `main` |
 | `run_engine` | free function | `host/engine_app.hpp` | Builds `EngineApp`, runs the loop, shows a message box on a fatal error. | `EngineApp` |
 | `EngineApp` | class | `host/engine_app.cpp` | Composition root and `MessageHandler`. Owns every adapter and the controller. | everything |
-| `PipeJob` | struct | `host/engine_app.cpp` | A pipe request handed from the pipe thread to the UI thread. | `PipeServer`, `EngineApp` |
 | `read_settings_file`, `write_settings_file` | free functions | `host/settings.cpp` | Read the raw `settings.json` text; write it through a temp file and `MoveFileExW`, so a reader never sees half a file. | `EngineApp` |
 
 ## fixture-runner
@@ -116,13 +116,13 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `BuildSeam`, `Propagate`, `Geometry` suites | GoogleTest | `tests/core_tests.cpp` | Seam discovery, closure, clamping, edge helpers. | `core` |
-| `FakeInventory`, `FakeMover`, `FakeClock`, `FakeTimer`, `NullLog`, `RecordingLog` | test doubles | `tests/controller_tests.cpp` | Fake ports so timers, time, and log lines are controlled by the test. | `DragController` |
-| `Fixture`, `QuadFixture` (test fixtures) | classes | `tests/controller_tests.cpp` | Two side-by-side windows, and four windows in a grid, each with a controller wired to the fakes. | `DragController` |
-| `FixtureParse`, `FixtureRun`, `FixtureCheck`, `Fixtures` suites | GoogleTest | `tests/fixture_tests.cpp` | The `.layout` parser, runner, and checker. `EverySharedLayoutPasses` runs every file in `tests/fixtures/`. | `mb_fixture` |
-| `Settings`, `Pipe` suites | GoogleTest | `tests/settings_tests.cpp` | Parser defaults, clamping, BOM, `with_enabled`, protocol replies. | `parse_settings`, `with_enabled`, `handle_pipe_request` |
-| `TempDataEnvironment`, `Recorder`, `TimerSink`, `NullEvents` | test helpers | `tests/win32_tests.cpp` | A temporary data folder, and small sinks for messages, timers, and drag events. | `win32` |
-| `Win32Registry`, `Win32Handles`, `Win32Paths`, `HostSettingsFile`, `Win32FileLog`, `Win32System`, `Win32Timer`, `Win32EventSource`, `Win32MessageWindow`, `Win32TrayIcon`, `Win32SettingsWatcher`, `Win32Inventory`, `Win32Mover`, `Win32Pipe` suites | GoogleTest | `tests/win32_tests.cpp` | The real adapters against the real OS: handles, paths, atomic settings write, log truncation, timers, hooks, notification area icon, watcher, pipe. | `win32`, `host/settings.cpp` |
+| `BuildSeam`, `Propagate`, `Geometry` suites | GoogleTest | `tests/cpp/unit/core_tests.cpp` | Seam discovery, closure, clamping, edge helpers. | `core` |
+| `FakeInventory`, `FakeMover`, `FakeClock`, `FakeTimer`, `NullLog`, `RecordingLog` | test doubles | `tests/cpp/unit/controller_tests.cpp` | Fake ports so timers, time, and log lines are controlled by the test. | `DragController` |
+| `Fixture`, `QuadFixture` (test fixtures) | classes | `tests/cpp/unit/controller_tests.cpp` | Two side-by-side windows, and four windows in a grid, each with a controller wired to the fakes. | `DragController` |
+| `FixtureParse`, `FixtureRun`, `FixtureCheck`, `Fixtures` suites | GoogleTest | `tests/cpp/conformance/fixture_tests.cpp` | The `.layout` parser, runner, and checker. `EverySharedLayoutPasses` runs every file in `tests/fixtures/`. | `mb_fixture` |
+| `Settings`, `Pipe` suites | GoogleTest | `tests/cpp/unit/settings_tests.cpp` | Parser defaults, clamping, BOM, `with_enabled`, protocol replies. | `parse_settings`, `with_enabled`, `handle_pipe_request` |
+| `TempDataEnvironment`, `Recorder`, `TimerSink`, `NullEvents` | test helpers | `tests/cpp/integration/win32_tests.cpp` | A temporary data folder, and small sinks for messages, timers, and drag events. | `win32` |
+| `Win32Registry`, `Win32Handles`, `Win32Paths`, `HostSettingsFile`, `Win32FileLog`, `Win32System`, `Win32Timer`, `Win32EventSource`, `Win32MessageWindow`, `Win32TrayIcon`, `Win32SettingsWatcher`, `Win32Inventory`, `Win32Mover`, `Win32Pipe` suites | GoogleTest | `tests/cpp/integration/win32_tests.cpp` | The real adapters against the real OS: handles, paths, atomic settings write, log truncation, timers, hooks, notification area icon, watcher, pipe. | `win32`, `host/settings.cpp` |
 
 ## Follow one drag through the code
 
@@ -142,7 +142,7 @@ This section traces a right-edge resize of window A with window B coupled on its
 
 **Settings.**
 
-1. `EngineApp::run` creates `SettingsWatcher` on `win32::data_dir()`. Its thread waits on `FindFirstChangeNotification` and only posts `kMsgSettingsChanged` to the message window.
+1. `EngineApp::run` creates `SettingsWatcher` on `win32::data_dir()`. Its thread waits on `FindFirstChangeNotification` and only posts `kMsgSettingsChanged` to the message window. When the folder cannot be watched it logs one warning and tries again every 5 seconds.
 2. `EngineApp::on_message` starts a 100 ms `kTimerReload` timer, so bursts of writes collapse into one reload.
 3. When it fires, `reload_settings(false)` calls `read_settings_file` and `parse_settings`. A missing file gives `Settings{}`. A file that is not a JSON object keeps the previous settings and logs a warning.
 4. `apply_settings` stores the settings, calls `WindowRegistry::set_excluded`, and calls `refresh_coupling` (which calls `DragController::set_coupling_active` and `set_coupling_tolerance`).
@@ -150,10 +150,10 @@ This section traces a right-edge resize of window A with window B coupled on its
 
 **Pipe.**
 
-1. `PipeServer` runs an accept thread on `\\.\pipe\MagneticBorders` and one detached thread per client. Each request is one JSON line.
-2. Its handler is `EngineApp::serve`. On the pipe thread, `serve` builds a `PipeJob`, posts `kMsgPipeRequest` to the message window, and waits up to 500 ms. On timeout the client gets `{"ok":false,"error":"timeout"}`.
+1. `PipeServer` runs an accept thread on the pipe named by `pipe_name()`, owned by and open to the current user only, and one thread per client, at most four at a time. Each request is one JSON line. On destruction it cancels the clients' blocking I/O and joins their threads.
+2. Its handler is `EngineApp::serve`. On the pipe thread, `serve` asks `UiRequests`, which posts `kMsgPipeRequest` to the message window and waits up to 500 ms. On timeout the client gets `{"ok":false,"error":"timeout"}`.
 3. On the UI thread, `on_message` calls `handle_pipe`, which builds an `EngineStatus` with `status()` and calls the pure `handle_pipe_request`.
-4. `handle_pipe` performs the returned `PipeAction`: `reload_settings(false)` for `Reload`, `PostQuitMessage` for `Quit`, nothing for `None`. It then returns the reply line, and `on_message` wakes the pipe thread through the condition variable.
+4. `handle_pipe` performs the returned `PipeAction`: `reload_settings(false)` for `Reload`, nothing for `None`, and for `Quit` only a log line. `on_message` hands the reply and whether it was a quit to `UiRequests::answer`, which wakes the pipe thread. When the message loop ends, `UiRequests::close` answers every waiting request with the timeout reply at once. For a quit, the pipe thread writes and flushes the reply, then posts `kMsgPipeQuit`, and the UI thread calls `PostQuitMessage` (PIPE-014).
 5. A second instance uses `pipe_request` in `main.cpp` to send `status` before it shows its "already running" message.
 
 **Notification area menu and the Enabled switch.** `on_tray` opens the flyout on a left click (`launch_settings_app(L"--flyout")`) and calls `show_menu` otherwise. `show_menu` builds the menu: a grayed header, a checkable **Enabled** item (`kMenuEnabled`, checked when `settings_.enabled` is true), **Settings**, a separator, and **Exit**. Choosing Enabled calls `toggle_enabled`. It reads the file with `read_settings_file`, flips the key with `with_enabled`, and writes it back with `write_settings_file`. The settings watcher then reloads it like any other edit, so the tray, the flyout, and the settings window all flip the same saved `enabled` key. The tooltip adds "disabled" when it is off. There is no pause.
@@ -197,28 +197,28 @@ Solid arrows from `EngineApp` mean it owns the object and destroys it in reverse
 
 | Task | Files |
 |---|---|
-| Change how touching windows are found or clamped | `core/seam.cpp`, then add a `tests/fixtures/*.layout` case and `tests/core_tests.cpp` |
-| Change drag timing, throttle, settle, or verify | `app/drag_controller.cpp` (`kThrottleMs`, `kSettleMs`, `kVerifyMs`), `tests/controller_tests.cpp` |
-| Add a port or change one | `app/ports.hpp`, its adapter in `win32/`, the fakes in `tests/controller_tests.cpp` |
+| Change how touching windows are found or clamped | `core/seam.cpp`, then add a `tests/fixtures/*.layout` case and `tests/cpp/unit/core_tests.cpp` |
+| Change drag timing, throttle, settle, or verify | `app/drag_controller.cpp` (`kThrottleMs`, `kSettleMs`, `kVerifyMs`), `tests/cpp/unit/controller_tests.cpp` |
+| Add a port or change one | `app/ports.hpp`, its adapter in `win32/`, the fakes in `tests/cpp/unit/controller_tests.cpp` |
 | Change which windows are eligible | `win32/win32_inventory.cpp` (`eligible`) |
 | Change how windows are moved | `win32/win32_mover.cpp` |
-| Add a setting | `app/settings.hpp`, `app/settings.cpp`, `app/pipe_protocol.cpp` if it is reported, `host/engine_app.cpp` (`apply_settings`), `tests/settings_tests.cpp`, and the contract in `docs/spec/contract.md` |
-| Add a pipe command | `app/pipe_protocol.hpp` and `.cpp`, `host/engine_app.cpp` (`handle_pipe`), `tests/settings_tests.cpp` |
+| Add a setting | `app/settings.hpp`, `app/settings.cpp`, `app/pipe_protocol.cpp` if it is reported, `host/engine_app.cpp` (`apply_settings`), `tests/cpp/unit/settings_tests.cpp`, and the contract in `docs/spec/contract.md` |
+| Add a pipe command | `app/pipe_protocol.hpp` and `.cpp`, `host/engine_app.cpp` (`handle_pipe`), `tests/cpp/unit/settings_tests.cpp` |
 | Change the notification area menu or click behavior | `host/engine_app.cpp` (`on_tray`, `show_menu`, `toggle_enabled`), `win32/tray_icon.cpp` |
 | Change log location or format | `win32/paths.cpp` (`log_path`), `win32/file_log.cpp` |
 | Change command-line flags or single-instance logic | `host/main.cpp` |
 | Change the fixture file format | `fixture-runner/fixture.cpp`, `docs/spec/fixtures.md` |
-| Change a Win32 adapter | its file in `win32/`, then its suite in `tests/win32_tests.cpp` |
+| Change a Win32 adapter | its file in `win32/`, then its suite in `tests/cpp/integration/win32_tests.cpp` |
 | Change version, manifest, or resources | `CMakeLists.txt`, `host/version.hpp.in`, `host/app.rc.in`, `host/app.manifest` |
 
 ## Tests and quality
 
 Every step runs through `pwsh ./build.ps1 -Target cpp -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script, so a result here matches CI. The step definitions are in `eng/targets/cpp.ps1`.
 
-- **Test framework.** GoogleTest 1.15.2, fetched by CMake `FetchContent` and pinned with a `URL_HASH`. `mb_tests` holds all the unit tests. The `fixtures` CTest entry runs `fixture_runner` over `tests/fixtures/`. `ctest --preset release` runs both.
-- **Where tests live.** `src/MagneticBorders/cpp/tests/`, one file per area (core, controller, fixtures, settings and pipe, Win32 adapters). The Win32 tests use the real OS, with a temporary data folder, so they run on a Windows machine only.
-- **Coverage.** OpenCppCoverage runs the debug build of `mb_tests.exe` and `fixture_runner.exe` (the debug build keeps line information accurate), merges both into `artifacts/coverage/cpp.cobertura.xml`, and the step fails below 40 percent line coverage. The script warns when `core` or `app` fall under 80 percent. Tests and `fixture-runner/` are excluded from the numbers.
-- **Lint.** `clang-format --dry-run --Werror` with `src/MagneticBorders/cpp/.clang-format`, and `clang-tidy` with `src/MagneticBorders/cpp/.clang-tidy` over every translation unit. Every clang-tidy finding is an error. The tools come from the Visual Studio "C++ Clang tools for Windows" component. `tests/.clang-tidy` turns off the few checks that GoogleTest macros trip.
+- **Test framework.** GoogleTest 1.15.2, fetched by CMake `FetchContent` and pinned with a `URL_HASH`. `tests/cpp/CMakeLists.txt` builds one executable per test group and gives its tests the group as a CTest label (`unit`, `integration`, or `conformance`). The `fixtures` CTest entry runs `fixture_runner` over `tests/fixtures/`, labeled `conformance`. `ctest --preset release` runs them all, and `ctest --preset release -L unit` one group.
+- **Where tests live.** `tests/cpp/` at the root of the repo, in `unit/`, `integration/`, and `conformance/`, one file per area. The engine's `CMakeLists.txt` adds the folder when `MB_BUILD_TESTS` is on. The Win32 tests use the real OS, with a temporary data folder, so they run on a Windows machine only.
+- **Coverage.** OpenCppCoverage runs the debug build of the three test executables and `fixture_runner.exe` (the debug build keeps line information accurate), merges them into `artifacts/coverage/cpp.cobertura.xml`, and the step fails below 40 percent line coverage. The script warns when `core` or `app` fall under 80 percent. Only `src/MagneticBorders/cpp/` counts, without `fixture-runner/`, so the tests are not in the numbers.
+- **Lint.** `clang-format --dry-run --Werror` with `.clang-format`, and `clang-tidy` with `.clang-tidy` (both at the root of the repo, for the engine and `tests/cpp/`) over every translation unit. Every clang-tidy finding is an error. The tools come from the Visual Studio "C++ Clang tools for Windows" component. `tests/cpp/.clang-tidy` turns off the few checks that GoogleTest macros trip.
 - **Compiler.** `/W4 /permissive- /WX`, so a warning fails the build.
 - **Deterministic builds.** With `-Ci` the script passes `MB_DETERMINISTIC=ON`, which adds `/Brepro` and the deterministic compiler switch.
 - **Architectures.** x64 builds and tests natively. ARM64 uses the `release-arm64` preset and is cross-built without tests (`MB_BUILD_TESTS=OFF`).

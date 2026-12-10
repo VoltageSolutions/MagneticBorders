@@ -32,6 +32,18 @@
     <value>Snaps a moving window to a nearby window.</value>
     <comment>Flyout. Second line under the Magnetic attraction toggle; explains the feature in one sentence.</comment>
   </data>
+  <data name="FlyoutEnabledSwitch.AutomationProperties.Name" xml:space="preserve">
+    <value>Magnetic Borders enabled</value>
+    <comment>Screen reader name of the Enabled switch in the flyout.</comment>
+  </data>
+  <data name="FlyoutCouplingSwitch.AutomationProperties.Name" xml:space="preserve">
+    <value>Magnetic coupling</value>
+    <comment>Screen reader name of the Magnetic coupling switch in the flyout.</comment>
+  </data>
+  <data name="FlyoutAttractionSwitch.AutomationProperties.Name" xml:space="preserve">
+    <value>Magnetic attraction</value>
+    <comment>Screen reader name of the Magnetic attraction switch in the flyout.</comment>
+  </data>
   <data name="OpenSettingsButton.Content" xml:space="preserve">
     <value>Open settings</value>
     <comment>Flyout. Button that opens the full settings window.</comment>

@@ -8,7 +8,7 @@ All of it lives in `src/MagneticBorders.Settings/`. The solution is `src/Magneti
 |---|---|---|
 | App | `src/MagneticBorders.Settings/app/` | The WinUI 3 exe: entry point, `App`, the two windows, XAML, and a few Win32 calls. Unpackaged, x64. |
 | Core | `src/MagneticBorders.Settings/core/` | Plain .NET library with no WinUI references: settings model, JSON store, pipe client, view model. |
-| Tests | `src/MagneticBorders.Settings/tests/` | xUnit tests for `AppSettings`, the store, the pipe client and response parser, and the view model. |
+| Tests | `tests/settings/` | xUnit tests in two projects: `MagneticBorders.Settings.UnitTests` (`AppSettings`, the store, the response parser, and the view model) and `MagneticBorders.Settings.IntegrationTests` (the pipe client against a real pipe, and the Run value against the real registry). |
 
 Dependencies point one way: `app` references `core`, and `tests` references `core`. The `core` project never references `app`.
 
@@ -53,12 +53,14 @@ Dependencies point one way: `app` references `core`, and `tests` references `cor
 
 | Type | Kind | File | Purpose | Collaborators |
 |---|---|---|---|---|
-| `AppSettingsTests`, `AppInfoTests` | classes | `src/MagneticBorders.Settings/tests/AppSettingsTests.cs` | Parsing, clamping, the backdrop value, `WriteTo`, and the version stamp. | `AppSettings`, `AppInfo` |
-| `PipeResponseParseTests`, `PipeEngineClientTests` | classes | `src/MagneticBorders.Settings/tests/PipeTests.cs` | Reply parsing and the client against a real in-process pipe. | `PipeResponse`, `EngineStatus`, `PipeEngineClient` |
-| `TempDir` | sealed class | `src/MagneticBorders.Settings/tests/SettingsTests.cs` | Temporary folder that deletes itself. | `SettingsStoreTests` |
-| `SettingsStoreTests`, `PipeResponseTests`, `ViewModelTests` | classes | `src/MagneticBorders.Settings/tests/SettingsTests.cs` | Defaults, unknown-key preservation, and atomic save; status and error replies; saving after a flush and the quit command through a fake client. | `SettingsStore`, `PipeResponse`, `SettingsViewModel` |
-| `StartupViewModelTests`, `RunKeyStartupEntryTests` | classes | `src/MagneticBorders.Settings/tests/StartupEntryTests.cs` | The toggle through a fake entry, and the Run value against a throwaway `HKCU` key on Windows. | `SettingsViewModel`, `RunKeyStartupEntry` |
-| `SettingsStoreExtraTests`, `SettingsViewModelExtraTests` | classes | `src/MagneticBorders.Settings/tests/StoreAndViewModelTests.cs` | Edge cases for the store and view model, using a `ScriptedClient`. | `SettingsStore`, `SettingsViewModel` |
+| `AppSettingsTests`, `AppInfoTests` | classes | `tests/settings/MagneticBorders.Settings.UnitTests/AppSettingsTests.cs` | Parsing, clamping, the backdrop value, `WriteTo`, and the version stamp. | `AppSettings`, `AppInfo` |
+| `PipeResponseParseTests` | class | `tests/settings/MagneticBorders.Settings.UnitTests/PipeTests.cs` | Reply parsing. |
+| `PipeEngineClientTests` | class | `tests/settings/MagneticBorders.Settings.IntegrationTests/PipeEngineClientTests.cs` | The client against a real in-process pipe. | `PipeResponse`, `EngineStatus`, `PipeEngineClient` |
+| `TempDir` | sealed class | `tests/settings/MagneticBorders.Settings.UnitTests/SettingsTests.cs` | Temporary folder that deletes itself. | `SettingsStoreTests` |
+| `SettingsStoreTests`, `PipeResponseTests`, `ViewModelTests` | classes | `tests/settings/MagneticBorders.Settings.UnitTests/SettingsTests.cs` | Defaults, unknown-key preservation, and atomic save; status and error replies; saving after a flush and the quit command through a fake client. | `SettingsStore`, `PipeResponse`, `SettingsViewModel` |
+| `StartupViewModelTests` | class | `tests/settings/MagneticBorders.Settings.UnitTests/StartupEntryTests.cs` | The toggle through a fake entry. |
+| `RunKeyStartupEntryTests` | class | `tests/settings/MagneticBorders.Settings.IntegrationTests/RunKeyStartupEntryTests.cs` | The Run value against a throwaway `HKCU` key on Windows. | `SettingsViewModel`, `RunKeyStartupEntry` |
+| `SettingsStoreExtraTests`, `SettingsViewModelExtraTests` | classes | `tests/settings/MagneticBorders.Settings.UnitTests/StoreAndViewModelTests.cs` | Edge cases for the store and view model, using a `ScriptedClient`. | `SettingsStore`, `SettingsViewModel` |
 
 ## MVVM in this app
 
@@ -115,14 +117,14 @@ Closing (`CloseSafe` guarantees a single `Close`):
 
 **settings.json.** The default path is `%LOCALAPPDATA%\MagneticBorders\settings.json`, and Magnetic Borders watches it.
 
-- `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, `FlushSave` runs on a thread-pool thread under a lock.
+- `SettingsViewModel` marks itself dirty when a setting changes and restarts a 300 ms `System.Threading.Timer`. When it fires, the timer posts `FlushSave` to the UI thread, which reads the settings there, the thread that changes them, and writes under a lock.
 - `FlushSave` reloads the file, applies the view model values (zones clamped to 0 through 64), and calls `SettingsStore.Save`.
 - `Save` reads the current JSON object, lets `AppSettings.WriteTo` overwrite only the keys the app knows (`schema`, `enabled`, `coupling`, `attraction`, `ui`, `excluded_apps`, and `logging`), and keeps everything else. Nested `coupling`, `attraction`, `ui`, and `logging` objects are merged, so unknown keys inside them survive too.
 - The result goes to a temp file in the same folder, then `File.Replace` swaps it in (`File.Move` for the first save). Magnetic Borders never reads a half-written file.
 - `ReloadFromDisk` sets `_loading` so assigning properties does not trigger a save. `RefreshAsync` calls it when the file's write time changed and nothing is pending.
 - `Closed` on `MainWindow` and `Dispose` both call `FlushSave`, so a quick change is not lost.
 
-**Pipe client.** `PipeEngineClient.SendAsync` opens `\\.\pipe\MagneticBorders`, writes `{"cmd":"status"}` plus a newline, reads one line, and parses it with `PipeResponse.Parse`. One connection per call. A 1 second timeout covers the whole exchange. If Magnetic Borders is missing, slow, or the pipe errors, it returns `PipeResponse.Failure("engine not reachable")` instead of throwing. The app sends `status` (the poll) and `quit` (the Quit Magnetic Borders button). There is no pause. The master **Enabled** switch is a saved setting, so the flyout, the settings window, and the notification area menu all write the same `enabled` key.
+**Pipe client.** `PipeEngineClient.SendAsync` opens the pipe for the current user and session (`DefaultPipeName`), checks after connecting that the pipe's owner is the current user's SID (`IsOwnedByCurrentUser`, so it also works when the settings app runs elevated), writes `{"cmd":"status"}` plus a newline, reads one line, and parses it with `PipeResponse.Parse`. One connection per call. A 1 second timeout covers the whole exchange. If Magnetic Borders is missing, slow, or the pipe errors, it returns `PipeResponse.Failure("engine not reachable")` instead of throwing. The app sends `status` (the poll) and `quit` (the Quit Magnetic Borders button). There is no pause. The master **Enabled** switch is a saved setting, so the flyout, the settings window, and the notification area menu all write the same `enabled` key.
 
 **Status polling.** `App` calls `RefreshAsync` every 2 seconds. It sets `Status` to the parsed `EngineStatus`, or to null when no running copy answers. `EngineRunning` follows `Status`, and the display text comes from `Fmt.StatusLine` and `Fmt.Summary`. `FeaturesEnabled`, `CouplingZoneEnabled`, and `AttractionZoneEnabled` dim the cards that do not apply when the master switch or a feature is off.
 
@@ -149,7 +151,7 @@ WinUI 3 has no XAML designer in Visual Studio, so design happens against the run
 
 | To... | Change... |
 |---|---|
-| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and all three builds. |
+| Add or edit a setting that is saved | `src/MagneticBorders.Settings/core/AppSettings.cs` (property, `FromJson`, `WriteTo`), then `src/MagneticBorders.Settings/core/SettingsViewModel.cs` (observable property, change hook, `ReloadFromDisk`, `FlushSave`). Update `docs/spec/contract.md` and both engines. |
 | Add a control to the window | `src/MagneticBorders.Settings/app/MainWindow.xaml` |
 | Add a control to the flyout | `src/MagneticBorders.Settings/app/FlyoutWindow.xaml` |
 | Change the flyout background choices | `FlyoutBackdrop` in `src/MagneticBorders.Settings/core/AppSettings.cs`, `FlyoutWindow.ApplyBackdrop`, and the Flyout card in `src/MagneticBorders.Settings/app/MainWindow.xaml` |
@@ -161,15 +163,15 @@ WinUI 3 has no XAML designer in Visual Studio, so design happens against the run
 | Change how a status field is parsed | `PipeResponse.Parse` in `src/MagneticBorders.Settings/core/EngineStatus.cs` |
 | Format a value for display | `src/MagneticBorders.Settings/app/Fmt.cs` |
 | Add a Win32 call | `src/MagneticBorders.Settings/app/NativeMethods.cs` |
-| Add a test | the matching file in `src/MagneticBorders.Settings/tests/` (`AppSettingsTests.cs`, `PipeTests.cs`, `SettingsTests.cs`, or `StoreAndViewModelTests.cs`) |
+| Add a test | the matching file in `tests/settings/MagneticBorders.Settings.UnitTests/` (unit) or `tests/settings/MagneticBorders.Settings.IntegrationTests/` (integration), such as (`AppSettingsTests.cs`, `PipeTests.cs`, `SettingsTests.cs`, or `StoreAndViewModelTests.cs`) |
 
 ## Tests and quality
 
 Every step runs through `pwsh ./build.ps1 -Target settings -Steps lint,build,test,coverage`. The local build watcher and the GitHub workflows call the same script. The step definitions are in `eng/targets/settings.ps1`.
 
 - **Test framework.** xUnit with `coverlet.collector`. The tests project references only `core`, so it never loads WinUI. It runs on x64 only.
-- **Where tests live.** `src/MagneticBorders.Settings/tests/`, in the four files listed above. The pipe client tests talk to a real named pipe created inside the test process.
-- **Coverage.** `tests/coverage.runsettings` selects Cobertura output. The step merges the raw reports with ReportGenerator (a pinned dotnet tool) into `artifacts/coverage/settings.cobertura.xml` and fails below 40 percent line coverage. The WinUI `app` project has no tests, so the numbers describe `core`.
+- **Where tests live.** `tests/settings/`, in a unit test project and an integration test project (docs: Tests). Both import the app's `Directory.Build.props` and `Directory.Packages.props`. The pipe client tests talk to a real named pipe created inside the test process.
+- **Coverage.** `tests/settings/coverage.runsettings` selects Cobertura output for both projects. The step merges the raw reports with ReportGenerator (a pinned dotnet tool) into `artifacts/coverage/settings.cobertura.xml` and fails below 40 percent line coverage. The WinUI `app` project has no tests, so the numbers describe `core`.
 - **Lint.** `dotnet format MagneticBorders.Settings.slnx --verify-no-changes --severity error`, then XamlStyler in passive mode over every `.xaml` file with the repo's `Settings.XamlStyler` config. Passive mode reports files that need formatting and never rewrites them. `Directory.Build.props` sets `AnalysisLevel` to `latest-recommended`, `EnforceCodeStyleInBuild`, and `TreatWarningsAsErrors`, so analyzer findings fail the build. Vulnerability advisories (`NU1901` to `NU1904`) are reported but are not errors, so a new advisory cannot break a reproducible build.
 - **Deterministic builds.** `Deterministic` is on, `Directory.Packages.props` pins every package version, and `packages.lock.json` pins the resolved graph. With `-Ci` the script restores with `--locked-mode` and sets `ContinuousIntegrationBuild`.
 - **Architectures.** The project builds for `x64` and `ARM64` (`Platforms` in `Directory.Build.props`, `-p:Platform`). x64 is built, tested, and published natively. ARM64 is built and published but not tested.

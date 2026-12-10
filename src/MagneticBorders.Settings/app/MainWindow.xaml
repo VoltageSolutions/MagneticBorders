@@ -41,6 +41,7 @@
                 <Image
                     Width="16"
                     Height="16"
+                    AutomationProperties.AccessibilityView="Raw"
                     Source="ms-appx:///Assets/icon-small-64.png" />
                 <TextBlock x:Uid="AppName" Style="{StaticResource CaptionTextBlockStyle}" />
             </StackPanel>
@@ -60,6 +61,7 @@
                 <!--  Settings file banners (UI-061, UI-064, UI-065)  -->
                 <InfoBar
                     x:Uid="FileUnreadableBar"
+                    AutomationProperties.AutomationId="FileUnreadableBar"
                     IsClosable="False"
                     IsOpen="{x:Bind ViewModel.FileUnreadable, Mode=OneWay}"
                     Message="{x:Bind local:Fmt.FileUnreadable(ViewModel.FileError), Mode=OneWay}"
@@ -69,7 +71,10 @@
                         Orientation="Horizontal"
                         Spacing="8">
                         <Button x:Uid="OpenFileButton" Click="OnOpenSettingsFile" />
-                        <Button x:Uid="ResetSettingsButton" Command="{x:Bind ViewModel.ResetSettingsCommand}" />
+                        <Button
+                            x:Uid="ResetSettingsButton"
+                            AutomationProperties.AutomationId="ResetSettings"
+                            Command="{x:Bind ViewModel.ResetSettingsCommand}" />
                     </StackPanel>
                 </InfoBar>
                 <InfoBar
@@ -90,10 +95,10 @@
                     Margin="1,16,0,4"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <controls:SettingsCard x:Uid="EnabledCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.Enabled, Mode=TwoWay}" />
+                    <ToggleSwitch AutomationProperties.AutomationId="EnabledToggle" IsOn="{x:Bind ViewModel.Enabled, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="StartAtLoginCard" IsEnabled="{x:Bind ViewModel.StartupAvailable, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.StartAtLogin, Mode=TwoWay}" />
+                    <ToggleSwitch AutomationProperties.AutomationId="StartAtLoginToggle" IsOn="{x:Bind ViewModel.StartAtLogin, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <InfoBar
                     x:Uid="StartupFailedBar"
@@ -109,15 +114,19 @@
                         <FontIcon Glyph="&#xE9D9;" />
                     </controls:SettingsExpander.HeaderIcon>
                     <StackPanel Orientation="Horizontal" Spacing="8">
-                        <Button x:Uid="RefreshButton" Command="{x:Bind ViewModel.RefreshCommand}" />
+                        <Button
+                            x:Uid="RefreshButton"
+                            AutomationProperties.AutomationId="RefreshButton"
+                            Command="{x:Bind ViewModel.RefreshCommand}" />
                         <Button
                             x:Uid="QuitButton"
+                            AutomationProperties.AutomationId="QuitButton"
                             Command="{x:Bind ViewModel.QuitEngineCommand}"
                             IsEnabled="{x:Bind ViewModel.EngineRunning, Mode=OneWay}" />
                     </StackPanel>
                     <controls:SettingsExpander.Items>
                         <controls:SettingsCard x:Uid="DragsCard">
-                            <TextBlock Text="{x:Bind local:Fmt.Drags(ViewModel.Status), Mode=OneWay}" />
+                            <TextBlock AutomationProperties.AutomationId="DragsText" Text="{x:Bind local:Fmt.Drags(ViewModel.Status), Mode=OneWay}" />
                         </controls:SettingsCard>
                     </controls:SettingsExpander.Items>
                 </controls:SettingsExpander>
@@ -128,7 +137,7 @@
                     Margin="1,16,0,4"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <controls:SettingsCard x:Uid="CouplingCard" IsEnabled="{x:Bind ViewModel.FeaturesEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.CouplingEnabled, Mode=TwoWay}" />
+                    <ToggleSwitch AutomationProperties.AutomationId="CouplingToggle" IsOn="{x:Bind ViewModel.CouplingEnabled, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="CouplingZoneCard" IsEnabled="{x:Bind ViewModel.CouplingZoneEnabled, Mode=OneWay}">
                     <StackPanel Orientation="Horizontal" Spacing="12">
@@ -153,16 +162,19 @@
                     Margin="1,16,0,4"
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <controls:SettingsCard x:Uid="AttractionCard" IsEnabled="{x:Bind ViewModel.FeaturesEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.AttractionEnabled, Mode=TwoWay}" />
+                    <ToggleSwitch AutomationProperties.AutomationId="AttractionToggle" IsOn="{x:Bind ViewModel.AttractionEnabled, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AttractionEdgesCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.AttractionScreenEdges, Mode=TwoWay}" />
+                    <ToggleSwitch AutomationProperties.AutomationId="ScreenEdgesToggle" IsOn="{x:Bind ViewModel.AttractionScreenEdges, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AttractionWindowsCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <ToggleSwitch IsOn="{x:Bind ViewModel.AttractionWindows, Mode=TwoWay}" />
+                    <ToggleSwitch AutomationProperties.AutomationId="OtherWindowsToggle" IsOn="{x:Bind ViewModel.AttractionWindows, Mode=TwoWay}" />
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AttractionStyleCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                    <ComboBox MinWidth="200" SelectedIndex="{x:Bind ViewModel.AttractionStyleIndex, Mode=TwoWay}">
+                    <ComboBox
+                        MinWidth="200"
+                        AutomationProperties.AutomationId="AttractionStyle"
+                        SelectedIndex="{x:Bind ViewModel.AttractionStyleIndex, Mode=TwoWay}">
                         <ComboBoxItem x:Uid="AttractionStyleSnap" />
                         <ComboBoxItem x:Uid="AttractionStyleStop" />
                         <ComboBoxItem x:Uid="AttractionStyleCustom" />
@@ -170,6 +182,7 @@
                 </controls:SettingsCard>
                 <controls:SettingsExpander
                     x:Uid="AttractionFineTuneExpander"
+                    AutomationProperties.AutomationId="FineTune"
                     IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}"
                     IsExpanded="{x:Bind ViewModel.FineTuneExpanded, Mode=TwoWay}">
                     <controls:SettingsExpander.Items>
@@ -182,6 +195,7 @@
                                 <Slider
                                     x:Uid="AttractionZoneSlider"
                                     Width="220"
+                                    AutomationProperties.AutomationId="PullInSlider"
                                     Maximum="64"
                                     Minimum="0"
                                     StepFrequency="1"
@@ -202,6 +216,7 @@
                                 <Slider
                                     x:Uid="AttractionBreakawaySlider"
                                     Width="220"
+                                    AutomationProperties.AutomationId="BreakawaySlider"
                                     Maximum="128"
                                     Minimum="0"
                                     StepFrequency="1"
@@ -222,6 +237,7 @@
                                 <Slider
                                     x:Uid="AttractionSpeedSlider"
                                     Width="220"
+                                    AutomationProperties.AutomationId="SpeedSlider"
                                     Maximum="5000"
                                     Minimum="100"
                                     StepFrequency="50"
@@ -238,7 +254,10 @@
                             </StackPanel>
                         </controls:SettingsCard>
                         <controls:SettingsCard x:Uid="AttractionRestoreCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
-                            <Button x:Uid="AttractionRestoreButton" Command="{x:Bind ViewModel.RestoreAttractionDefaultsCommand}" />
+                            <Button
+                                x:Uid="AttractionRestoreButton"
+                                AutomationProperties.AutomationId="AttractionRestore"
+                                Command="{x:Bind ViewModel.RestoreAttractionDefaultsCommand}" />
                         </controls:SettingsCard>
                     </controls:SettingsExpander.Items>
                 </controls:SettingsExpander>
@@ -316,7 +335,7 @@
                     Style="{StaticResource BodyStrongTextBlockStyle}" />
                 <controls:SettingsCard x:Uid="AboutAppCard" Description="{x:Bind local:Fmt.Version(ViewModel.AppVersion)}">
                     <controls:SettingsCard.HeaderIcon>
-                        <ImageIcon Source="ms-appx:///Assets/icon-256.png" />
+                        <ImageIcon AutomationProperties.AccessibilityView="Raw" Source="ms-appx:///Assets/icon-256.png" />
                     </controls:SettingsCard.HeaderIcon>
                 </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="AboutBrandCard">

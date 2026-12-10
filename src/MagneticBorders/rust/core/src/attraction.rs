@@ -268,6 +268,9 @@ pub struct Attraction {
     held_y: Option<Held>,
     /// The breakaway guard of the x axis (index 0) and the y axis (index 1) (SNAP-044).
     guard: [Guard; 2],
+    /// A line was released on the x axis (index 0) or the y axis (index 1) in the current update, so nothing else
+    /// may be held on it (SNAP-042).
+    released: [bool; 2],
     /// Released lines per `Edge` (SNAP-042).
     blocked: [Vec<i32>; 4],
     samples: VecDeque<Sample>,
@@ -295,6 +298,7 @@ impl Attraction {
             held_x: None,
             held_y: None,
             guard: [Guard::default(); 2],
+            released: [false; 2],
             blocked: Default::default(),
             samples: VecDeque::new(),
             speed: 0.0,
@@ -366,6 +370,7 @@ impl Attraction {
     /// edges of each held axis shifted so the held edge lies on its line. For a move the size never changes.
     pub fn update(&mut self, free: &Rect, now_ms: u64) -> Rect {
         self.measure(free, now_ms);
+        self.released = [false; 2];
         // x targets are checked against the y position the window had (held or free), y targets against the new x
         // position. When y changed, x is checked once more so a slide off a target is seen in the same update.
         let dy = self.held_y.map_or(0, |h| h.line - free.get(h.edge));
@@ -535,6 +540,7 @@ impl Attraction {
     /// Releases the held edge of the axis and blocks its line (SNAP-042).
     fn release(&mut self, vertical: bool, reason: ReleaseReason) {
         let Some(h) = self.held_mut(vertical).take() else { return };
+        self.released[usize::from(!vertical)] = true;
         self.blocked[h.edge as usize].push(h.line);
         self.events.push(AttractionEvent {
             engaged: false,
@@ -568,6 +574,10 @@ impl Attraction {
             }
             // The released line stays blocked (SNAP-042), and nothing else is held on this axis in the same
             // update, so the edge goes free before it can be caught again.
+            return 0;
+        }
+        // A second pass in the update that released a line (when the other axis changed) holds nothing either.
+        if self.released[usize::from(!vertical)] {
             return 0;
         }
         // SNAP-044: the guard starts where the window is after the breakaway and ends once the free position has
@@ -815,6 +825,28 @@ mod tests {
         assert_eq!(r.step(bx(-30, 400)), bx(-30, 400)); // a later position out of the zone unblocks the line
         assert_eq!(r.step(bx(12, 400)), bx(0, 400));
         assert_eq!(r.a.snaps(), 2);
+    }
+
+    #[test]
+    fn nothing_is_held_on_an_axis_in_the_update_that_released_it() {
+        // SNAP-042. Two right edges 30 px apart. Breaking away from the first lands within the pull-in distance of
+        // the second while the top snaps to the work area in the same update, which makes the x axis resolve twice.
+        let mut r =
+            Rig::windows(&[Rect::new(400, 0, 500, 600), Rect::new(430, 0, 530, 600)], AttractionConfig::default());
+        assert_eq!(r.step(bx(490, 20)), bx(500, 20)); // left held on 500
+        assert_eq!(r.step(bx(525, 10)), bx(525, 0)); // left released, top held on 0, left not held on 530
+        assert!(!r.a.held_x());
+        assert!(r.a.held_y());
+    }
+
+    #[test]
+    fn a_released_axis_can_hold_a_new_line_in_a_later_update() {
+        // SNAP-042
+        let mut r =
+            Rig::windows(&[Rect::new(400, 0, 500, 600), Rect::new(430, 0, 530, 600)], AttractionConfig::default());
+        r.step(bx(490, 20));
+        r.step(bx(525, 10));
+        assert_eq!(r.step(bx(526, 10)), bx(530, 0)); // 530 was never released, so the next update may hold it
     }
 
     #[test]

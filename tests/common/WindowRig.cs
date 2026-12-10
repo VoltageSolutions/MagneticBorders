@@ -1,5 +1,6 @@
-// Native helper for tests/bench/bench.ps1, compiled at run time with Add-Type. It has no dependencies beyond the
-// .NET runtime that PowerShell 7 ships with. It provides three things:
+// Test windows and mouse input for the benchmark (tests/bench/bench.ps1, which compiles it at run time with Add-Type) and
+// the Application tests (tests/application, which compile it into the test project). It has no dependencies beyond
+// the .NET runtime that PowerShell 7 ships with. It provides three things:
 //   Rig   - plain top-level windows at exact visible rects, scripted border drags with SendInput, lag sampling, and
 //           Magnetic attraction drags (Attract).
 //   Pipe  - one request and one response line on the engine's named pipe.
@@ -12,7 +13,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
 
-namespace MagneticBorders.Bench
+namespace MagneticBorders.TestRig
 {
     /// <summary>The desktop or the input path is not usable, for example in a session without an interactive desktop.</summary>
     public sealed class RigException : Exception
@@ -68,6 +69,9 @@ namespace MagneticBorders.Bench
             public uint time;
             public IntPtr dwExtraInfo;
         }
+
+        [DllImport("user32.dll")]
+        internal static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extraInfo);
 
         [StructLayout(LayoutKind.Sequential)]
         internal struct INPUT
@@ -174,6 +178,12 @@ namespace MagneticBorders.Bench
         internal static extern uint GetDpiForWindow(IntPtr hwnd);
 
         [DllImport("user32.dll")]
+        internal static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+        [DllImport("shcore.dll")]
+        internal static extern int GetDpiForMonitor(IntPtr monitor, int dpiType, out uint dpiX, out uint dpiY);
+
+        [DllImport("user32.dll")]
         internal static extern IntPtr MonitorFromPoint(POINT point, uint flags);
 
         [DllImport("user32.dll", SetLastError = true)]
@@ -270,7 +280,7 @@ namespace MagneticBorders.Bench
         private static int s_slowMs;
         private readonly string _layout;
         private static int s_count;
-        private readonly string _className = "MbBenchWindow" + Process.GetCurrentProcess().Id + "_" + Interlocked.Increment(ref s_count);
+        private readonly string _className = "MbRigWindow" + Process.GetCurrentProcess().Id + "_" + Interlocked.Increment(ref s_count);
         private readonly List<IntPtr> _windows = new List<IntPtr>();
         private readonly ManualResetEventSlim _ready = new ManualResetEventSlim(false);
         private Native.RECT[] _targets = new Native.RECT[0];
@@ -306,6 +316,14 @@ namespace MagneticBorders.Bench
 
         /// <summary>The DPI Windows reports for the dragged window: 96 for a window that does not support scaling.</summary>
         public int DraggedDpi { get { return (int)Native.GetDpiForWindow(_windows[0]); } }
+
+        /// <summary>The effective DPI of the monitor a window is on (MDT_EFFECTIVE_DPI), or 96 when Windows cannot tell.</summary>
+        private static uint MonitorDpi(IntPtr hwnd)
+        {
+            IntPtr monitor = Native.MonitorFromWindow(hwnd, 2); // MONITOR_DEFAULTTONEAREST
+            uint dpiX, dpiY;
+            return Native.GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) == 0 && dpiX != 0 ? dpiX : 96;
+        }
 
         /// <summary>
         /// When true, Drag does not use the mouse. It announces the start and the end of a resize with NotifyWinEvent
@@ -378,7 +396,7 @@ namespace MagneticBorders.Bench
         private static Rig Start(Rig rig)
         {
             TrySetDpiAware();
-            rig._thread = new Thread(rig.Run) { IsBackground = true, Name = "MbBenchWindows" };
+            rig._thread = new Thread(rig.Run) { IsBackground = true, Name = "MbRigWindows" };
             rig._thread.Start();
             if (!rig._ready.Wait(15000))
             {
@@ -394,6 +412,7 @@ namespace MagneticBorders.Bench
         /// <summary>Closes the windows and ends the window thread.</summary>
         public void Dispose()
         {
+            foreach (IntPtr h in _windows) { int ignored; s_minWidth.TryRemove(h, out ignored); }
             if (_slowThread != null && _slowThreadId != 0)
             {
                 Native.PostThreadMessage(_slowThreadId, WmQuit, IntPtr.Zero, IntPtr.Zero);
@@ -413,6 +432,18 @@ namespace MagneticBorders.Bench
         {
             Native.RECT r = Visible(_windows[index]);
             return new[] { r.Left, r.Top, r.Right, r.Bottom };
+        }
+
+        /// <summary>
+        /// Moves window <paramref name="index"/>'s layout rect right by <paramref name="dx"/> pixels (left when negative)
+        /// and puts every window back at its layout rect, so a test can try a line at each pixel of a scaled window's
+        /// rounding step.
+        /// </summary>
+        public void ShiftTarget(int index, int dx)
+        {
+            Native.RECT t = _targets[index];
+            _targets[index] = Box(t.Left + dx, t.Top, t.Right + dx, t.Bottom);
+            Reset();
         }
 
         /// <summary>Puts every window back at its layout rect.</summary>
@@ -435,21 +466,123 @@ namespace MagneticBorders.Bench
         {
             try
             {
-                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag);
+                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag, true);
             }
             catch (RigException) when (!Simulated)
             {
                 // One retry: a press that did not start a resize is reported only when it happens twice in a row.
                 Retries++;
                 Thread.Sleep(250);
-                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag);
+                return DragOnce(amplitudePx, stepPx, stepMs, settleMs, recordLag, true);
             }
+        }
+
+        /// <summary>
+        /// Drags the right border of the first window out by <paramref name="offsetPx"/> and lets go there, so the windows
+        /// stay where the drag left them (read them with <see cref="Frame"/>). Same steps and retry as <see cref="Drag"/>.
+        /// </summary>
+        public DragResult DragOut(int offsetPx, int stepPx, int stepMs, int settleMs)
+        {
+            try
+            {
+                return DragOnce(offsetPx, stepPx, stepMs, settleMs, false, false);
+            }
+            catch (RigException) when (!Simulated)
+            {
+                Retries++;
+                Thread.Sleep(250);
+                return DragOnce(offsetPx, stepPx, stepMs, settleMs, false, false);
+            }
+        }
+
+        /// <summary>
+        /// Drags window <paramref name="index"/> by its title bar, from where it is now, until the cursor reaches
+        /// (<paramref name="toX"/>, <paramref name="toY"/>) in paced steps, then lets go. With <paramref name="shift"/>,
+        /// Shift is held from before the press until after the release, the way FancyZones drops a window into the zone
+        /// under the cursor. Real input only.
+        /// </summary>
+        public void DragCaptionTo(int index, int toX, int toY, bool shift)
+        {
+            RequireRealInput();
+            Native.POINT grab = Aim(true, index);
+            PressAndDrag(grab, toX - grab.X, toY - grab.Y, shift);
+        }
+
+        /// <summary>
+        /// Drags window <paramref name="index"/> by its title bar, from where it is now, by (<paramref name="dx"/>,
+        /// <paramref name="dy"/>) pixels in paced steps, then lets go. Real input only.
+        /// </summary>
+        public void DragCaptionBy(int index, int dx, int dy)
+        {
+            RequireRealInput();
+            Native.POINT grab = Aim(true, index);
+            PressAndDrag(grab, dx, dy, false);
+        }
+
+        /// <summary>
+        /// Drags the right border of window <paramref name="index"/>, from where it is now, by <paramref name="dx"/>
+        /// pixels in paced steps, then lets go. Unlike <see cref="DragOut"/>, the windows stay where they are before
+        /// the drag. Real input only.
+        /// </summary>
+        public void DragRightBorder(int index, int dx)
+        {
+            RequireRealInput();
+            Native.POINT grab = Aim(false, index);
+            PressAndDrag(grab, dx, 0, false);
+        }
+
+        /// <summary>Moves window <paramref name="index"/>'s visible frame to the given rectangle without a drag.</summary>
+        public void Place(int index, int left, int top, int right, int bottom)
+        {
+            _targets[index] = Box(left, top, right, bottom);
+            Reset();
+        }
+
+        private void RequireRealInput()
+        {
+            if (Simulated) { throw new InvalidOperationException("this drag needs real mouse input"); }
+        }
+
+        // Presses, moves the cursor by (dx, dy) in 30 steps 25 ms apart (as a hand does, about the pace the runner
+        // probes used), waits, and releases. Shift, when asked for, is down from before the press until after the release.
+        private static void PressAndDrag(Native.POINT grab, int dx, int dy, bool shift)
+        {
+            const int steps = 30;
+            if (shift) { Key(VkShift, true); }
+            try
+            {
+                Button(MouseLeftDown);
+                Thread.Sleep(PressSettleMs);
+                for (int i = 1; i <= steps; i++)
+                {
+                    MoveTo(grab.X + (dx * i / steps), grab.Y + (dy * i / steps));
+                    Thread.Sleep(25);
+                }
+                Thread.Sleep(250);
+            }
+            finally
+            {
+                Button(MouseLeftUp);
+                if (shift)
+                {
+                    Thread.Sleep(50);
+                    Key(VkShift, false);
+                }
+            }
+            Thread.Sleep(600);
+        }
+
+        private const byte VkShift = 0x10;
+
+        private static void Key(byte vk, bool down)
+        {
+            Native.keybd_event(vk, 0, down ? 0u : 0x0002u, UIntPtr.Zero);
         }
 
         /// <summary>Drags that needed a second press because the first one did not start a resize.</summary>
         public int Retries { get; private set; }
 
-        private DragResult DragOnce(int amplitudePx, int stepPx, int stepMs, int settleMs, bool recordLag)
+        private DragResult DragOnce(int amplitudePx, int stepPx, int stepMs, int settleMs, bool recordLag, bool returnToStart)
         {
             Reset();
             Thread.Sleep(40);
@@ -489,13 +622,13 @@ namespace MagneticBorders.Bench
                     }
                     Thread.Sleep(recordLag ? 1 : 3);
                 }
-            }) { IsBackground = true, Name = "MbBenchPoller" };
+            }) { IsBackground = true, Name = "MbRigPoller" };
             poller.Start();
 
             var offsets = new List<int>();
             int steps = Math.Max(1, amplitudePx / stepPx);
             for (int i = 1; i <= steps; i++) { offsets.Add(i * stepPx); }
-            for (int i = steps - 1; i >= 0; i--) { offsets.Add(i * stepPx); }
+            if (returnToStart) { for (int i = steps - 1; i >= 0; i--) { offsets.Add(i * stepPx); } }
 
             string diagnostics = string.Empty;
             bool pressed = false;
@@ -512,7 +645,7 @@ namespace MagneticBorders.Bench
                     Button(MouseLeftDown);
                     pressed = true;
                 }
-                Thread.Sleep(30);
+                Thread.Sleep(Simulated ? 30 : PressSettleMs);
                 if (!Simulated) { diagnostics = Diagnose(grab); }
                 Volatile.Write(ref sampling, true);
                 double t0 = clock.Elapsed.TotalMilliseconds;
@@ -574,7 +707,9 @@ namespace MagneticBorders.Bench
             Reset();
             Thread.Sleep(60);
 
-            double scale = Math.Max(1.0, Native.GetDpiForWindow(_windows[0]) / 96.0);
+            // The engines scale distances by the DPI of the monitor the window is on, not the DPI the window reports
+            // (RESIZE-014, SNAP-010): a DPI-unaware window reports 96 on a scaled display.
+            double scale = Math.Max(1.0, MonitorDpi(_windows[0]) / 96.0);
             int breakaway = (int)Math.Round(Math.Max(breakawayPx, pullInPx) * scale);
             int over = hold ? Math.Max(2, breakaway / 2) : 2 * breakaway;
 
@@ -615,7 +750,7 @@ namespace MagneticBorders.Bench
                     }
                     Thread.Sleep(1);
                 }
-            }) { IsBackground = true, Name = "MbBenchAttractPoller" };
+            }) { IsBackground = true, Name = "MbRigAttractPoller" };
 
             var clock = Stopwatch.StartNew();
             bool pressed = false;
@@ -628,7 +763,7 @@ namespace MagneticBorders.Bench
                 poller.Start();
                 Button(MouseLeftDown);
                 pressed = true;
-                Thread.Sleep(30);
+                Thread.Sleep(PressSettleMs);
                 Volatile.Write(ref sampling, true);
                 double t0 = clock.Elapsed.TotalMilliseconds;
                 int done = 0;
@@ -715,7 +850,36 @@ namespace MagneticBorders.Bench
 
         private static IntPtr DefProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
+            // WM_GETMINMAXINFO: MINMAXINFO is five POINTs; ptMinTrackSize.x is at byte 24.
+            int minWidth;
+            if (msg == 0x0024 && lParam != IntPtr.Zero && s_minWidth.TryGetValue(hwnd, out minWidth))
+            {
+                IntPtr result = Native.DefWindowProc(hwnd, msg, wParam, lParam);
+                Marshal.WriteInt32(lParam, 24, minWidth);
+                return result;
+            }
             return Native.DefWindowProc(hwnd, msg, wParam, lParam);
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, int> s_minWidth = new System.Collections.Concurrent.ConcurrentDictionary<IntPtr, int>();
+
+        /// <summary>
+        /// Gives window <paramref name="index"/> a minimum width of <paramref name="px"/> pixels (its outer width, as
+        /// WM_GETMINMAXINFO's minimum track size), like an app that cannot be made narrower. Not for the window that runs
+        /// on its own thread.
+        /// </summary>
+        public void SetMinWidth(int index, int px)
+        {
+            if (index == _ownIndex) { throw new InvalidOperationException("the window on its own thread has no minimum width"); }
+            s_minWidth[_windows[index]] = px;
+        }
+
+        /// <summary>The outer width of window <paramref name="index"/> (GetWindowRect), the size a minimum width applies to.</summary>
+        public int OuterWidth(int index)
+        {
+            Native.RECT r;
+            Native.GetWindowRect(_windows[index], out r);
+            return r.Right - r.Left;
         }
 
         private static void TrySetDpiAware()
@@ -771,7 +935,7 @@ namespace MagneticBorders.Bench
             {
                 _slowThreadId = Native.GetCurrentThreadId();
                 if (awareness != IntPtr.Zero) { Native.SetThreadDpiAwarenessContext(awareness); }
-                IntPtr h = Native.CreateWindowEx(0, _className + "Slow", "MB Bench " + (index + 1) + " (own thread)", 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+                IntPtr h = Native.CreateWindowEx(0, _className + "Slow", "MB Rig " + (index + 1) + " (own thread)", 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
                 if (h == IntPtr.Zero)
                 {
                     failure = new InvalidOperationException("CreateWindowEx failed for the slow window (error " + Marshal.GetLastWin32Error() + ")");
@@ -788,7 +952,7 @@ namespace MagneticBorders.Bench
                     Native.DispatchMessage(ref msg);
                 }
                 Native.DestroyWindow(h);
-            }) { IsBackground = true, Name = "MbBenchSlowWindow" };
+            }) { IsBackground = true, Name = "MbRigSlowWindow" };
             _slowThread.Start();
             if (!ready.Wait(15000)) { throw new InvalidOperationException("timed out creating the slow window"); }
             if (failure != null) { throw failure; }
@@ -809,9 +973,9 @@ namespace MagneticBorders.Bench
         // Finds a point on the right resize border of the first window that the system routes to that window.
         // Every other press is 40 px lower: a press on the same spot soon after the last release is a double-click,
         // which does not start a resize.
-        private Native.POINT FindGrabPoint()
+        private Native.POINT FindGrabPoint(int index = 0)
         {
-            IntPtr hwnd = _windows[0];
+            IntPtr hwnd = _windows[index];
             Native.RECT v = Visible(hwnd);
             int y = ((v.Top + v.Bottom) / 2) + ((_presses++ % 2) * 40);
             for (int x = v.Right - 3; x <= v.Right + 8; x++)
@@ -820,7 +984,7 @@ namespace MagneticBorders.Bench
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
                 if (Hits(hwnd, p, HtRight)) { return p; }
             }
-            throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = v.Right + 2, Y = y }) + ")");
+            throw new RigException("no resize border point on test window " + index + " is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = v.Right + 2, Y = y }) + ")");
         }
 
         // Asks the window what is at screen point `p` with WM_NCHITTEST.
@@ -857,28 +1021,52 @@ namespace MagneticBorders.Bench
         // Brings the first window to the front, puts the cursor on its right border (or its title bar), and checks
         // that the window under the cursor is still the first window. Another window can come to the front between
         // the check and the press, so this tries a few times.
-        private Native.POINT Aim(bool caption)
+        /// <summary>How long a real-input drag waits after the cursor reaches the grab point, and again after the press.</summary>
+        private const int PressSettleMs = 120;
+
+        /// <summary>
+        /// Puts the test windows above every other normal window, window 0 on top, without activating them. Windows
+        /// refuses SetForegroundWindow to a process that is not in the foreground (a test run started from a build
+        /// loop or a terminal behind another app), so a full-screen app would otherwise cover the grab point. Making a
+        /// window topmost and then not topmost leaves it at the top of the normal windows, and needs no foreground right.
+        /// </summary>
+        private void RaiseAll()
+        {
+            const uint flags = 0x0001 | 0x0002 | 0x0010; // SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE
+            for (int i = _windows.Count - 1; i >= 0; i--)
+            {
+                Native.SetWindowPos(_windows[i], new IntPtr(-1), 0, 0, 0, 0, flags);
+                Native.SetWindowPos(_windows[i], new IntPtr(-2), 0, 0, 0, 0, flags);
+            }
+        }
+
+        private Native.POINT Aim(bool caption, int index = 0)
         {
             const uint swpNoMoveNoSize = 0x0001 | 0x0002;
             for (int attempt = 0; ; attempt++)
             {
-                Native.SetWindowPos(_windows[0], IntPtr.Zero, 0, 0, 0, 0, swpNoMoveNoSize);
-                Native.SetForegroundWindow(_windows[0]);
+                RaiseAll();
+                Native.SetWindowPos(_windows[index], IntPtr.Zero, 0, 0, 0, 0, swpNoMoveNoSize);
+                Native.SetForegroundWindow(_windows[index]);
                 Thread.Sleep(30);
-                Native.POINT grab = caption ? FindCaptionPoint() : FindGrabPoint();
+                Native.POINT grab = caption ? FindCaptionPoint(index) : FindGrabPoint(index);
                 if (!Native.SetCursorPos(grab.X, grab.Y))
                 {
                     throw new RigException("SetCursorPos failed (error " + Marshal.GetLastWin32Error() + ")");
                 }
-                Thread.Sleep(15);
-                if (Native.WindowFromPoint(grab) == _windows[0] || attempt >= 4) { return grab; }
+                // Also move there through the input stream, as a real mouse would, and let the window see the cursor
+                // arrive before the press: on some PCs (hosted CI runners among them) a press that follows SetCursorPos
+                // alone does not start the move or size loop.
+                MoveTo(grab.X, grab.Y);
+                Thread.Sleep(PressSettleMs);
+                if (Native.WindowFromPoint(grab) == _windows[index] || attempt >= 4) { return grab; }
             }
         }
 
         // Finds a point on the title bar of the first window that the system routes to that window.
-        private Native.POINT FindCaptionPoint()
+        private Native.POINT FindCaptionPoint(int index = 0)
         {
-            IntPtr hwnd = _windows[0];
+            IntPtr hwnd = _windows[index];
             Native.RECT v = Visible(hwnd);
             int x = ((v.Left + v.Right) / 2) + ((_presses++ % 2) * 40);
             for (int y = v.Top + 2; y <= v.Top + 60; y++)
@@ -887,7 +1075,7 @@ namespace MagneticBorders.Bench
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
                 if (Hits(hwnd, p, HtCaption)) { return p; }
             }
-            throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = x, Y = v.Top + 12 }) + ")");
+            throw new RigException("no title bar point on test window " + index + " is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = x, Y = v.Top + 12 }) + ")");
         }
 
         // Cursor pixels per unit of relative movement on one axis, measured with the button up, then the cursor goes
@@ -903,7 +1091,8 @@ namespace MagneticBorders.Bench
             Native.POINT after;
             Native.GetCursorPos(out after);
             Native.SetCursorPos(grab.X, grab.Y);
-            Thread.Sleep(20);
+            MoveTo(grab.X, grab.Y);
+            Thread.Sleep(PressSettleMs);
             int moved = Math.Abs(vertical ? after.Y - before.Y : after.X - before.X);
             if (moved == 0) { throw new RigException("relative mouse movement did not move the cursor"); }
             return moved / (double)units;
@@ -1019,7 +1208,7 @@ namespace MagneticBorders.Bench
                         _windows.Add(CreateSlowWindow(i, t, instance, _draggedAwareness == null ? IntPtr.Zero : AwarenessContext(_draggedAwareness)));
                         continue;
                     }
-                    IntPtr h = Native.CreateWindowEx(0, _className, "MB Bench " + (i + 1), 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
+                    IntPtr h = Native.CreateWindowEx(0, _className, "MB Rig " + (i + 1), 0x10CF0000, t.Left, t.Top, t.Right - t.Left, t.Bottom - t.Top, IntPtr.Zero, IntPtr.Zero, instance, IntPtr.Zero);
                     if (h == IntPtr.Zero)
                     {
                         throw new InvalidOperationException("CreateWindowEx failed (error " + Marshal.GetLastWin32Error() + ")");
@@ -1172,15 +1361,222 @@ namespace MagneticBorders.Bench
         }
     }
 
-    /// <summary>One request line and one response line on \\.\pipe\MagneticBorders.</summary>
+    /// <summary>
+    /// The display scale of the primary monitor (100, 125, 150, ... percent), read and set the way the Settings app
+    /// does, without signing out. Windows has no documented API for this: DisplayConfigGetDeviceInfo and
+    /// DisplayConfigSetDeviceInfo take the undocumented request types -3 (get) and -4 (set), with the scale as a step
+    /// relative to the monitor's recommended scale.
+    /// </summary>
+    public static class DisplayScale
+    {
+        private static readonly int[] s_steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Header
+        {
+            public int Type;
+            public int Size;
+            public uint AdapterLow;
+            public int AdapterHigh;
+            public uint Id;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ScaleGet
+        {
+            public Header Header;
+            public int MinRel;
+            public int CurRel;
+            public int MaxRel;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ScaleSet
+        {
+            public Header Header;
+            public int Rel;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct SourceName
+        {
+            public Header Header;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string GdiName;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct MonitorInfoEx
+        {
+            public int Size;
+            public Native.RECT Monitor;
+            public Native.RECT Work;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string Device;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+
+        [DllImport("user32.dll")]
+        private static extern int QueryDisplayConfig(uint flags, ref uint paths, byte[] pathInfo, ref uint modes, byte[] modeInfo, IntPtr topology);
+
+        [DllImport("user32.dll")]
+        private static extern int DisplayConfigGetDeviceInfo(ref ScaleGet request);
+
+        [DllImport("user32.dll")]
+        private static extern int DisplayConfigGetDeviceInfo(ref SourceName request);
+
+        [DllImport("user32.dll")]
+        private static extern int DisplayConfigSetDeviceInfo(ref ScaleSet request);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfoEx info);
+
+        private const int PathSize = 72;
+        private const int ModeSize = 64;
+
+        /// <summary>The primary monitor's scale in percent.</summary>
+        public static int Current
+        {
+            get
+            {
+                Header source = PrimarySource();
+                ScaleGet get = Get(source);
+                int recommended = -get.MinRel;
+                int index = recommended + get.CurRel;
+                if (index < 0 || index >= s_steps.Length) { throw new InvalidOperationException("the display scale step " + index + " is out of range"); }
+                return s_steps[index];
+            }
+        }
+
+        /// <summary>The scales the primary monitor allows, in percent.</summary>
+        public static int[] Allowed
+        {
+            get
+            {
+                ScaleGet get = Get(PrimarySource());
+                int recommended = -get.MinRel;
+                var list = new List<int>();
+                for (int rel = get.MinRel; rel <= get.MaxRel; rel++)
+                {
+                    int index = recommended + rel;
+                    if (index >= 0 && index < s_steps.Length) { list.Add(s_steps[index]); }
+                }
+                return list.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Sets the primary monitor's scale to <paramref name="percent"/> and waits until the monitor reports the new
+        /// DPI. Throws when the monitor does not allow that scale or the change does not take effect.
+        /// </summary>
+        public static void Set(int percent)
+        {
+            int index = Array.IndexOf(s_steps, percent);
+            if (index < 0) { throw new ArgumentOutOfRangeException(nameof(percent), percent, "not a Windows display scale"); }
+            Header source = PrimarySource();
+            ScaleGet get = Get(source);
+            int rel = index - (-get.MinRel);
+            if (rel < get.MinRel || rel > get.MaxRel)
+            {
+                throw new InvalidOperationException("the primary monitor does not allow " + percent + "% (it allows " + string.Join(", ", Allowed) + ")");
+            }
+            if (rel != get.CurRel)
+            {
+                var set = new ScaleSet { Header = source, Rel = rel };
+                set.Header.Type = -4;
+                set.Header.Size = Marshal.SizeOf(typeof(ScaleSet));
+                int error = DisplayConfigSetDeviceInfo(ref set);
+                if (error != 0) { throw new InvalidOperationException("DisplayConfigSetDeviceInfo failed (error " + error + ")"); }
+            }
+            uint want = (uint)(96 * percent / 100);
+            var clock = Stopwatch.StartNew();
+            while (PrimaryDpi() != want)
+            {
+                if (clock.ElapsedMilliseconds > 10000)
+                {
+                    throw new InvalidOperationException("the primary monitor still reports " + PrimaryDpi() + " dpi, not " + want + ", 10 s after setting " + percent + "%");
+                }
+                Thread.Sleep(50);
+            }
+        }
+
+        /// <summary>The primary monitor's DPI as Windows reports it now.</summary>
+        public static uint PrimaryDpi()
+        {
+            IntPtr monitor = Native.MonitorFromPoint(new Native.POINT { X = 0, Y = 0 }, 1);
+            uint dpiX, dpiY;
+            return Native.GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) == 0 ? dpiX : 0;
+        }
+
+        private static ScaleGet Get(Header source)
+        {
+            var get = new ScaleGet { Header = source };
+            get.Header.Type = -3;
+            get.Header.Size = Marshal.SizeOf(typeof(ScaleGet));
+            int error = DisplayConfigGetDeviceInfo(ref get);
+            if (error != 0) { throw new InvalidOperationException("DisplayConfigGetDeviceInfo failed (error " + error + ")"); }
+            return get;
+        }
+
+        // The display configuration source (adapter and source id) that drives the primary monitor, matched by its GDI
+        // device name.
+        private static Header PrimarySource()
+        {
+            IntPtr monitor = Native.MonitorFromPoint(new Native.POINT { X = 0, Y = 0 }, 1);
+            var info = new MonitorInfoEx { Size = Marshal.SizeOf(typeof(MonitorInfoEx)) };
+            if (!GetMonitorInfo(monitor, ref info)) { throw new InvalidOperationException("GetMonitorInfo failed for the primary monitor"); }
+
+            const uint onlyActive = 2;
+            uint pathCount, modeCount;
+            int error = GetDisplayConfigBufferSizes(onlyActive, out pathCount, out modeCount);
+            if (error != 0) { throw new InvalidOperationException("GetDisplayConfigBufferSizes failed (error " + error + ")"); }
+            var paths = new byte[pathCount * PathSize];
+            var modes = new byte[modeCount * ModeSize];
+            error = QueryDisplayConfig(onlyActive, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+            if (error != 0) { throw new InvalidOperationException("QueryDisplayConfig failed (error " + error + ")"); }
+            var seen = new List<string>();
+            for (int i = 0; i < pathCount; i++)
+            {
+                // DISPLAYCONFIG_PATH_INFO starts with sourceInfo: LUID adapterId, then UINT32 id.
+                var source = new Header
+                {
+                    AdapterLow = BitConverter.ToUInt32(paths, i * PathSize),
+                    AdapterHigh = BitConverter.ToInt32(paths, (i * PathSize) + 4),
+                    Id = BitConverter.ToUInt32(paths, (i * PathSize) + 8),
+                };
+                var name = new SourceName { Header = source };
+                name.Header.Type = 1; // DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+                name.Header.Size = Marshal.SizeOf(typeof(SourceName));
+                if (DisplayConfigGetDeviceInfo(ref name) != 0) { continue; }
+                if (string.Equals(name.GdiName, info.Device, StringComparison.OrdinalIgnoreCase)) { return source; }
+                seen.Add(name.GdiName);
+            }
+            throw new InvalidOperationException("no active display path drives the primary monitor " + info.Device + " (found " + string.Join(", ", seen) + ")");
+        }
+    }
+
+    /// <summary>One request line and one response line on the engine's pipe for this user and session.</summary>
     public static class Pipe
     {
+        /// <summary>MagneticBorders-&lt;user SID&gt;-&lt;session id&gt; (PIPE-001).</summary>
+        public static string Name()
+        {
+            string sid = System.Security.Principal.WindowsIdentity.GetCurrent().User.Value;
+            using (var self = Process.GetCurrentProcess())
+            {
+                return "MagneticBorders-" + sid + "-" + self.SessionId;
+            }
+        }
+
         /// <summary>Returns the response line, or null when the pipe is missing, busy, or silent.</summary>
         public static string Request(string json, int connectTimeoutMs, int readTimeoutMs)
         {
             try
             {
-                using (var client = new NamedPipeClientStream(".", "MagneticBorders", PipeDirection.InOut))
+                using (var client = new NamedPipeClientStream(".", Name(), PipeDirection.InOut))
                 {
                     client.Connect(connectTimeoutMs);
                     byte[] request = new UTF8Encoding(false).GetBytes(json + "\n");
@@ -1225,5 +1621,27 @@ namespace MagneticBorders.Bench
 
         /// <summary>Undoes <see cref="BeginHighResolutionTimer"/>.</summary>
         public static void EndHighResolutionTimer() { Native.timeEndPeriod(1); }
+
+        /// <summary>
+        /// Turns on "Show window contents while dragging" for this session and returns whether it was on. With it off,
+        /// Windows drags an outline and moves the window only at the release, so live Magnetic coupling and attraction
+        /// have nothing to follow. Hosted CI runners have it off.
+        /// </summary>
+        public static bool BeginFullWindowDrag()
+        {
+            bool was = Native.SystemParametersInfo(SpiGetDragFullWindows, 0, out int on, 0) && on != 0;
+            if (!was) { Native.SystemParametersInfo(SpiSetDragFullWindows, 1, IntPtr.Zero, SpifSendChange); }
+            return was;
+        }
+
+        /// <summary>Puts "Show window contents while dragging" back as <see cref="BeginFullWindowDrag"/> found it.</summary>
+        public static void EndFullWindowDrag(bool was)
+        {
+            if (!was) { Native.SystemParametersInfo(SpiSetDragFullWindows, 0, IntPtr.Zero, SpifSendChange); }
+        }
+
+        private const uint SpiGetDragFullWindows = 0x0026;
+        private const uint SpiSetDragFullWindows = 0x0025;
+        private const uint SpifSendChange = 0x0002;
     }
 }

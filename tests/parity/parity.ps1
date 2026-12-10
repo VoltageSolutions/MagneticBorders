@@ -16,9 +16,13 @@ param(
     [string]$RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..' '..')).Path,
     [string]$FixturesDir,
     [string]$CppRunner,
-    [string]$RustRunner
+    [string]$RustRunner,
+    # Also write the result as JUnit XML (one case per fixture) for the Conformance Tests report.
+    [string]$JUnitPath
 )
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot '..\common\junit.ps1')
+$suite = New-JUnitSuite 'parity'
 
 if (-not $FixturesDir) { $FixturesDir = Join-Path $RepoRoot 'tests' 'fixtures' }
 if (-not $CppRunner) { $CppRunner = Join-Path $RepoRoot 'src' 'MagneticBorders' 'cpp' 'build' 'release' 'bin' 'fixture_runner.exe' }
@@ -66,6 +70,7 @@ foreach ($f in $fixtures) {
     if ($problem) {
         $failed++
         Write-Host "FAIL $($f.Name): $problem"
+        Add-JUnitCase $suite "cpp and rust agree on $($f.BaseName)" 'failed' $problem
         if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host "::error title=Parity::$($f.Name): $problem" }
         continue
     }
@@ -87,11 +92,14 @@ foreach ($f in $fixtures) {
     if ($diffs.Count -gt 0) {
         $failed++
         if ($env:GITHUB_ACTIONS -eq 'true') { Write-Host "::error title=Parity::$($f.Name): $($diffs -join ', ') differ from cpp" }
+        Add-JUnitCase $suite "cpp and rust agree on $($f.BaseName)" 'failed' "$($diffs -join ', ') differ from cpp"
     } else {
         Write-Host "PASS $($f.Name)"
+        Add-JUnitCase $suite "cpp and rust agree on $($f.BaseName)"
     }
 }
 
+Save-JUnit $suite $JUnitPath
 $summary = "Parity: $($fixtures.Count - $failed) of $($fixtures.Count) fixtures identical across cpp and rust."
 Write-Host $summary
 if ($env:GITHUB_STEP_SUMMARY) { $summary | Add-Content -LiteralPath $env:GITHUB_STEP_SUMMARY }

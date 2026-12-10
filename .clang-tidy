@@ -1,5 +1,5 @@
 ---
-# Static analysis for the C++ engine. Every finding is an error. Suppress a single line with
+# Static analysis for the C++ engine (src/MagneticBorders/cpp) and its tests (tests/cpp). Every finding is an error. Suppress a single line with
 # NOLINT(check-name) and a reason, never a whole file.
 Checks: >
   -*,
@@ -42,7 +42,7 @@ Checks: >
   cppcoreguidelines-misleading-capture-default-by-value,
   cppcoreguidelines-avoid-goto
 WarningsAsErrors: '*'
-HeaderFilterRegex: '.*[/\\]cpp[/\\](core|app|win32|host|fixture-runner|tests)[/\\].*'
+HeaderFilterRegex: '.*[/\\](src[/\\]MagneticBorders[/\\]cpp[/\\](core|app|win32|host|fixture-runner)|tests[/\\]cpp)[/\\].*'
 FormatStyle: none
 CheckOptions:
   - key: cppcoreguidelines-special-member-functions.AllowSoleDefaultDtor
