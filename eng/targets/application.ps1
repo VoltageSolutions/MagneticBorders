@@ -1,6 +1,10 @@
 # Application tests (tests/application): the published engines, started as a user would, against real test windows
-# and real mouse input. Build.ps1 runs them only when named (-Target application), because they take over the mouse.
-# The test step needs the published apps in artifacts/<part>/<arch>/ (./build.ps1 -Target cpp,rust -Steps publish).
+# and real mouse input, and the published settings app through UI Automation. Build.ps1 runs them only when named
+# (-Target application), because they take over the mouse. The test step needs the published apps in
+# artifacts/<part>/<arch>/ (./build.ps1 -Target cpp,rust,settings -Steps publish). On ARM64 it runs only the settings
+# window tests (the SettingsUi category without the Flyout surface): hosted ARM64 runners do not deliver real mouse
+# input, which UI Automation does not need, and their "Microsoft account" prompt holds the foreground, so the flyout,
+# which closes when it loses focus, does not stay open.
 
 $script:AppTestProject = 'MagneticBorders.ApplicationTests\MagneticBorders.ApplicationTests.csproj'
 
@@ -21,24 +25,30 @@ function Invoke-Build($ctx) {
 }
 
 function Invoke-Test($ctx) {
-    foreach ($part in 'cpp', 'rust') {
+    foreach ($part in 'cpp', 'rust', 'settings') {
         $dir = Join-Path $ctx.RepoRoot "artifacts\$part\$($ctx.Arch)"
         if (-not (Get-ChildItem $dir -Filter '*.exe' -ErrorAction SilentlyContinue)) {
             throw "The published $part engine is missing in $dir. Run ./build.ps1 -Target $part -Steps restore,build,publish -Arch $($ctx.Arch)."
         }
     }
+    $uiOnly = $ctx.Arch -eq 'arm64'
     $trx = Get-TestResultFile $ctx 'application' 'trx'
+    if ($uiOnly) { $trx = Join-Path (Split-Path $trx) 'application-arm64.trx' }
     if (Test-Path -LiteralPath $trx) { Remove-Item -LiteralPath $trx -Force }
     $testArgs = @('test', $script:AppTestProject, '-c', 'Release', '--no-build', '--results-directory', (Split-Path $trx),
         '--logger', "trx;LogFileName=$(Split-Path $trx -Leaf)")
+    if ($uiOnly) { $testArgs += @('--filter', 'Category=SettingsUi&Surface!=Flyout') }
     $failed = $null
     try { Exec { dotnet @testArgs } 'dotnet test' } catch { $failed = $_.Exception.Message }
 
-    # The same summary and census as the other groups: no failed or skipped test, and every listed test ran.
+    # The same summary and census as the other groups: no failed or skipped test, and every listed test ran. The census
+    # covers the full x64 run; the ARM64 run is a subset by design.
     $results = @(if (Test-Path -LiteralPath $trx) {
             Read-Trx $trx | ForEach-Object { $_ | Add-Member -NotePropertyName Group -NotePropertyValue 'application' -PassThru }
         })
-    $problems = @($failed, (Show-TestSummary $ctx $results), (Test-Census $ctx $results (Get-TestDiscovery $ctx))) | Where-Object { $_ }
+    $census = if ($uiOnly) { Write-Host '[application] census: ARM64 runs the settings window tests only'; $null }
+    else { Test-Census $ctx $results (Get-TestDiscovery $ctx) }
+    $problems = @($failed, (Show-TestSummary $ctx $results), $census) | Where-Object { $_ }
     if ($problems) { throw ($problems -join '; ') }
 }
 

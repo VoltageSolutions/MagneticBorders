@@ -559,9 +559,15 @@ jobs:
     name: Installer (ARM64)
     needs: build
     runs-on: windows-11-arm
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+          cache: true
+          cache-dependency-path: '**/packages.lock.json'
 
       - uses: actions/download-artifact@v8
         with:
@@ -589,6 +595,17 @@ jobs:
       - name: Smoke test (ARM64 settings app)
         if: ${{ !cancelled() }}
         run: pwsh tests/smoke/smoke-settings.ps1 -ExePath artifacts/publish-settings-arm64/MagneticBorders.Settings.exe -JUnitPath artifacts/test-results/application/settings-smoke-arm64.xml
+
+      # The settings window tests of the Application tests, through UI Automation, which needs no real mouse input.
+      # The build.ps1 target finds the published apps in artifacts/<part>/arm64.
+      - name: Settings window UI tests (ARM64)
+        if: ${{ !cancelled() }}
+        run: |
+          foreach ($part in 'cpp', 'rust', 'settings') {
+            New-Item -ItemType Directory -Force -Path artifacts/$part | Out-Null
+            Copy-Item -Recurse -Force artifacts/publish-$part-arm64 artifacts/$part/arm64
+          }
+          pwsh ./build.ps1 -Target application -Steps restore,build,test -Arch arm64 -Ci
 
       - name: Upload test results
         if: ${{ !cancelled() }}

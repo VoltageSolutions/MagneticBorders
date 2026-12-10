@@ -241,6 +241,10 @@ public sealed class Desktop : IDisposable
         {
             throw new InvalidOperationException($"Magnetic Borders is already running ({Engine.DescribeRunning()}), and it does not answer on the pipe. Quit it first, so the tests control the only instance.");
         }
+        if (SettingsApp.OtherRunning() is { } settingsApp)
+        {
+            throw new InvalidOperationException($"The Magnetic Borders settings app is running ({settingsApp}). Close it first: a second settings app would hand its window to that one.");
+        }
         _settings = File.Exists(EngineSettings.Path) ? File.ReadAllBytes(EngineSettings.Path) : null;
         // Drag steps are paced with 1 ms sleeps. At the default 15.6 ms timer they arrive in bursts, faster than the
         // snapping speed (SNAP-012), so Magnetic attraction would rightly not snap.
@@ -252,6 +256,7 @@ public sealed class Desktop : IDisposable
 
     public void Dispose()
     {
+        SettingsApp.StopLeftovers();
         if (DisplayScale.Current != _scale) { DisplayScale.Set(_scale); }
         MagneticBorders.TestRig.Proc.EndFullWindowDrag(_fullWindowDrag);
         MagneticBorders.TestRig.Proc.EndHighResolutionTimer();
