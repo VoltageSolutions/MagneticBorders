@@ -19,8 +19,8 @@
 
 Windows Snap resizes snapped windows together when you drag the line between them, but only for its built-in layouts. [FancyZones](https://learn.microsoft.com/en-us/windows/powertoys/fancyzones), included in [Microsoft PowerToys](https://github.com/microsoft/PowerToys), lets you create custom window tile layouts, but each window then resizes on its own. **Magnetic Borders** adds the missing piece: any windows whose edges touch resize together while you drag one of them.
 
-- It works with windows you placed by hand, with Windows Snap, and with FancyZones layouts, including the gaps between zones.
-- It never takes over window management and never reads modifier keys, so FancyZones and Grab And Move keep working exactly as before.
+- It works with windows you placed by hand, with Windows Snap, and with FancyZones layouts, including the gaps between zones when the coupling Detection zone is at least FancyZones' **Space around zones** (16 pixels by default in FancyZones, 12 in Magnetic Borders).
+- It never takes over window management and never reads modifier keys, so FancyZones and Grab And Move keep working exactly as before. Windows moved or resized with Grab And Move are left alone: Magnetic coupling and Magnetic attraction act on drags by the title bar and the borders.
 - It runs in the background with a tray icon. Left-click the icon for a quick flyout, or open the full settings window.
 
 It's my long-term hope that this application would be considered for addition to Microsoft's PowerToys.

@@ -411,8 +411,18 @@ jobs:
       - name: Set the screen to 1920x1080
         run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
 
+      # The tests that need no PowerToys run first, on a desktop without it. Then PowerToys (pinned) is installed with
+      # FancyZones on, and the FancyZones tests run. The census of the second run covers both.
       - name: Application tests
-        run: pwsh ./build.ps1 -Target application -Steps restore,build,test -Arch x64 -Ci
+        run: pwsh ./build.ps1 -Target application -Steps restore,build,test -Arch x64 -Ci -Group desktop
+
+      - name: Install PowerToys
+        if: ${{ !cancelled() }}
+        run: pwsh .github/scripts/install-powertoys.ps1
+
+      - name: Application tests (PowerToys)
+        if: ${{ !cancelled() }}
+        run: pwsh ./build.ps1 -Target application -Steps test -Arch x64 -Ci -Group powertoys
 
       # The published Native AOT settings app opens its window and its flyout, then exits (tests/smoke/smoke-settings.ps1).
       - name: Smoke test (x64 settings app)

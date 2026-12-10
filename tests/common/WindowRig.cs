@@ -70,6 +70,9 @@ namespace MagneticBorders.TestRig
             public IntPtr dwExtraInfo;
         }
 
+        [DllImport("user32.dll")]
+        internal static extern void keybd_event(byte vk, byte scan, uint flags, UIntPtr extraInfo);
+
         [StructLayout(LayoutKind.Sequential)]
         internal struct INPUT
         {
@@ -492,6 +495,90 @@ namespace MagneticBorders.TestRig
             }
         }
 
+        /// <summary>
+        /// Drags window <paramref name="index"/> by its title bar, from where it is now, until the cursor reaches
+        /// (<paramref name="toX"/>, <paramref name="toY"/>) in paced steps, then lets go. With <paramref name="shift"/>,
+        /// Shift is held from before the press until after the release, the way FancyZones drops a window into the zone
+        /// under the cursor. Real input only.
+        /// </summary>
+        public void DragCaptionTo(int index, int toX, int toY, bool shift)
+        {
+            RequireRealInput();
+            Native.POINT grab = Aim(true, index);
+            PressAndDrag(grab, toX - grab.X, toY - grab.Y, shift);
+        }
+
+        /// <summary>
+        /// Drags window <paramref name="index"/> by its title bar, from where it is now, by (<paramref name="dx"/>,
+        /// <paramref name="dy"/>) pixels in paced steps, then lets go. Real input only.
+        /// </summary>
+        public void DragCaptionBy(int index, int dx, int dy)
+        {
+            RequireRealInput();
+            Native.POINT grab = Aim(true, index);
+            PressAndDrag(grab, dx, dy, false);
+        }
+
+        /// <summary>
+        /// Drags the right border of window <paramref name="index"/>, from where it is now, by <paramref name="dx"/>
+        /// pixels in paced steps, then lets go. Unlike <see cref="DragOut"/>, the windows stay where they are before
+        /// the drag. Real input only.
+        /// </summary>
+        public void DragRightBorder(int index, int dx)
+        {
+            RequireRealInput();
+            Native.POINT grab = Aim(false, index);
+            PressAndDrag(grab, dx, 0, false);
+        }
+
+        /// <summary>Moves window <paramref name="index"/>'s visible frame to the given rectangle without a drag.</summary>
+        public void Place(int index, int left, int top, int right, int bottom)
+        {
+            _targets[index] = Box(left, top, right, bottom);
+            Reset();
+        }
+
+        private void RequireRealInput()
+        {
+            if (Simulated) { throw new InvalidOperationException("this drag needs real mouse input"); }
+        }
+
+        // Presses, moves the cursor by (dx, dy) in 30 steps 25 ms apart (as a hand does, about the pace the runner
+        // probes used), waits, and releases. Shift, when asked for, is down from before the press until after the release.
+        private static void PressAndDrag(Native.POINT grab, int dx, int dy, bool shift)
+        {
+            const int steps = 30;
+            if (shift) { Key(VkShift, true); }
+            try
+            {
+                Button(MouseLeftDown);
+                Thread.Sleep(PressSettleMs);
+                for (int i = 1; i <= steps; i++)
+                {
+                    MoveTo(grab.X + (dx * i / steps), grab.Y + (dy * i / steps));
+                    Thread.Sleep(25);
+                }
+                Thread.Sleep(250);
+            }
+            finally
+            {
+                Button(MouseLeftUp);
+                if (shift)
+                {
+                    Thread.Sleep(50);
+                    Key(VkShift, false);
+                }
+            }
+            Thread.Sleep(600);
+        }
+
+        private const byte VkShift = 0x10;
+
+        private static void Key(byte vk, bool down)
+        {
+            Native.keybd_event(vk, 0, down ? 0u : 0x0002u, UIntPtr.Zero);
+        }
+
         /// <summary>Drags that needed a second press because the first one did not start a resize.</summary>
         public int Retries { get; private set; }
 
@@ -886,9 +973,9 @@ namespace MagneticBorders.TestRig
         // Finds a point on the right resize border of the first window that the system routes to that window.
         // Every other press is 40 px lower: a press on the same spot soon after the last release is a double-click,
         // which does not start a resize.
-        private Native.POINT FindGrabPoint()
+        private Native.POINT FindGrabPoint(int index = 0)
         {
-            IntPtr hwnd = _windows[0];
+            IntPtr hwnd = _windows[index];
             Native.RECT v = Visible(hwnd);
             int y = ((v.Top + v.Bottom) / 2) + ((_presses++ % 2) * 40);
             for (int x = v.Right - 3; x <= v.Right + 8; x++)
@@ -897,7 +984,7 @@ namespace MagneticBorders.TestRig
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
                 if (Hits(hwnd, p, HtRight)) { return p; }
             }
-            throw new RigException("no resize border point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = v.Right + 2, Y = y }) + ")");
+            throw new RigException("no resize border point on test window " + index + " is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = v.Right + 2, Y = y }) + ")");
         }
 
         // Asks the window what is at screen point `p` with WM_NCHITTEST.
@@ -953,16 +1040,16 @@ namespace MagneticBorders.TestRig
             }
         }
 
-        private Native.POINT Aim(bool caption)
+        private Native.POINT Aim(bool caption, int index = 0)
         {
             const uint swpNoMoveNoSize = 0x0001 | 0x0002;
             for (int attempt = 0; ; attempt++)
             {
                 RaiseAll();
-                Native.SetWindowPos(_windows[0], IntPtr.Zero, 0, 0, 0, 0, swpNoMoveNoSize);
-                Native.SetForegroundWindow(_windows[0]);
+                Native.SetWindowPos(_windows[index], IntPtr.Zero, 0, 0, 0, 0, swpNoMoveNoSize);
+                Native.SetForegroundWindow(_windows[index]);
                 Thread.Sleep(30);
-                Native.POINT grab = caption ? FindCaptionPoint() : FindGrabPoint();
+                Native.POINT grab = caption ? FindCaptionPoint(index) : FindGrabPoint(index);
                 if (!Native.SetCursorPos(grab.X, grab.Y))
                 {
                     throw new RigException("SetCursorPos failed (error " + Marshal.GetLastWin32Error() + ")");
@@ -972,14 +1059,14 @@ namespace MagneticBorders.TestRig
                 // alone does not start the move or size loop.
                 MoveTo(grab.X, grab.Y);
                 Thread.Sleep(PressSettleMs);
-                if (Native.WindowFromPoint(grab) == _windows[0] || attempt >= 4) { return grab; }
+                if (Native.WindowFromPoint(grab) == _windows[index] || attempt >= 4) { return grab; }
             }
         }
 
         // Finds a point on the title bar of the first window that the system routes to that window.
-        private Native.POINT FindCaptionPoint()
+        private Native.POINT FindCaptionPoint(int index = 0)
         {
-            IntPtr hwnd = _windows[0];
+            IntPtr hwnd = _windows[index];
             Native.RECT v = Visible(hwnd);
             int x = ((v.Left + v.Right) / 2) + ((_presses++ % 2) * 40);
             for (int y = v.Top + 2; y <= v.Top + 60; y++)
@@ -988,7 +1075,7 @@ namespace MagneticBorders.TestRig
                 if (Native.WindowFromPoint(p) != hwnd) { continue; }
                 if (Hits(hwnd, p, HtCaption)) { return p; }
             }
-            throw new RigException("no title bar point on the first test window is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = x, Y = v.Top + 12 }) + ")");
+            throw new RigException("no title bar point on test window " + index + " is reachable (the desktop may be locked or covered; " + HitReport(hwnd, new Native.POINT { X = x, Y = v.Top + 12 }) + ")");
         }
 
         // Cursor pixels per unit of relative movement on one axis, measured with the button up, then the cursor goes

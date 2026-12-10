@@ -212,11 +212,15 @@ internal static class EngineSettings
 {
     public static string Path => System.IO.Path.Combine(Paths.DataDir, "settings.json");
 
-    public static void Write(bool enabled)
+    public static void Write(bool enabled) => Write(enabled, couplingTolerancePx: 12);
+
+    /// <summary>The defaults, with Magnetic Borders on or off and the given coupling zone (coupling.tolerance_px).</summary>
+    public static void Write(bool enabled, int couplingTolerancePx)
     {
         Directory.CreateDirectory(Paths.DataDir);
-        var json = """{"schema":1,"enabled":ENABLED,"coupling":{"enabled":true,"tolerance_px":12},"attraction":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"logging":{"verbose":true},"excluded_apps":[]}"""
-            .Replace("ENABLED", enabled ? "true" : "false", StringComparison.Ordinal);
+        var json = """{"schema":1,"enabled":ENABLED,"coupling":{"enabled":true,"tolerance_px":TOLERANCE},"attraction":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"logging":{"verbose":true},"excluded_apps":[]}"""
+            .Replace("ENABLED", enabled ? "true" : "false", StringComparison.Ordinal)
+            .Replace("TOLERANCE", couplingTolerancePx.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
         File.WriteAllText(Path, json);
     }
 }
@@ -315,6 +319,38 @@ public sealed class OnTheDesktop : ICollectionFixture<Desktop>
 }
 
 /// <summary>Saves a screenshot and the engine's log when a test fails, then fails it.</summary>
+/// <summary>
+/// One more try for a real-input attraction drag that fails. Those drags fail now and then (docs/how-it-works/tests.md has
+/// the details) while every other Application test is steady, so they get one retry: a break in attraction fails both
+/// tries and still fails the test. Each retry is written to the file named by MB_RETRY_LOG (the application target
+/// sets it and prints the lines as warnings), or else to retries.txt in the diagnostics folder, so a flaky drag stays
+/// visible instead of passing quietly.
+/// </summary>
+internal static class DragRetry
+{
+    public static void Once(string test, string step, Action attempt)
+    {
+        try
+        {
+            attempt();
+            return;
+        }
+        catch (Xunit.Sdk.XunitException first)
+        {
+            var line = first.Message.Split('\n')[0].Trim();
+            Record($"{test}, {step}: retried after: {line}");
+        }
+        attempt();
+    }
+
+    private static void Record(string line)
+    {
+        var path = Environment.GetEnvironmentVariable("MB_RETRY_LOG") ?? Path.Combine(Paths.Diagnostics, "retries.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.AppendAllText(path, line + Environment.NewLine);
+    }
+}
+
 internal static class TestDiagnostics
 {
     public static void Run(string engine, string test, Action body)

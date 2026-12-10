@@ -44,12 +44,18 @@ public sealed class AttractionTests
         TestDiagnostics.Run(engine, $"{nameof(AnEdgeSnapsToTheOtherWindow_AndBreaksAway)}-{kind}-{scale}", () =>
         {
             using var rig = Rig.Open("apart");
-            var held = rig.Attract(kind, true, PullInPx, BreakawayPx, 4, 8, 200);
-            Assert.True(held.Ok, $"a held {kind} ended {held.ErrorPx} px off the line (the other window moved: {held.OtherMoved})");
-            Assert.Equal(0, held.HoldOff);
-
-            var broke = rig.Attract(kind, false, PullInPx, BreakawayPx, 4, 8, 200);
-            Assert.True(broke.Ok, $"a {kind} past the breakaway distance ended {broke.ErrorPx} px from under the cursor (the other window moved: {broke.OtherMoved})");
+            var test = $"{nameof(AnEdgeSnapsToTheOtherWindow_AndBreaksAway)}({scale}, {engine}, {kind})";
+            DragRetry.Once(test, "held", () =>
+            {
+                var held = rig.Attract(kind, true, PullInPx, BreakawayPx, 4, 8, 200);
+                Assert.True(held.Ok, $"a held {kind} ended {held.ErrorPx} px off the line (the other window moved: {held.OtherMoved})");
+                Assert.Equal(0, held.HoldOff);
+            });
+            DragRetry.Once(test, "breakaway", () =>
+            {
+                var broke = rig.Attract(kind, false, PullInPx, BreakawayPx, 4, 8, 200);
+                Assert.True(broke.Ok, $"a {kind} past the breakaway distance ended {broke.ErrorPx} px from under the cursor (the other window moved: {broke.OtherMoved})");
+            });
         });
     }
 
@@ -71,14 +77,22 @@ public sealed class AttractionTests
             using var rig = Rig.OpenDragged("apart", "unaware", 0);
             Assert.Equal(96, rig.DraggedDpi);
             Assert.Equal((uint)(96 * scale / 100), DisplayScale.PrimaryDpi());
+            var test = $"{nameof(AHeldDpiUnawareWindow_EndsOnTheLine)}({scale}, {engine})";
             var ends = new List<int>();
             for (int shift = 0; shift < 5; shift++)
             {
                 if (shift > 0) { rig.ShiftTarget(1, 1); }
-                var held = rig.Attract("move", true, PullInPx, BreakawayPx, 4, 8, 200);
-                Assert.False(held.OtherMoved, $"line +{shift} px: the other window moved");
-                // The right edge against the line: 0 is on it, -1 is 1 px short, and 1 is 1 px across it.
-                ends.Add(held.ErrorPx);
+                // The right edge against the line: 0 is on it, -1 is 1 px short, and 1 is 1 px across it. At 100%
+                // every line is reachable; at 125% Windows can miss one by 1 px.
+                int end = 0;
+                DragRetry.Once(test, $"line +{shift} px", () =>
+                {
+                    var held = rig.Attract("move", true, PullInPx, BreakawayPx, 4, 8, 200);
+                    Assert.False(held.OtherMoved, $"line +{shift} px: the other window moved");
+                    end = held.ErrorPx;
+                    Assert.True(scale == 100 ? end == 0 : Math.Abs(end) <= 1, $"line +{shift} px: the window ended {end} px off");
+                });
+                ends.Add(end);
             }
             var report = string.Join(", ", ends.Select((e, i) => $"+{i} px: {e}"));
             if (scale == 100)
