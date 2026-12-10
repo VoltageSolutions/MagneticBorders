@@ -3,7 +3,7 @@
 The code behind `build.ps1` at the root of the repo. `build.ps1` is the one way to build, check, and package each part of the repo. Developers, the local build watcher, and the GitHub workflows all call it, so results match.
 
 ```powershell
-./build.ps1 [-Target <cpp|rust|settings|docs>] [-Steps <steps>] [-Arch x64|arm64] [-Group <groups>] [-Ci]
+./build.ps1 [-Target <cpp|rust|settings|application|docs>] [-Steps <steps>] [-Arch x64|arm64] [-Group <groups>] [-Ci]
 ./build.ps1 -Stage     # publish, then lay out artifacts/local/<arch>/ to run the apps
 ./build.ps1 -Setup     # install the toolchains (elevated, Visual Studio closed)
 ```
@@ -19,7 +19,7 @@ The code behind `build.ps1` at the root of the repo. `build.ps1` is the one way 
 | `publish` | Release output into `artifacts/<target>/<arch>/`. |
 | `smoke` | `settings` only: starts the published app with `--smoke`; it opens the settings window and the flyout, then exits. Fails on a crash (the exception is printed). Opens windows on the desktop, so the watcher runs it only when asked. |
 
-With no `-Target`, every part runs; with no `-Steps`, the steps are restore, lint, build, and test.
+With no `-Target`, every part runs except `application` (the Application tests in `tests/application/`, which take over the mouse and test the published engines in `artifacts/<part>/x64`); with no `-Steps`, the steps are restore, lint, build, and test.
 
 Each target lives in `targets/<target>.ps1` and defines only the steps that apply to it as `Invoke-<Step>` functions taking the context from `common.ps1`. `-Ci` makes restores locked and builds deterministic (`ContinuousIntegrationBuild`, `/Brepro`, `--locked`).
 
@@ -27,7 +27,7 @@ Run `./build.ps1 -Setup` once to install the tools these steps need.
 
 Also here: `tests.ps1` (the test groups, the summary, and the census), `build-watcher.ps1` (the local build loop), `setup-dev.ps1` (behind `-Setup`), and `stage-local.ps1` (behind `-Stage`).
 
-Scripts that only the workflows run are in `.github/scripts/`. Test and benchmark scripts are in `tests/`: `parity/`, `smoke/`, `installer/`, and `bench/`, with `common/junit.ps1` for their JUnit output.
+Scripts that only the workflows run are in `.github/scripts/`. Test and benchmark scripts are in `tests/`: `application/`, `parity/`, `smoke/`, `installer/`, and `bench/`, with `common/junit.ps1` for their JUnit output and `common/WindowRig.cs` for the test windows and mouse drags that the Application tests and the benchmark share.
 
 ## Installers
 

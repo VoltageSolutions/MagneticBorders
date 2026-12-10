@@ -97,17 +97,17 @@ New-Item -ItemType Directory -Force -Path $OutDir | Out-Null
 $OutDir = (Resolve-Path -LiteralPath $OutDir).Path
 
 # .NET cannot unload a type, so a session keeps the rig it compiled first. Refuse to run with a rig from an older
-# BenchRig.cs instead of measuring with it.
-$rigFile = Join-Path $PSScriptRoot 'BenchRig.cs'
+# WindowRig.cs instead of measuring with it.
+$rigFile = Join-Path $PSScriptRoot '..\common\WindowRig.cs'
 $rigHash = (Get-FileHash -LiteralPath $rigFile -Algorithm SHA256).Hash
-if ('MagneticBorders.Bench.Rig' -as [type]) {
-    if ($global:MagneticBordersBenchRigHash -ne $rigHash) {
-        throw 'This PowerShell session has an older BenchRig.cs loaded. Run the benchmark with "pwsh tests/bench/bench.ps1", which starts a new session, or open a new PowerShell window.'
+if ('MagneticBorders.TestRig.Rig' -as [type]) {
+    if ($global:MagneticBordersWindowRigHash -ne $rigHash) {
+        throw 'This PowerShell session has an older WindowRig.cs loaded. Run the benchmark with "pwsh tests/bench/bench.ps1", which starts a new session, or open a new PowerShell window.'
     }
 }
 else {
     Add-Type -Path $rigFile
-    $global:MagneticBordersBenchRigHash = $rigHash
+    $global:MagneticBordersWindowRigHash = $rigHash
 }
 
 $engineInfo = [ordered]@{
@@ -148,14 +148,14 @@ function Get-Slope([double[]]$xs, [double[]]$ys) {
 function Test-RigError($errorRecord) {
     $e = $errorRecord.Exception
     while ($e) {
-        if ($e -is [MagneticBorders.Bench.RigException]) { return $true }
+        if ($e -is [MagneticBorders.TestRig.RigException]) { return $true }
         $e = $e.InnerException
     }
     return $false
 }
 
 function Get-EngineStatus {
-    $line = [MagneticBorders.Bench.Pipe]::Request('{"cmd":"status"}', 1000, 2000)
+    $line = [MagneticBorders.TestRig.Pipe]::Request('{"cmd":"status"}', 1000, 2000)
     if (-not $line) { return $null }
     return $line | ConvertFrom-Json
 }
@@ -169,8 +169,8 @@ function Get-Sample($proc, $clock) {
         ws_mb      = $proc.WorkingSet64 / 1MB
         handles    = $proc.HandleCount
         threads    = $proc.Threads.Count
-        gdi        = [MagneticBorders.Bench.Proc]::Gdi($proc.Handle)
-        user       = [MagneticBorders.Bench.Proc]::User($proc.Handle)
+        gdi        = [MagneticBorders.TestRig.Proc]::Gdi($proc.Handle)
+        user       = [MagneticBorders.TestRig.Proc]::User($proc.Handle)
     }
 }
 
@@ -187,7 +187,7 @@ function Start-Engine([string]$exe) {
     $proc = [System.Diagnostics.Process]::Start($psi)
     while ($clock.Elapsed.TotalSeconds -lt 30) {
         if ($proc.HasExited) { throw "The engine exited during start-up with code $($proc.ExitCode)." }
-        $line = [MagneticBorders.Bench.Pipe]::Request('{"cmd":"status"}', 5, 1000)
+        $line = [MagneticBorders.TestRig.Pipe]::Request('{"cmd":"status"}', 5, 1000)
         if ($line) { return @{ Process = $proc; StartupMs = $clock.Elapsed.TotalMilliseconds } }
     }
     $proc.Kill($true)
@@ -198,7 +198,7 @@ function Stop-Engine($proc) {
     $clock = [System.Diagnostics.Stopwatch]::StartNew()
     $killed = $false
     if (-not $proc.HasExited) {
-        $null = [MagneticBorders.Bench.Pipe]::Request('{"cmd":"quit"}', 1000, 2000)
+        $null = [MagneticBorders.TestRig.Pipe]::Request('{"cmd":"quit"}', 1000, 2000)
         if (-not $proc.WaitForExit(10000)) {
             $killed = $true
             $proc.Kill($true)
@@ -210,7 +210,7 @@ function Stop-Engine($proc) {
     $proc.Dispose()
     # Wait until the pipe is gone so the next engine starts clean.
     $gone = [System.Diagnostics.Stopwatch]::StartNew()
-    while ($gone.Elapsed.TotalSeconds -lt 10 -and [MagneticBorders.Bench.Pipe]::Request('{"cmd":"status"}', 5, 200)) { Start-Sleep -Milliseconds 100 }
+    while ($gone.Elapsed.TotalSeconds -lt 10 -and [MagneticBorders.TestRig.Pipe]::Request('{"cmd":"status"}', 5, 200)) { Start-Sleep -Milliseconds 100 }
     return @{ QuitMs = $quitMs; ExitCode = $exitCode; Killed = $killed }
 }
 
@@ -246,7 +246,7 @@ $script:InputMode = 'mouse'
 $script:InputNote = $null
 
 function Open-Rig([string]$layout, [int]$slowMs = 0) {
-    $rig = [MagneticBorders.Bench.Rig]::Open($layout, $slowMs)
+    $rig = [MagneticBorders.TestRig.Rig]::Open($layout, $slowMs)
     $rig.Simulated = ($script:InputMode -eq 'simulated')
     return $rig
 }
@@ -255,7 +255,7 @@ function Open-Rig([string]$layout, [int]$slowMs = 0) {
 function Resolve-DragInput {
     if ($DragInput -ne 'auto') { $script:InputMode = $DragInput; return }
     $script:InputMode = 'mouse'
-    try { $rig = [MagneticBorders.Bench.Rig]::Open('pair') }
+    try { $rig = [MagneticBorders.TestRig.Rig]::Open('pair') }
     catch { return }   # no windows at all: the scenarios report the skip
     try {
         $rig.Simulated = $false
@@ -297,7 +297,7 @@ function Measure-Drag($proc, [string]$layout, [int]$count) {
         $metrics["drag_${layout}_coupled_pct"] = 100.0 * ([int]$statusAfter.coupled_drags - [int]$statusBefore.coupled_drags) / $count
     }
     if ($pooled.Count -gt 0) {
-        $lag = [MagneticBorders.Bench.Rig]::Summarize($pooled.ToArray())
+        $lag = [MagneticBorders.TestRig.Rig]::Summarize($pooled.ToArray())
         $metrics["drag_${layout}_lag_mean_px"] = $lag.Mean
         $metrics["drag_${layout}_lag_p50_px"] = $lag.P50
         $metrics["drag_${layout}_lag_p95_px"] = $lag.P95
@@ -336,7 +336,7 @@ function Measure-Slow($proc, [int]$count) {
     foreach ($pair in @(@('fast', $fast), @('slow', $slow))) {
         $name = $pair[0]
         if ($pair[1].Count -eq 0) { continue }
-        $lag = [MagneticBorders.Bench.Rig]::Summarize($pair[1].ToArray())
+        $lag = [MagneticBorders.TestRig.Rig]::Summarize($pair[1].ToArray())
         $metrics["slow_${name}_lag_mean_px"] = $lag.Mean
         $metrics["slow_${name}_lag_p95_px"] = $lag.P95
         $metrics["slow_${name}_lag_max_px"] = $lag.Max
@@ -351,7 +351,7 @@ $script:BreakawayPx = 24
 $script:AttractSide = $null
 $script:PointerScale = $null
 
-# Each case: a layout of BenchRig, the kind of drag (see Rig.Attract), and a label for the summary. A case with
+# Each case: a layout of the window rig (tests/common/WindowRig.cs), the kind of drag (see Rig.Attract), and a label for the summary. A case with
 # Awareness puts the dragged window on its own thread with that DPI awareness (see Rig.OpenDragged); Slow makes it
 # wait -AttractSlowMs before each move, so it falls behind the cursor like a slow app.
 $allAttractCases = @(
@@ -373,7 +373,7 @@ function Measure-Attract($proc, [int]$count, $notes) {
     foreach ($case in $selectedAttract) {
         $name = $case.Name
         if ($case.Awareness) {
-            $rig = [MagneticBorders.Bench.Rig]::OpenDragged($case.Layout, $case.Awareness, $(if ($case.Slow) { $AttractSlowMs } else { 0 }))
+            $rig = [MagneticBorders.TestRig.Rig]::OpenDragged($case.Layout, $case.Awareness, $(if ($case.Slow) { $AttractSlowMs } else { 0 }))
             $rig.Simulated = ($script:InputMode -eq 'simulated')
         }
         else {
@@ -674,7 +674,7 @@ function New-Summary($records, $meta) {
 $exes = [ordered]@{}
 foreach ($n in $Engines) { $exes[$n] = Resolve-EngineExe $n }
 
-if ([MagneticBorders.Bench.Pipe]::Request('{"cmd":"status"}', 200, 500)) {
+if ([MagneticBorders.TestRig.Pipe]::Request('{"cmd":"status"}', 200, 500)) {
     throw 'A Magnetic Borders engine is already running. Quit it first (tray menu, Quit) so the benchmark controls the only instance.'
 }
 
@@ -695,7 +695,7 @@ $meta = [ordered]@{
     arch         = $Arch
     cpu          = $cpuName
     cores        = [System.Environment]::ProcessorCount
-    display      = [MagneticBorders.Bench.Rig]::Describe()
+    display      = [MagneticBorders.TestRig.Rig]::Describe()
     runs         = $Runs
     warmups      = $Warmups
     scenarios    = $Scenarios
@@ -713,7 +713,9 @@ $repoPattern = [regex]::Escape($repo)
 foreach ($n in $Engines) { $meta.exes[$n] = $exes[$n] -replace $repoPattern, '.' }
 
 $records = [System.Collections.Generic.List[object]]::new()
-[MagneticBorders.Bench.Proc]::BeginHighResolutionTimer()
+[MagneticBorders.TestRig.Proc]::BeginHighResolutionTimer()
+# Live drags need "Show window contents while dragging"; hosted runners have it off.
+$fullWindowDrag = [MagneticBorders.TestRig.Proc]::BeginFullWindowDrag()
 try {
     if (($Scenarios -contains 'drag') -or ($Scenarios -contains 'attract') -or ($Scenarios -contains 'soak')) {
         Resolve-DragInput
@@ -747,7 +749,8 @@ try {
     }
 }
 finally {
-    [MagneticBorders.Bench.Proc]::EndHighResolutionTimer()
+    [MagneticBorders.TestRig.Proc]::EndFullWindowDrag($fullWindowDrag)
+    [MagneticBorders.TestRig.Proc]::EndHighResolutionTimer()
     if (-not $KeepSettings) {
         if ($null -ne $originalSettings) { [System.IO.File]::WriteAllBytes($settingsFile, $originalSettings) }
         else { Remove-Item -LiteralPath $settingsFile -Force -ErrorAction SilentlyContinue }

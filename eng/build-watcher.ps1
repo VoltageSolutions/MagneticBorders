@@ -106,7 +106,7 @@ function Get-TargetPlan([string]$target, [bool]$test, [bool]$publish, $req) {
     #   {"targets":["cpp"],"steps":["lint","build","test","coverage"],"arch":"x64"}
     # and the test groups for the test step: {"groups":["unit","integration"]} (all three by default).
     $ciScript = Join-Path $Root "eng/targets\$target.ps1"
-    if ($target -in 'cpp', 'rust', 'settings', 'docs' -and (Test-Path $ciScript)) {
+    if ($target -in 'cpp', 'rust', 'settings', 'docs', 'application' -and (Test-Path $ciScript)) {
         $steps = if ($req.steps) { @($req.steps) } else { @('restore', 'build') + ($test ? @('test') : @()) + ($publish ? @('publish') : @()) }
         $arch  = if ($req.arch) { "$($req.arch)" } else { 'x64' }
         $run   = Join-Path $Root 'build.ps1'
