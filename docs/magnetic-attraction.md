@@ -24,3 +24,4 @@ Move a window slowly toward another window or the edge of the screen. When its e
 - A window only snaps to windows on the same monitor, and the border between two monitors is not an edge.
 - While a window is held, your pointer is held with it. This keeps the window steady.
 - If Windows Snap or FancyZones places the window when you let go, their placement wins.
+- Grab And Move moves and resizes windows itself, without the title bar or the borders, so Magnetic attraction does not act on those drags.

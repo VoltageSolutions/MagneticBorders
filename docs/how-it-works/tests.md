@@ -39,6 +39,17 @@ Every drag test runs at 100% and at 125% display scale, as separate results name
 
 The tests take over the mouse and the desktop, which must stay unlocked while they run. Before they start, they refuse to run when an engine or another settings app is already running, back up `settings.json`, and note the display scale. They turn on verbose logging, a 1 ms timer, and **Show window contents while dragging** for the session. Afterward they put each one back, including the scale. Without that setting, Windows drags an outline and moves the window only at the release, so there is no live drag to follow. The test windows are raised above other windows before each drag, so the tests also run behind a full-screen app. A failure message ends with the last lines of the engine's log, and a screenshot and the full log go to `artifacts/test-results/application-diagnostics/`.
 
+### PowerToys tests
+
+The FancyZones tests (`FancyZonesTests`, the `PowerToys` category) need PowerToys running with FancyZones on. Their fixture backs up the FancyZones layout files, gives the primary monitor three columns with 16 px between zones, and puts the files back afterward. Windows go into zones with a Shift drag of their title bar, and each test takes the zones from where FancyZones puts the windows. They check:
+
+- Two zoned windows couple when the coupling Detection zone (24 px) covers the 16 px between zones, and do not couple at the default 12 px.
+- With three zones, dragging the middle window's border moves only its neighbor on that side.
+- A window moved toward a zoned window snaps edge to edge with it.
+- A Shift drag ends exactly in its zone with Magnetic attraction on, as it does with Magnetic Borders off.
+
+CI runs the other Application tests first, on a desktop without PowerToys (`-Group desktop`). Then it installs a pinned PowerToys with `.github/scripts/install-powertoys.ps1` and runs the PowerToys tests (`-Group powertoys`). On a PC without PowerToys, run `-Group desktop`; with no group, both run.
+
 On x64 every Application test runs. On ARM64 only the settings window tests run. Hosted ARM64 runners do not deliver real mouse input to the desktop, which UI Automation does not need. Their "Microsoft account" prompt also holds the foreground, so the flyout, which closes when it loses focus, does not stay open there.
 
 ```powershell
@@ -54,7 +65,7 @@ These checks cannot run on a hosted runner, so they are done by hand when a chan
 | The drag and flyout tests on ARM64 | Hosted ARM64 runners do not deliver real mouse input, and their "Microsoft account" prompt holds the foreground, which closes the flyout. | On an ARM64 PC, publish the engines and the settings app with `-Arch arm64`, then run the tests with `dotnet test tests/application/MagneticBorders.ApplicationTests -c Release`. Leave the mouse alone for about two minutes. |
 | Coupling and attraction across monitors with different scales | Hosted runners have one monitor. | With two monitors at different scales, drag a shared border and move a window across the boundary onto an edge on the other monitor. |
 | Start at login at an actual sign-in | A runner cannot sign out and back in. The Application and Installer tests check the Run entry itself. | Turn **Start at login** on, sign out and in, and check that Magnetic Borders starts; then turn it off and check that it does not. |
-| FancyZones layouts | PowerToys is not on the runner image. | Dock two apps with FancyZones and drag the border between them. |
+| Grab And Move | Grab And Move ignores injected input, which every test tool sends, so no automated test can drive it. Magnetic Borders leaves its drags alone: it moves windows itself, without Windows' move and resize loop. | With Grab And Move on, Alt-drag a window inside its body toward another window: it moves and does not snap. Alt-right-drag a border shared with another window: only that window resizes. Then drag the same windows by the title bar and the border, and check that Magnetic attraction and Magnetic coupling act. |
 
 ## Running them
 
