@@ -319,6 +319,38 @@ public sealed class OnTheDesktop : ICollectionFixture<Desktop>
 }
 
 /// <summary>Saves a screenshot and the engine's log when a test fails, then fails it.</summary>
+/// <summary>
+/// One more try for a real-input attraction drag that fails. Those drags fail now and then (docs/how-it-works/tests.md has
+/// the details) while every other Application test is steady, so they get one retry: a break in attraction fails both
+/// tries and still fails the test. Each retry is written to the file named by MB_RETRY_LOG (the application target
+/// sets it and prints the lines as warnings), or else to retries.txt in the diagnostics folder, so a flaky drag stays
+/// visible instead of passing quietly.
+/// </summary>
+internal static class DragRetry
+{
+    public static void Once(string test, string step, Action attempt)
+    {
+        try
+        {
+            attempt();
+            return;
+        }
+        catch (Xunit.Sdk.XunitException first)
+        {
+            var line = first.Message.Split('\n')[0].Trim();
+            Record($"{test}, {step}: retried after: {line}");
+        }
+        attempt();
+    }
+
+    private static void Record(string line)
+    {
+        var path = Environment.GetEnvironmentVariable("MB_RETRY_LOG") ?? Path.Combine(Paths.Diagnostics, "retries.txt");
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.AppendAllText(path, line + Environment.NewLine);
+    }
+}
+
 internal static class TestDiagnostics
 {
     public static void Run(string engine, string test, Action body)

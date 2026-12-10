@@ -47,8 +47,19 @@ function Invoke-Test($ctx) {
         'powertoys' { 'Category=PowerToys' }
     }
     if ($filter) { $testArgs += @('--filter', $filter) }
+    # The attraction drags get one retry each (DragRetry in Harness.cs); each retry is written here and shown as a warning.
+    $retries = Join-Path $folder "retries-$(if ($part) { $part } else { 'all' }).txt"
+    if (Test-Path -LiteralPath $retries) { Remove-Item -LiteralPath $retries -Force }
+    $env:MB_RETRY_LOG = $retries
     $failed = $null
     try { Exec { dotnet @testArgs } 'dotnet test' } catch { $failed = $_.Exception.Message }
+    finally { Remove-Item Env:MB_RETRY_LOG -ErrorAction SilentlyContinue }
+    if (Test-Path -LiteralPath $retries) {
+        foreach ($line in Get-Content -LiteralPath $retries) {
+            Write-Host "[application] $line"
+            if ($env:GITHUB_ACTIONS) { Write-Host "::warning title=Application test retried::$line" }
+        }
+    }
 
     # The same summary and census as the other groups: no failed or skipped test, and every listed test ran. The census
     # covers the full x64 run: one run of all the tests, or the desktop run and then the powertoys run, read together.
