@@ -229,6 +229,7 @@ public sealed class Desktop : IDisposable
 {
     private readonly byte[]? _settings;
     private readonly bool _fullWindowDrag;
+    private readonly int _scale;
 
     public Desktop()
     {
@@ -246,15 +247,60 @@ public sealed class Desktop : IDisposable
         MagneticBorders.TestRig.Proc.BeginHighResolutionTimer();
         // Before any engine starts, since an engine checks this setting when it starts.
         _fullWindowDrag = MagneticBorders.TestRig.Proc.BeginFullWindowDrag();
+        _scale = DisplayScale.Current;
     }
 
     public void Dispose()
     {
+        if (DisplayScale.Current != _scale) { DisplayScale.Set(_scale); }
         MagneticBorders.TestRig.Proc.EndFullWindowDrag(_fullWindowDrag);
         MagneticBorders.TestRig.Proc.EndHighResolutionTimer();
         if (_settings is null) { File.Delete(EngineSettings.Path); }
         else { File.WriteAllBytes(EngineSettings.Path, _settings); }
     }
+}
+
+/// <summary>
+/// The display scales the scaled tests run at. At 100% Windows does not scale a window that is not per-monitor aware;
+/// at 125% it does, as it does for apps such as Device Manager on most laptops.
+/// </summary>
+public static class Scales
+{
+    public static readonly int[] All = [100, 125];
+
+    /// <summary>Every scale with every engine, scale first, for a Theory.</summary>
+    public static TheoryData<int, string> WithEngines()
+    {
+        var data = new TheoryData<int, string>();
+        foreach (var scale in All)
+        {
+            data.Add(scale, "cpp");
+            data.Add(scale, "rust");
+        }
+        return data;
+    }
+
+    /// <summary>Sets the primary monitor to <paramref name="percent"/> unless it is there already. Before an engine starts.</summary>
+    public static void Use(int percent)
+    {
+        if (DisplayScale.Current != percent) { DisplayScale.Set(percent); }
+    }
+}
+
+/// <summary>
+/// Runs a class's test cases by their first argument when it is a display scale, so the display changes scale once per
+/// scale and class instead of between tests. A scale change takes a second or more and redraws every window.
+/// </summary>
+public sealed class ByScale : Xunit.Sdk.ITestCaseOrderer
+{
+    public const string TypeName = "MagneticBorders.ApplicationTests.ByScale";
+    public const string AssemblyName = "MagneticBorders.ApplicationTests";
+
+    public IEnumerable<TTestCase> OrderTestCases<TTestCase>(IEnumerable<TTestCase> testCases)
+        where TTestCase : Xunit.Abstractions.ITestCase
+        => testCases
+            .OrderBy(c => c.TestMethodArguments is [int scale, ..] ? scale : 0)
+            .ThenBy(c => c.DisplayName, StringComparer.Ordinal);
 }
 
 [CollectionDefinition(Name)]

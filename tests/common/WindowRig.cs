@@ -409,6 +409,7 @@ namespace MagneticBorders.TestRig
         /// <summary>Closes the windows and ends the window thread.</summary>
         public void Dispose()
         {
+            foreach (IntPtr h in _windows) { int ignored; s_minWidth.TryRemove(h, out ignored); }
             if (_slowThread != null && _slowThreadId != 0)
             {
                 Native.PostThreadMessage(_slowThreadId, WmQuit, IntPtr.Zero, IntPtr.Zero);
@@ -428,6 +429,18 @@ namespace MagneticBorders.TestRig
         {
             Native.RECT r = Visible(_windows[index]);
             return new[] { r.Left, r.Top, r.Right, r.Bottom };
+        }
+
+        /// <summary>
+        /// Moves window <paramref name="index"/>'s layout rect right by <paramref name="dx"/> pixels (left when negative)
+        /// and puts every window back at its layout rect, so a test can try a line at each pixel of a scaled window's
+        /// rounding step.
+        /// </summary>
+        public void ShiftTarget(int index, int dx)
+        {
+            Native.RECT t = _targets[index];
+            _targets[index] = Box(t.Left + dx, t.Top, t.Right + dx, t.Bottom);
+            Reset();
         }
 
         /// <summary>Puts every window back at its layout rect.</summary>
@@ -750,7 +763,36 @@ namespace MagneticBorders.TestRig
 
         private static IntPtr DefProc(IntPtr hwnd, uint msg, IntPtr wParam, IntPtr lParam)
         {
+            // WM_GETMINMAXINFO: MINMAXINFO is five POINTs; ptMinTrackSize.x is at byte 24.
+            int minWidth;
+            if (msg == 0x0024 && lParam != IntPtr.Zero && s_minWidth.TryGetValue(hwnd, out minWidth))
+            {
+                IntPtr result = Native.DefWindowProc(hwnd, msg, wParam, lParam);
+                Marshal.WriteInt32(lParam, 24, minWidth);
+                return result;
+            }
             return Native.DefWindowProc(hwnd, msg, wParam, lParam);
+        }
+
+        private static readonly System.Collections.Concurrent.ConcurrentDictionary<IntPtr, int> s_minWidth = new System.Collections.Concurrent.ConcurrentDictionary<IntPtr, int>();
+
+        /// <summary>
+        /// Gives window <paramref name="index"/> a minimum width of <paramref name="px"/> pixels (its outer width, as
+        /// WM_GETMINMAXINFO's minimum track size), like an app that cannot be made narrower. Not for the window that runs
+        /// on its own thread.
+        /// </summary>
+        public void SetMinWidth(int index, int px)
+        {
+            if (index == _ownIndex) { throw new InvalidOperationException("the window on its own thread has no minimum width"); }
+            s_minWidth[_windows[index]] = px;
+        }
+
+        /// <summary>The outer width of window <paramref name="index"/> (GetWindowRect), the size a minimum width applies to.</summary>
+        public int OuterWidth(int index)
+        {
+            Native.RECT r;
+            Native.GetWindowRect(_windows[index], out r);
+            return r.Right - r.Left;
         }
 
         private static void TrySetDpiAware()
@@ -1229,6 +1271,203 @@ namespace MagneticBorders.TestRig
         private static Native.RECT Box(int l, int t, int r, int b)
         {
             return new Native.RECT { Left = l, Top = t, Right = r, Bottom = b };
+        }
+    }
+
+    /// <summary>
+    /// The display scale of the primary monitor (100, 125, 150, ... percent), read and set the way the Settings app
+    /// does, without signing out. Windows has no documented API for this: DisplayConfigGetDeviceInfo and
+    /// DisplayConfigSetDeviceInfo take the undocumented request types -3 (get) and -4 (set), with the scale as a step
+    /// relative to the monitor's recommended scale.
+    /// </summary>
+    public static class DisplayScale
+    {
+        private static readonly int[] s_steps = { 100, 125, 150, 175, 200, 225, 250, 300, 350, 400, 450, 500 };
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct Header
+        {
+            public int Type;
+            public int Size;
+            public uint AdapterLow;
+            public int AdapterHigh;
+            public uint Id;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ScaleGet
+        {
+            public Header Header;
+            public int MinRel;
+            public int CurRel;
+            public int MaxRel;
+        }
+
+        [StructLayout(LayoutKind.Sequential)]
+        private struct ScaleSet
+        {
+            public Header Header;
+            public int Rel;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct SourceName
+        {
+            public Header Header;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string GdiName;
+        }
+
+        [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+        private struct MonitorInfoEx
+        {
+            public int Size;
+            public Native.RECT Monitor;
+            public Native.RECT Work;
+            public uint Flags;
+            [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
+            public string Device;
+        }
+
+        [DllImport("user32.dll")]
+        private static extern int GetDisplayConfigBufferSizes(uint flags, out uint paths, out uint modes);
+
+        [DllImport("user32.dll")]
+        private static extern int QueryDisplayConfig(uint flags, ref uint paths, byte[] pathInfo, ref uint modes, byte[] modeInfo, IntPtr topology);
+
+        [DllImport("user32.dll")]
+        private static extern int DisplayConfigGetDeviceInfo(ref ScaleGet request);
+
+        [DllImport("user32.dll")]
+        private static extern int DisplayConfigGetDeviceInfo(ref SourceName request);
+
+        [DllImport("user32.dll")]
+        private static extern int DisplayConfigSetDeviceInfo(ref ScaleSet request);
+
+        [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+        private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfoEx info);
+
+        private const int PathSize = 72;
+        private const int ModeSize = 64;
+
+        /// <summary>The primary monitor's scale in percent.</summary>
+        public static int Current
+        {
+            get
+            {
+                Header source = PrimarySource();
+                ScaleGet get = Get(source);
+                int recommended = -get.MinRel;
+                int index = recommended + get.CurRel;
+                if (index < 0 || index >= s_steps.Length) { throw new InvalidOperationException("the display scale step " + index + " is out of range"); }
+                return s_steps[index];
+            }
+        }
+
+        /// <summary>The scales the primary monitor allows, in percent.</summary>
+        public static int[] Allowed
+        {
+            get
+            {
+                ScaleGet get = Get(PrimarySource());
+                int recommended = -get.MinRel;
+                var list = new List<int>();
+                for (int rel = get.MinRel; rel <= get.MaxRel; rel++)
+                {
+                    int index = recommended + rel;
+                    if (index >= 0 && index < s_steps.Length) { list.Add(s_steps[index]); }
+                }
+                return list.ToArray();
+            }
+        }
+
+        /// <summary>
+        /// Sets the primary monitor's scale to <paramref name="percent"/> and waits until the monitor reports the new
+        /// DPI. Throws when the monitor does not allow that scale or the change does not take effect.
+        /// </summary>
+        public static void Set(int percent)
+        {
+            int index = Array.IndexOf(s_steps, percent);
+            if (index < 0) { throw new ArgumentOutOfRangeException(nameof(percent), percent, "not a Windows display scale"); }
+            Header source = PrimarySource();
+            ScaleGet get = Get(source);
+            int rel = index - (-get.MinRel);
+            if (rel < get.MinRel || rel > get.MaxRel)
+            {
+                throw new InvalidOperationException("the primary monitor does not allow " + percent + "% (it allows " + string.Join(", ", Allowed) + ")");
+            }
+            if (rel != get.CurRel)
+            {
+                var set = new ScaleSet { Header = source, Rel = rel };
+                set.Header.Type = -4;
+                set.Header.Size = Marshal.SizeOf(typeof(ScaleSet));
+                int error = DisplayConfigSetDeviceInfo(ref set);
+                if (error != 0) { throw new InvalidOperationException("DisplayConfigSetDeviceInfo failed (error " + error + ")"); }
+            }
+            uint want = (uint)(96 * percent / 100);
+            var clock = Stopwatch.StartNew();
+            while (PrimaryDpi() != want)
+            {
+                if (clock.ElapsedMilliseconds > 10000)
+                {
+                    throw new InvalidOperationException("the primary monitor still reports " + PrimaryDpi() + " dpi, not " + want + ", 10 s after setting " + percent + "%");
+                }
+                Thread.Sleep(50);
+            }
+        }
+
+        /// <summary>The primary monitor's DPI as Windows reports it now.</summary>
+        public static uint PrimaryDpi()
+        {
+            IntPtr monitor = Native.MonitorFromPoint(new Native.POINT { X = 0, Y = 0 }, 1);
+            uint dpiX, dpiY;
+            return Native.GetDpiForMonitor(monitor, 0, out dpiX, out dpiY) == 0 ? dpiX : 0;
+        }
+
+        private static ScaleGet Get(Header source)
+        {
+            var get = new ScaleGet { Header = source };
+            get.Header.Type = -3;
+            get.Header.Size = Marshal.SizeOf(typeof(ScaleGet));
+            int error = DisplayConfigGetDeviceInfo(ref get);
+            if (error != 0) { throw new InvalidOperationException("DisplayConfigGetDeviceInfo failed (error " + error + ")"); }
+            return get;
+        }
+
+        // The display configuration source (adapter and source id) that drives the primary monitor, matched by its GDI
+        // device name.
+        private static Header PrimarySource()
+        {
+            IntPtr monitor = Native.MonitorFromPoint(new Native.POINT { X = 0, Y = 0 }, 1);
+            var info = new MonitorInfoEx { Size = Marshal.SizeOf(typeof(MonitorInfoEx)) };
+            if (!GetMonitorInfo(monitor, ref info)) { throw new InvalidOperationException("GetMonitorInfo failed for the primary monitor"); }
+
+            const uint onlyActive = 2;
+            uint pathCount, modeCount;
+            int error = GetDisplayConfigBufferSizes(onlyActive, out pathCount, out modeCount);
+            if (error != 0) { throw new InvalidOperationException("GetDisplayConfigBufferSizes failed (error " + error + ")"); }
+            var paths = new byte[pathCount * PathSize];
+            var modes = new byte[modeCount * ModeSize];
+            error = QueryDisplayConfig(onlyActive, ref pathCount, paths, ref modeCount, modes, IntPtr.Zero);
+            if (error != 0) { throw new InvalidOperationException("QueryDisplayConfig failed (error " + error + ")"); }
+            var seen = new List<string>();
+            for (int i = 0; i < pathCount; i++)
+            {
+                // DISPLAYCONFIG_PATH_INFO starts with sourceInfo: LUID adapterId, then UINT32 id.
+                var source = new Header
+                {
+                    AdapterLow = BitConverter.ToUInt32(paths, i * PathSize),
+                    AdapterHigh = BitConverter.ToInt32(paths, (i * PathSize) + 4),
+                    Id = BitConverter.ToUInt32(paths, (i * PathSize) + 8),
+                };
+                var name = new SourceName { Header = source };
+                name.Header.Type = 1; // DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME
+                name.Header.Size = Marshal.SizeOf(typeof(SourceName));
+                if (DisplayConfigGetDeviceInfo(ref name) != 0) { continue; }
+                if (string.Equals(name.GdiName, info.Device, StringComparison.OrdinalIgnoreCase)) { return source; }
+                seen.Add(name.GdiName);
+            }
+            throw new InvalidOperationException("no active display path drives the primary monitor " + info.Device + " (found " + string.Join(", ", seen) + ")");
         }
     }
 

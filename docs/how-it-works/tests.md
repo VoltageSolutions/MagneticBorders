@@ -19,17 +19,33 @@ The fixtures in Conformance Tests cover resize coupling: one edge of one window 
 The Application tests start each published engine, open test windows, and drag them with real mouse input (`SendInput`), through the window rig in `tests/common/WindowRig.cs` that the benchmark also uses. They cover:
 
 - Magnetic coupling: dragging a shared border resizes the neighbor, and the drag is counted in the pipe's status.
+- DPI: a dragged window that is not DPI aware, which Windows scales on a scaled display, still moves its neighbor with it.
+- Minimum width: a neighbor that cannot be made narrower stops at its minimum, and at the release the dragged edge goes back to meet it.
 - Reload: with Magnetic Borders turned off in `settings.json` and a `reload` over the pipe, the same drag leaves the neighbor alone.
 - Magnetic attraction: a moved and a resized edge snap to the other window, hold, and break away.
+- A held window that is not DPI aware ends on its line. At 125%, Windows places such a window in steps of 1.25 px, so it cannot reach 1 pixel in 5. On such a line it ends 1 px off. The test tries the line at 5 pixels in a row: at 100% every line is hit exactly, and at 125% at most one is missed, by 1 px.
 - Lifecycle: `quit` over the pipe ends the engine within one second, and a second launch of either engine says it is already running and exits.
 
-The tests take over the mouse and the desktop. Before they start, they refuse to run when an engine is already running, back up `settings.json`, turn on verbose logging, ask for a 1 ms timer, and turn on **Show window contents while dragging** for the session; afterward they put each one back. Without that setting, Windows drags an outline and moves the window only at the release, so there is no live drag to follow. A failure message ends with the last lines of the engine's log, and a screenshot and the full log go to `artifacts/test-results/application-diagnostics/`.
+Every test except the lifecycle tests runs at 100% and at 125% display scale, as separate results named by scale. The tests set the primary monitor's scale the way the Settings app does, without signing out, and wait until the monitor reports the new DPI. Windows has no documented API for this, so the rig uses the request types the Settings app uses with `DisplayConfigSetDeviceInfo`. The tests of a class run in order of scale, so the display changes scale at most once per scale and class.
+
+The tests take over the mouse and the desktop. Before they start, they refuse to run when an engine is already running, back up `settings.json`, and note the display scale. They turn on verbose logging, a 1 ms timer, and **Show window contents while dragging** for the session. Afterward they put each one back, including the scale. Without that setting, Windows drags an outline and moves the window only at the release, so there is no live drag to follow. The test windows are raised above other windows before each drag, so the tests also run behind a full-screen app. A failure message ends with the last lines of the engine's log, and a screenshot and the full log go to `artifacts/test-results/application-diagnostics/`.
 
 They run on x64 only. Hosted ARM64 runners do not deliver real mouse input to the desktop.
 
 ```powershell
 ./build.ps1 -Target application -Steps restore,build,test   # needs the published engines in artifacts/<part>/x64
 ```
+
+## Hand tests
+
+These checks cannot run on a hosted runner, so they are done by hand when a change touches what they cover.
+
+| Check | Why a runner cannot do it | How |
+|---|---|---|
+| The Application tests on ARM64 | Hosted ARM64 runners do not deliver real mouse input. | On an ARM64 PC, publish the engines with `-Arch arm64` and run `./build.ps1 -Target application -Steps restore,build,test`. Leave the mouse alone for about a minute. |
+| Coupling and attraction across monitors with different scales | Hosted runners have one monitor. | With two monitors at different scales, drag a shared border and move a window across the boundary onto an edge on the other monitor. |
+| The settings app's **Start at login** switch | It needs UI Automation of the settings app. The installer's startup task is covered by the Installer tests. | Turn the switch on and off, sign out and in, and check that Magnetic Borders starts only when it is on. |
+| FancyZones layouts | PowerToys is not on the runner image. | Dock two apps with FancyZones and drag the border between them. |
 
 ## Running them
 
