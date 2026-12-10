@@ -9,7 +9,7 @@ Magnetic Borders reports its tests by kind, not by part. Each kind is a test gro
 | Unit Tests | The logic is right, with no Windows involved. No OS state outside a temporary folder. | `tests/cpp/unit/`; the Rust `mb-core` and `mb-app` crates; `tests/settings/MagneticBorders.Settings.UnitTests` |
 | Integration Tests | The code works against real Windows inside one process: pipes, hooks, windows, the registry, and DPI. | `tests/cpp/integration/`; the Rust `mb-win32` and `mb-host` crates; `tests/settings/MagneticBorders.Settings.IntegrationTests` |
 | Conformance Tests | Both engines do what the spec's examples say, and do it identically (D-020). | The `.layout` files in `tests/fixtures/` through each engine's fixture runner, the fixture runner tests, and Parity (`tests/parity/parity.ps1`) |
-| Application Tests | The published executables start and work as a user would see them, with real windows and real mouse input. | `tests/application/MagneticBorders.ApplicationTests` (x64), and the settings app smoke test (`tests/smoke/smoke-settings.ps1`), on x64 and ARM64 |
+| Application Tests | The published executables start and work as a user would see them, with real windows, real mouse input, and UI Automation. | `tests/application/MagneticBorders.ApplicationTests` (all of it on x64, the settings window tests on ARM64), and the settings app smoke test (`tests/smoke/smoke-settings.ps1`), on x64 and ARM64 |
 | Installer Tests | The installers install, upgrade, and uninstall. | `tests/installer/installer-smoke.ps1`, on x64 and ARM64, one case per check |
 
 The fixtures in Conformance Tests cover resize coupling: one edge of one window dragged, and the final frames. The format is in [Fixtures](../spec/fixtures.md).
@@ -25,12 +25,21 @@ The Application tests start each published engine, open test windows, and drag t
 - Magnetic attraction: a moved and a resized edge snap to the other window, hold, and break away.
 - A held window that is not DPI aware ends on its line. At 125%, Windows places such a window in steps of 1.25 px, so it cannot reach 1 pixel in 5. On such a line it ends 1 px off. The test tries the line at 5 pixels in a row: at 100% every line is hit exactly, and at 125% at most one is missed, by 1 px.
 - Lifecycle: `quit` over the pipe ends the engine within one second, and a second launch of either engine says it is already running and exits.
+- The settings app, through UI Automation with FlaUI (`SettingsUiTests`, the `SettingsUi` category). The published app runs from a copy of the release layout in `artifacts/test-work/settings-ui/`, so the Start at login switch has a `MagneticBorders.exe` to point at. The tests find controls by their automation IDs and check:
+    - The flyout's Enabled, Magnetic coupling, and Magnetic attraction switches save their settings, and the engine reports the change on its pipe.
+    - The flyout's status line with each engine, and "Not running" with none.
+    - The flyout opens at the bottom right of the work area, and **Open settings** opens the window and closes the flyout.
+    - The Style presets, the remembered Custom values, the Fine-tune sliders, and **Restore defaults**.
+    - With Magnetic attraction off, its other settings are disabled.
+    - **Start at login** writes and deletes the Run entry. The real entry is put back afterward.
+    - **Quit Magnetic Borders** ends the engine.
+    - An unreadable `settings.json` disables the settings, and **Reset to defaults** keeps it as `settings.json.bak`.
 
-Every test except the lifecycle tests runs at 100% and at 125% display scale, as separate results named by scale. The tests set the primary monitor's scale the way the Settings app does, without signing out, and wait until the monitor reports the new DPI. Windows has no documented API for this, so the rig uses the request types the Settings app uses with `DisplayConfigSetDeviceInfo`. The tests of a class run in order of scale, so the display changes scale at most once per scale and class.
+Every drag test runs at 100% and at 125% display scale, as separate results named by scale. The tests set the primary monitor's scale the way the Settings app does, without signing out, and wait until the monitor reports the new DPI. Windows has no documented API for this, so the rig uses the request types the Settings app uses with `DisplayConfigSetDeviceInfo`. The tests of a class run in order of scale, so the display changes scale at most once per scale and class.
 
-The tests take over the mouse and the desktop. Before they start, they refuse to run when an engine is already running, back up `settings.json`, and note the display scale. They turn on verbose logging, a 1 ms timer, and **Show window contents while dragging** for the session. Afterward they put each one back, including the scale. Without that setting, Windows drags an outline and moves the window only at the release, so there is no live drag to follow. The test windows are raised above other windows before each drag, so the tests also run behind a full-screen app. A failure message ends with the last lines of the engine's log, and a screenshot and the full log go to `artifacts/test-results/application-diagnostics/`.
+The tests take over the mouse and the desktop, which must stay unlocked while they run. Before they start, they refuse to run when an engine or another settings app is already running, back up `settings.json`, and note the display scale. They turn on verbose logging, a 1 ms timer, and **Show window contents while dragging** for the session. Afterward they put each one back, including the scale. Without that setting, Windows drags an outline and moves the window only at the release, so there is no live drag to follow. The test windows are raised above other windows before each drag, so the tests also run behind a full-screen app. A failure message ends with the last lines of the engine's log, and a screenshot and the full log go to `artifacts/test-results/application-diagnostics/`.
 
-They run on x64 only. Hosted ARM64 runners do not deliver real mouse input to the desktop.
+On x64 every Application test runs. On ARM64 only the settings window tests run. Hosted ARM64 runners do not deliver real mouse input to the desktop, which UI Automation does not need. Their "Microsoft account" prompt also holds the foreground, so the flyout, which closes when it loses focus, does not stay open there.
 
 ```powershell
 ./build.ps1 -Target application -Steps restore,build,test   # needs the published engines in artifacts/<part>/x64
@@ -42,9 +51,9 @@ These checks cannot run on a hosted runner, so they are done by hand when a chan
 
 | Check | Why a runner cannot do it | How |
 |---|---|---|
-| The Application tests on ARM64 | Hosted ARM64 runners do not deliver real mouse input. | On an ARM64 PC, publish the engines with `-Arch arm64` and run `./build.ps1 -Target application -Steps restore,build,test`. Leave the mouse alone for about a minute. |
+| The drag and flyout tests on ARM64 | Hosted ARM64 runners do not deliver real mouse input, and their "Microsoft account" prompt holds the foreground, which closes the flyout. | On an ARM64 PC, publish the engines and the settings app with `-Arch arm64`, then run the tests with `dotnet test tests/application/MagneticBorders.ApplicationTests -c Release`. Leave the mouse alone for about two minutes. |
 | Coupling and attraction across monitors with different scales | Hosted runners have one monitor. | With two monitors at different scales, drag a shared border and move a window across the boundary onto an edge on the other monitor. |
-| The settings app's **Start at login** switch | It needs UI Automation of the settings app. The installer's startup task is covered by the Installer tests. | Turn the switch on and off, sign out and in, and check that Magnetic Borders starts only when it is on. |
+| Start at login at an actual sign-in | A runner cannot sign out and back in. The Application and Installer tests check the Run entry itself. | Turn **Start at login** on, sign out and in, and check that Magnetic Borders starts; then turn it off and check that it does not. |
 | FancyZones layouts | PowerToys is not on the runner image. | Dock two apps with FancyZones and drag the border between them. |
 
 ## Running them

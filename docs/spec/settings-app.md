@@ -12,6 +12,7 @@
 | UI-004 | The settings model, JSON load and save, the pipe client, and the view models must live in a library with no WinUI references, so they can be unit-tested. |
 | UI-005 | The app must be a single instance. A second launch must forward its arguments (`--flyout` or none) to the running instance and exit. |
 | UI-006 | The app icon must be the shared `icon.ico`. |
+| UI-007 | Every control a keyboard can reach must have an accessible name: its own visible text, the header of the settings card it sits in, or an `AutomationProperties.Name` from `Strings/en-US/Resources.resw` through `x:Uid` (L10N-002). Decorative images must be hidden from screen readers (`AutomationProperties.AccessibilityView` set to `Raw`). Controls the Application tests use must also have an `AutomationProperties.AutomationId`, which is not user-facing and is never translated. |
 
 ## Flyout (`--flyout`)
 
@@ -38,7 +39,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-021 | **General** must have a **Magnetic Borders** status expander showing the version and drag counts, with **Refresh** and **Quit Magnetic Borders** buttons. The Start at login description must read "Start Magnetic Borders when you sign in. Available when Magnetic Borders is installed." |
 | UI-022 | **Magnetic coupling** must have a toggle and a **Detection zone** slider from 0 to 64 px with a value label. |
 | UI-023 | The Magnetic coupling slider's helper text must read "How far apart two borders can be and still couple. 0 means they must touch." |
-| UI-024 | **Magnetic attraction** must have a toggle; **Snap to screen edges** and **Snap to other windows** toggles (`attraction.screen_edges`, `attraction.windows`); a **Style** drop-down (UI-067); and a collapsed **Fine-tune** section with a **Pull-in distance** slider from 0 to 64 px (`attraction.distance_px`), labelled Stop at the low end and Snap at the high end; a **Breakaway distance** slider from 0 to 128 px (`attraction.breakaway_px`); and a **Snapping speed** slider from 100 to 5000 px per second (`attraction.max_speed`), labelled Slow at the low end and Fast at the high end, and a **Restore defaults** card (UI-069). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
+| UI-024 | **Magnetic attraction** must have a toggle, then the **Snap to screen edges** and **Snap to other windows** toggles (UI-032 and UI-033), the **Style** drop-down (UI-067), a collapsed **Fine-tune** section (UI-034 to UI-036), and a **Restore defaults** card (UI-069). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
 | UI-025 | **Excluded apps** must list executable names, each with a **Remove** button, and a text box with an **Add** button. |
 | UI-026 | **About** must show the icon, the version, and a link to the documentation. |
 | UI-027 | Every change must save immediately, debounced by 300 ms. |
@@ -46,6 +47,11 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-029 | **Quit Magnetic Borders** must send `quit`, then read the status every 100 ms until the engine stops answering or 2 seconds pass. |
 | UI-030 | When Magnetic Borders is not running, the status area must say "Not running" and the buttons that need it must be disabled. |
 | UI-031 | A **Troubleshooting** group after **Excluded apps** must have a **Detailed logging** toggle that saves `logging.verbose` (CFG-019) and a **Log files** card with an **Open folder** button that opens `%LOCALAPPDATA%\MagneticBorders\logs` in File Explorer, creating the folder when it does not exist. Neither depends on Enabled. |
+| UI-032 | The **Snap to screen edges** toggle must save `attraction.screen_edges`. |
+| UI-033 | The **Snap to other windows** toggle must save `attraction.windows`. |
+| UI-034 | **Fine-tune** must start collapsed. Its **Pull-in distance** slider runs from 0 to 64 px and saves `attraction.distance_px`, labelled Stop at the low end and Snap at the high end. |
+| UI-035 | The **Breakaway distance** slider in **Fine-tune** must run from 0 to 128 px and save `attraction.breakaway_px`. |
+| UI-036 | The **Snapping speed** slider in **Fine-tune** must run from 100 to 5000 px per second and save `attraction.max_speed`, labelled Slow at the low end and Fast at the high end. |
 
 ## Rules for all surfaces
 
