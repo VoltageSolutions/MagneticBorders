@@ -1,0 +1,112 @@
+name: PowerToys probe (experiment)
+
+# Throwaway experiment, not for merging: with PowerToys installed on a hosted runner, do FancyZones and Grab And Move
+# work, and what does Magnetic Borders see of their drags? Runs .github/spike/powertoys-probe against the C++ engine
+# from a finished CI run.
+on:
+  pull_request:
+    paths:
+      - '.github/spike/**'
+      - '.github/workflows/powertoys-probe.yml'
+
+permissions:
+  contents: read
+  actions: read
+
+defaults:
+  run:
+    shell: pwsh
+
+jobs:
+  probe:
+    name: Probe (windows-latest)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+
+      - name: Build the probe
+        run: dotnet publish .github/spike/powertoys-probe/PowerToysProbe.csproj -c Release -o probe-bin
+
+      # The C++ engine from the last CI run of #72.
+      - uses: actions/download-artifact@v8
+        with:
+          name: publish-cpp-x64
+          path: engine
+          run-id: 48476176160
+          github-token: ${{ github.token }}
+
+      - name: Screen
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Install PowerToys (latest stable, per user)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $release = Invoke-RestMethod -Headers @{ Authorization = "Bearer $env:GH_TOKEN" } https://api.github.com/repos/microsoft/PowerToys/releases/latest
+          $asset = $release.assets | Where-Object name -like 'PowerToysUserSetup-*-x64.exe' | Select-Object -First 1
+          "PowerToys $($release.tag_name): $($asset.name)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          $clock = [Diagnostics.Stopwatch]::StartNew()
+          Invoke-WebRequest $asset.browser_download_url -OutFile $env:RUNNER_TEMP\pt-setup.exe
+          "Download: $([int]$clock.Elapsed.TotalSeconds) s" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          $clock.Restart()
+          $p = Start-Process $env:RUNNER_TEMP\pt-setup.exe -ArgumentList '/quiet', '/norestart' -PassThru -Wait
+          "Install: exit $($p.ExitCode), $([int]$clock.Elapsed.TotalSeconds) s" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\PowerToys", "$env:ProgramFiles\PowerToys" -Filter PowerToys.exe -Recurse -Depth 1 -ErrorAction SilentlyContinue | Select-Object -First 1
+          "PowerToys.exe: $($exe.FullName)" | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          "PT_EXE=$($exe.FullName)" >> $env:GITHUB_ENV
+
+      - name: Turn on FancyZones and Grab And Move
+        run: |
+          # Let PowerToys write its settings on first start, then stop it, edit them, and start it again.
+          if (-not (Get-Process PowerToys -ErrorAction SilentlyContinue)) { Start-Process $env:PT_EXE }
+          $settings = "$env:LOCALAPPDATA\Microsoft\PowerToys\settings.json"
+          for ($i = 0; $i -lt 60 -and -not (Test-Path $settings); $i++) { Start-Sleep 1 }
+          Start-Sleep 5
+          Get-Process | Where-Object ProcessName -like 'PowerToys*' | Stop-Process -Force
+          Start-Sleep 2
+          $json = Get-Content $settings -Raw | ConvertFrom-Json
+          $json.enabled | Add-Member -Force -NotePropertyName FancyZones -NotePropertyValue $true
+          $json.enabled | Add-Member -Force -NotePropertyName GrabAndMove -NotePropertyValue $true
+          $json | ConvertTo-Json -Depth 20 | Set-Content $settings
+          Start-Process $env:PT_EXE
+          Start-Sleep 15
+          # The first-run and settings windows would take the foreground.
+          Get-Process | Where-Object { $_.ProcessName -like 'PowerToys.Settings*' -or $_.ProcessName -like '*OOBE*' } | Stop-Process -Force -ErrorAction SilentlyContinue
+          Start-Sleep 2
+          Get-Process | Where-Object ProcessName -like 'PowerToys*' | Format-Table ProcessName, Id -AutoSize | Out-String | Tee-Object -Append $env:GITHUB_STEP_SUMMARY
+          Get-Content $settings
+
+      - name: Start Magnetic Borders (C++)
+        run: |
+          $data = "$env:LOCALAPPDATA\MagneticBorders"
+          New-Item -ItemType Directory -Force $data | Out-Null
+          '{"schema":1,"enabled":true,"coupling":{"enabled":true,"tolerance_px":12},"attraction":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"logging":{"verbose":true},"excluded_apps":[]}' | Set-Content "$data\settings.json"
+          Start-Process engine\MagneticBorders.Cpp.exe
+          Start-Sleep 3
+          Get-Process MagneticBorders.Cpp | Format-Table ProcessName, Id
+
+      - name: Probe
+        run: |
+          $p = Start-Process probe-bin/PowerToysProbe.exe -ArgumentList 'probe-out', "$env:LOCALAPPDATA\MagneticBorders\logs\cpp.log", "$env:LOCALAPPDATA\MagneticBorders\settings.json" -PassThru
+          if (-not $p.WaitForExit(240000)) { $p.Kill(); Write-Host 'probe timed out' }
+          Get-Content probe-out/probe.md -ErrorAction SilentlyContinue | Add-Content $env:GITHUB_STEP_SUMMARY
+          Get-Content probe-out/probe.md -ErrorAction SilentlyContinue
+
+      - name: Logs
+        if: ${{ !cancelled() }}
+        run: |
+          Copy-Item "$env:LOCALAPPDATA\MagneticBorders\logs\cpp.log" probe-out -ErrorAction SilentlyContinue
+          Get-Content "$env:LOCALAPPDATA\MagneticBorders\logs\cpp.log" -Tail 120 -ErrorAction SilentlyContinue
+          Get-ChildItem "$env:LOCALAPPDATA\Microsoft\PowerToys" -Recurse -Filter *.log -ErrorAction SilentlyContinue | Select-Object -First 10 | ForEach-Object { Copy-Item $_.FullName probe-out -ErrorAction SilentlyContinue }
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: powertoys-probe
+          path: probe-out
+          retention-days: 7
