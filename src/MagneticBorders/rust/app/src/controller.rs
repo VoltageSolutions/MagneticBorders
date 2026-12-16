@@ -16,6 +16,8 @@ const SETTLE_MS: u64 = 150;
 /// SNAP-078: how long a pointer-held move may go without a location report before the window position is read again.
 const POINTER_QUIET_MS: u64 = 50;
 const VERIFY_MS: u64 = 60;
+/// SNAP-102: how long the window of a Grab And Move drag must stand still after the overlay is hidden.
+const TOOL_END_MS: u64 = 50;
 
 /// Drag seen at start, not yet classified as a resize or a move. `coupling_on` and `attraction_on` are the switches as they
 /// were at drag start.
@@ -74,6 +76,16 @@ struct Verify {
     t0: u64,
 }
 
+/// A Grab And Move drag (SNAP-100): the window, its frame and the targets at the start, and whether the overlay is
+/// gone and the controller waits for the window to stop moving (SNAP-102).
+struct ToolDrag {
+    id: u64,
+    start: Rect,
+    snap: Snapshot,
+    t0: u64,
+    ending: bool,
+}
+
 /// Controller state; `Ignoring` covers ineligible windows, drags with nothing to do, and resizes with no seam.
 enum State {
     Idle,
@@ -100,6 +112,8 @@ pub struct DragController<I, M, C, T, L> {
     hook: Option<Box<dyn PointerHook>>,
     /// The hook runs: the cursor is still held (it stops at the button release).
     hook_live: bool,
+    /// The Grab And Move drag, when there is one (SNAP-100).
+    tool: Option<ToolDrag>,
 }
 
 fn ename(e: Edge) -> String {
@@ -138,6 +152,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             verify: None,
             hook: None,
             hook_live: false,
+            tool: None,
         }
     }
 
@@ -363,7 +378,12 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
 
     /// The attraction tunables of this drag, scaled to physical pixels.
     fn attraction_config(&self, d: &Drag) -> AttractionConfig {
-        let scale = d.snap.dpi_scale;
+        self.config_for(&d.snap)
+    }
+
+    /// The attraction tunables of a drag with snapshot `snap`, scaled to physical pixels.
+    fn config_for(&self, snap: &Snapshot) -> AttractionConfig {
+        let scale = snap.dpi_scale;
         let o = self.live.attraction.get();
         AttractionConfig {
             pull_in: (f64::from(o.distance_px) * scale).round() as i32,
@@ -377,27 +397,66 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
 
     /// The attraction of the drag: the other windows as targets and the work area (SNAP-030 to SNAP-038).
     fn attraction(d: &Drag, cfg: AttractionConfig) -> Attraction {
-        let others = d
-            .snap
+        Self::attraction_for(&d.snap, d.id, cfg)
+    }
+
+    /// The attraction of a drag of window `id` with snapshot `snap`: the other windows as targets and the work area
+    /// (SNAP-030 to SNAP-038).
+    fn attraction_for(snap: &Snapshot, id: u64, cfg: AttractionConfig) -> Attraction {
+        let others = snap
             .windows
             .iter()
-            .filter(|w| w.id != d.id)
+            .filter(|w| w.id != id)
             .map(|w| {
                 // SNAP-038: only the parts of w that the windows above it leave visible attract. The dragged window
                 // moves, so it never counts as covering anything.
-                let above: Vec<Rect> = d
-                    .snap
+                let above: Vec<Rect> = snap
                     .stack
                     .iter()
-                    .take_while(|(id, _)| *id != w.id)
-                    .filter(|(id, _)| *id != d.id)
+                    .take_while(|(other, _)| *other != w.id)
+                    .filter(|(other, _)| *other != id)
                     .map(|&(_, f)| f)
                     .collect();
                 make_target(&w.frame, &above)
             })
             .collect();
-        let sides = screen_side_targets(&d.snap.work_area, &d.snap.work_areas);
-        Attraction::new(cfg, others, d.snap.work_area, sides)
+        let sides = screen_side_targets(&snap.work_area, &snap.work_areas);
+        Attraction::new(cfg, others, snap.work_area, sides)
+    }
+
+    /// Puts the window of the ending Grab And Move drag on a line within the pull-in distance (SNAP-102).
+    fn finish_tool_drag(&mut self) {
+        if !self.tool.as_ref().is_some_and(|t| t.ending) {
+            return;
+        }
+        let Some(drag) = self.tool.take() else { return };
+        let Some(frame) = self.inventory.frame_of(drag.id) else { return };
+        // SNAP-102: a window of the same size was moved, so all four edges follow; otherwise only the edges that
+        // moved, at most one per axis, as Grab And Move resizes from one edge or corner.
+        let mut cfg = self.config_for(&drag.snap);
+        if frame.width() != drag.start.width() || frame.height() != drag.start.height() {
+            let changed = |pair: [Edge; 2]| pair.into_iter().find(|&e| frame.get(e) != drag.start.get(e));
+            cfg.edges = [false; 4];
+            for e in [changed([Edge::Left, Edge::Right]), changed([Edge::Top, Edge::Bottom])].into_iter().flatten() {
+                cfg.edges[e as usize] = true;
+            }
+            // SNAP-093: never leave the window below its minimum size.
+            if let Some(w) = drag.snap.windows.iter().find(|w| w.id == drag.id) {
+                (cfg.min_w, cfg.min_h) = (w.min_w, w.min_h);
+            }
+        }
+        let mut fresh = Self::attraction_for(&drag.snap, drag.id, cfg);
+        // No speed and no history, so a line within the pull-in distance takes the edge (SNAP-082).
+        let held = fresh.update(&frame, self.clock.now_ms());
+        let mut snaps = 0;
+        let events: Vec<AttractionEvent> = fresh.take_events().into_iter().filter(|ev| ev.engaged).collect();
+        self.log_snap_events(&mut snaps, drag.t0, &events);
+        let dropped = held != frame;
+        if dropped {
+            self.mover.apply(&[(drag.id, held)]);
+        }
+        let tail = if dropped { " dropped" } else { "" };
+        self.info_at(drag.t0, &format!("grab and move end id={} snaps={snaps}{tail}", drag.id));
     }
 
     /// Starts the attraction of a resize on the grabbed `edges` without a seam and holds the cursor (SNAP-090,
@@ -678,6 +737,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
 impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents for DragController<I, M, C, T, L> {
     fn on_move_size_start(&mut self, id: u64) {
         self.timer.cancel_all();
+        self.tool = None; // SNAP-103: a drag run by Windows ends a Grab And Move drag
         self.verify = None;
         self.stop_pointer(); // SNAP-075: a hook left running by the previous drag
         let coupling_on = self.live.active.get();
@@ -706,6 +766,10 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
     }
 
     fn on_location_change(&mut self, id: u64) {
+        // SNAP-102: wait until the window of an ending Grab And Move drag stops moving.
+        if self.tool.as_ref().is_some_and(|t| t.ending && t.id == id) {
+            self.timer.arm(TimerKind::ToolEnd, TOOL_END_MS);
+        }
         let Some(frame) = self.inventory.frame_of(id) else { return };
         let classifying = matches!(&self.state, State::Classifying(d) if d.id == id);
         if classifying {
@@ -767,7 +831,41 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
             }
             TimerKind::Settle => self.on_settle(),
             TimerKind::Verify => self.on_verify(),
+            TimerKind::ToolEnd => self.finish_tool_drag(),
         }
+    }
+
+    fn on_tool_drag_start(&mut self, id: u64) {
+        if let Some(t) = self.tool.as_mut().filter(|t| t.id == id) {
+            t.ending = false; // SNAP-102: the overlay showed again, so the drag goes on
+            return;
+        }
+        self.tool = None;
+        // SNAP-100: only with Magnetic attraction and its Grab And Move setting on, and never during a drag run by
+        // Windows.
+        if !self.live.attraction_active.get() || !self.live.attraction.get().grab_and_move {
+            return;
+        }
+        if matches!(self.state, State::Classifying(_) | State::Moving(_) | State::Resizing(_)) {
+            return;
+        }
+        let mut snap = self.inventory.snapshot(id);
+        let learned = self.learned.get(&id).copied();
+        let Some(w) = snap.windows.iter_mut().find(|w| w.id == id) else { return }; // SNAP-003: not eligible
+        if let Some((mw, mh)) = learned {
+            w.min_w = w.min_w.max(mw);
+            w.min_h = w.min_h.max(mh);
+        }
+        let start = w.frame;
+        let t0 = self.clock.now_ms();
+        self.tool = Some(ToolDrag { id, start, snap, t0, ending: false });
+        self.info_at(t0, &format!("grab and move start id={id}"));
+    }
+
+    fn on_tool_drag_end(&mut self, id: u64) {
+        let Some(t) = self.tool.as_mut().filter(|t| t.id == id) else { return };
+        t.ending = true;
+        self.timer.arm(TimerKind::ToolEnd, TOOL_END_MS); // SNAP-102
     }
 
     fn on_move_size_end(&mut self, id: u64) {
@@ -2193,5 +2291,263 @@ mod tests {
         let mut r = move_rig(true);
         r.c.on_pointer_release(Point { x: 300, y: 260 });
         assert_eq!(r.hook.borrow().stops, 0);
+    }
+
+    // ---- Grab And Move (SNAP-100 to SNAP-104) ----
+
+    /// The move rig with the Grab And Move setting on.
+    fn tool_rig() -> Rig {
+        let r = move_rig(false);
+        r.c.live.attraction.set(AttractionOptions { grab_and_move: true, ..AttractionOptions::default() });
+        r
+    }
+
+    impl Rig {
+        /// Grab And Move puts the window at `frame`, as it does every 16 ms during its drag.
+        fn tool_to(&mut self, frame: Rect) {
+            self.set(1, frame);
+            self.time.set(self.time.get() + 16);
+            self.c.on_location_change(1);
+        }
+
+        fn tool_end_armed(&self) -> bool {
+            self.armed.borrow().iter().any(|&(k, _)| k == TimerKind::ToolEnd)
+        }
+
+        /// The overlay is hidden and the window stands still long enough.
+        fn release(&mut self) {
+            self.armed.borrow_mut().clear();
+            self.c.on_tool_drag_end(1);
+            assert_eq!(*self.armed.borrow(), vec![(TimerKind::ToolEnd, 50)]);
+            self.armed.borrow_mut().clear();
+            self.time.set(self.time.get() + 50);
+            self.c.on_timer(TimerKind::ToolEnd);
+        }
+    }
+
+    #[test]
+    fn a_dropped_window_is_put_on_a_line_within_the_pull_in_distance() {
+        // SNAP-100, SNAP-102
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(250, 250, 450, 450));
+        r.tool_to(NEAR);
+        assert_eq!(r.batch_count(), 0); // SNAP-101: nothing is held during the drag
+        r.release();
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, HELD)]]);
+        assert_eq!((r.c.live.snaps.get(), r.c.live.move_drags.get()), (1, 0));
+        assert!(r.logged("grab and move start id=1"));
+        assert!(r.logged("snap hold right=500 target=edge-to-edge speed=0"));
+        assert!(r.logged("grab and move end id=1 snaps=1 dropped"));
+    }
+
+    #[test]
+    fn a_fast_drop_still_snaps() {
+        // SNAP-102: no speed and no history
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(0, 250, 200, 450));
+        r.set(1, NEAR); // a jump of 295 px in one report
+        r.time.set(r.time.get() + 1);
+        r.c.on_location_change(1);
+        r.release();
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, HELD)]]);
+    }
+
+    #[test]
+    fn a_drop_far_from_every_line_is_left_alone() {
+        // SNAP-102
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(250, 300, 450, 500));
+        r.release();
+        assert_eq!(r.batch_count(), 0);
+        assert!(r.logged("grab and move end id=1 snaps=0"));
+        assert!(!r.logged("dropped"));
+    }
+
+    #[test]
+    fn a_held_pause_does_not_end_the_drag() {
+        // SNAP-101
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(NEAR);
+        r.time.set(r.time.get() + 1400); // the button is held still: Grab And Move reports nothing
+        assert!(!r.tool_end_armed());
+        r.c.on_timer(TimerKind::ToolEnd); // a stray expiry before the overlay is hidden does nothing
+        assert_eq!(r.batch_count(), 0);
+        r.tool_to(Rect::new(310, 250, 510, 450));
+        r.release();
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, HELD)]]);
+    }
+
+    #[test]
+    fn the_end_waits_until_the_window_stops_moving() {
+        // SNAP-102
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(250, 250, 450, 450));
+        r.c.on_tool_drag_end(1);
+        r.armed.borrow_mut().clear();
+        r.tool_to(NEAR); // the last move of Grab And Move lands after the overlay is hidden
+        assert!(r.tool_end_armed());
+        r.c.on_timer(TimerKind::ToolEnd);
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, HELD)]]);
+    }
+
+    #[test]
+    fn the_overlay_showing_again_continues_the_drag() {
+        // SNAP-102
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(NEAR);
+        r.c.on_tool_drag_end(1);
+        r.c.on_tool_drag_start(1);
+        r.c.on_timer(TimerKind::ToolEnd);
+        assert_eq!(r.batch_count(), 0);
+        r.release();
+        assert_eq!(r.batch_count(), 1);
+        assert_eq!(r.lines.borrow().iter().filter(|l| l.contains("grab and move start")).count(), 1);
+    }
+
+    #[test]
+    fn a_resize_moves_only_the_grabbed_edge() {
+        // SNAP-102, SNAP-090
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(200, 250, 450, 450));
+        r.tool_to(Rect::new(200, 250, 495, 450));
+        r.release();
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, Rect::new(200, 250, 500, 450))]]);
+    }
+
+    #[test]
+    fn a_resize_is_not_held_below_the_minimum_width() {
+        // SNAP-093: window 1 is 300 wide; its left edge is dragged to 255, 5 px from window 2's right edge at 250.
+        // Holding it there leaves the window 350 wide.
+        let mut r = tool_rig();
+        r.snap.borrow_mut().windows = vec![
+            WinInfo { id: 1, frame: Rect::new(300, 250, 600, 450), min_w: 348, min_h: 1 },
+            WinInfo { id: 2, frame: Rect::new(50, 200, 250, 400), min_w: 1, min_h: 1 },
+        ];
+        r.set(1, Rect::new(300, 250, 600, 450));
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(255, 250, 600, 450));
+        r.release();
+        assert_eq!(*r.batches.borrow(), vec![vec![(1, Rect::new(250, 250, 600, 450))]]);
+
+        r.batches.borrow_mut().clear();
+        r.snap.borrow_mut().windows[0].min_w = 352;
+        r.set(1, Rect::new(300, 250, 600, 450));
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(255, 250, 600, 450));
+        r.release();
+        assert_eq!(r.batch_count(), 0);
+    }
+
+    #[test]
+    fn nothing_happens_with_the_setting_off() {
+        // SNAP-100
+        let mut r = move_rig(false);
+        r.c.on_tool_drag_start(1);
+        r.tool_to(NEAR);
+        r.c.on_tool_drag_end(1);
+        assert!(!r.tool_end_armed());
+        r.c.on_timer(TimerKind::ToolEnd);
+        assert_eq!(r.batch_count(), 0);
+        assert!(r.lines.borrow().is_empty());
+    }
+
+    #[test]
+    fn nothing_happens_with_attraction_off() {
+        // SNAP-001, SNAP-100
+        let mut r = tool_rig();
+        r.c.live.attraction_active.set(false);
+        r.c.on_tool_drag_start(1);
+        r.tool_to(NEAR);
+        r.c.on_tool_drag_end(1);
+        assert!(!r.tool_end_armed());
+        assert_eq!(r.batch_count(), 0);
+    }
+
+    #[test]
+    fn an_ineligible_window_is_ignored_by_grab_and_move() {
+        // SNAP-003, SNAP-100
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(7);
+        r.c.on_tool_drag_end(7);
+        assert!(!r.tool_end_armed());
+        assert!(r.lines.borrow().is_empty());
+    }
+
+    #[test]
+    fn the_grab_and_move_end_of_another_window_is_ignored() {
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.c.on_tool_drag_end(2);
+        assert!(!r.tool_end_armed());
+    }
+
+    #[test]
+    fn an_unreadable_window_at_the_end_is_left_alone() {
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(NEAR);
+        r.frames.borrow_mut().remove(&1);
+        r.release();
+        assert_eq!(r.batch_count(), 0);
+        assert!(!r.logged("grab and move end"));
+    }
+
+    #[test]
+    fn a_drag_run_by_windows_ends_a_grab_and_move_drag() {
+        // SNAP-103
+        let mut r = tool_rig();
+        r.c.on_tool_drag_start(1);
+        r.tool_to(NEAR);
+        r.c.on_tool_drag_end(1);
+        r.c.on_move_size_start(2);
+        r.c.on_move_size_end(2);
+        r.c.on_timer(TimerKind::ToolEnd);
+        assert_eq!(r.batch_count(), 0);
+        assert!(!r.logged("grab and move end"));
+    }
+
+    #[test]
+    fn no_grab_and_move_drag_starts_during_a_drag_run_by_windows() {
+        // SNAP-103
+        let mut r = tool_rig();
+        r.c.on_move_size_start(1);
+        r.c.on_tool_drag_start(1);
+        assert!(!r.logged("grab and move start"));
+    }
+
+    #[test]
+    fn a_learned_minimum_limits_a_grab_and_move_resize() {
+        // SNAP-093, RESIZE-037: window 1 learns a minimum width of 290 in a coupled resize, then a Grab And Move
+        // resize may not hold it narrower.
+        let mut r = tool_rig();
+        r.snap.borrow_mut().windows = vec![
+            WinInfo { id: 1, frame: Rect::new(0, 0, 300, 800), min_w: 1, min_h: 1 },
+            WinInfo { id: 2, frame: Rect::new(300, 0, 1000, 800), min_w: 1, min_h: 1 },
+        ];
+        r.set(1, Rect::new(0, 0, 300, 800));
+        r.set(2, Rect::new(300, 0, 1000, 800));
+        r.force.borrow_mut().insert(1, Rect::new(0, 0, 290, 800));
+        r.c.on_move_size_start(2);
+        r.set(2, Rect::new(280, 0, 1000, 800));
+        r.c.on_location_change(2);
+        r.c.on_move_size_end(2);
+        r.batches.borrow_mut().clear();
+        r.force.borrow_mut().clear();
+        r.snap.borrow_mut().windows = vec![
+            WinInfo { id: 1, frame: Rect::new(0, 0, 300, 800), min_w: 1, min_h: 1 },
+            WinInfo { id: 3, frame: Rect::new(250, 0, 1000, 100), min_w: 1, min_h: 1 },
+        ];
+        r.set(1, Rect::new(0, 0, 300, 800));
+        r.c.on_tool_drag_start(1);
+        r.tool_to(Rect::new(0, 0, 255, 800)); // the right edge 5 px from window 3's left edge, at 250
+        r.release();
+        assert_eq!(r.batch_count(), 0);
     }
 }

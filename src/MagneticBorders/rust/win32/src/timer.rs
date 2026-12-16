@@ -5,11 +5,11 @@ use std::cell::Cell;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::WindowsAndMessaging::{KillTimer, SetTimer};
 
-const KINDS: [TimerKind; 3] = [TimerKind::Flush, TimerKind::Settle, TimerKind::Verify];
+const KINDS: [TimerKind; 4] = [TimerKind::Flush, TimerKind::Settle, TimerKind::Verify, TimerKind::ToolEnd];
 
 thread_local! {
     // Live SetTimer ids per kind (0 = not armed); UI thread only.
-    static IDS: Cell<[usize; 3]> = const { Cell::new([0; 3]) };
+    static IDS: Cell<[usize; 4]> = const { Cell::new([0; 4]) };
 }
 
 fn slot(kind: TimerKind) -> usize {
@@ -53,7 +53,7 @@ impl Timer for Win32Timer {
     }
 
     fn cancel_all(&mut self) {
-        for i in 0..3 {
+        for i in 0..KINDS.len() {
             kill(i);
         }
     }
@@ -65,12 +65,15 @@ mod tests {
 
     #[test]
     fn each_timer_kind_has_its_own_slot() {
-        assert_eq!([TimerKind::Flush, TimerKind::Settle, TimerKind::Verify].map(slot), [0, 1, 2]);
+        assert_eq!(
+            [TimerKind::Flush, TimerKind::Settle, TimerKind::Verify, TimerKind::ToolEnd].map(slot),
+            [0, 1, 2, 3]
+        );
     }
 
     #[test]
     fn cancel_all_without_armed_timers_is_a_no_op() {
         Win32Timer.cancel_all();
-        assert_eq!(IDS.get(), [0; 3]);
+        assert_eq!(IDS.get(), [0; 4]);
     }
 }

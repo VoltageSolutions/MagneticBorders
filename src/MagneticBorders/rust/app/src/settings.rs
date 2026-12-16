@@ -24,6 +24,8 @@ pub struct Settings {
     pub attraction_screen_edges: bool,
     /// Other windows are targets (`attraction.windows`).
     pub attraction_windows: bool,
+    /// Windows moved or resized with `PowerToys` Grab And Move are put on a line when dropped (`attraction.grab_and_move`).
+    pub attraction_grab_and_move: bool,
     /// Executable names whose windows are never coupled.
     pub excluded_apps: Vec<String>,
     /// Verbose logging (`logging.verbose`).
@@ -42,6 +44,7 @@ impl Default for Settings {
             attraction_max_speed: 600,
             attraction_screen_edges: true,
             attraction_windows: true,
+            attraction_grab_and_move: false,
             excluded_apps: vec![],
             logging_verbose: false,
         }
@@ -82,6 +85,7 @@ impl Settings {
             max_speed: self.attraction_max_speed,
             screen_edges: self.attraction_screen_edges,
             windows: self.attraction_windows,
+            grab_and_move: self.attraction_grab_and_move,
         }
     }
 
@@ -91,8 +95,8 @@ impl Settings {
         let on = |b: bool| if b { "on" } else { "off" };
         format!(
             "settings: enabled={} magnetic_coupling={} tolerance_px={} magnetic_attraction={} attraction_distance_px={} \
-             attraction_breakaway_px={} attraction_max_speed={} attraction_screen_edges={} attraction_windows={} excluded_apps={} \
-             verbose_logging={}",
+             attraction_breakaway_px={} attraction_max_speed={} attraction_screen_edges={} attraction_windows={} \
+             attraction_grab_and_move={} excluded_apps={} verbose_logging={}",
             self.enabled,
             on(self.coupling_enabled),
             self.coupling_tolerance_px,
@@ -102,6 +106,7 @@ impl Settings {
             self.attraction_max_speed,
             on(self.attraction_screen_edges),
             on(self.attraction_windows),
+            on(self.attraction_grab_and_move),
             self.excluded_apps.len(),
             on(self.logging_verbose),
         )
@@ -141,6 +146,10 @@ impl Settings {
             ),
             attraction_screen_edges: bool_of(attraction.and_then(|a| a.get("screen_edges")), d.attraction_screen_edges),
             attraction_windows: bool_of(attraction.and_then(|a| a.get("windows")), d.attraction_windows),
+            attraction_grab_and_move: bool_of(
+                attraction.and_then(|a| a.get("grab_and_move")),
+                d.attraction_grab_and_move,
+            ),
             excluded_apps: excluded,
             logging_verbose: bool_of(logging.and_then(|g| g.get("verbose")), d.logging_verbose),
         })
@@ -233,6 +242,15 @@ mod tests {
     }
 
     #[test]
+    fn grab_and_move_is_off_by_default_and_parses_only_a_boolean() {
+        // CFG-026, CFG-010
+        assert!(!Settings::default().attraction_grab_and_move);
+        assert!(!Settings::parse("{}").unwrap().attraction_grab_and_move);
+        assert!(Settings::parse(r#"{"attraction":{"grab_and_move":true}}"#).unwrap().attraction_grab_and_move);
+        assert!(!Settings::parse(r#"{"attraction":{"grab_and_move":1}}"#).unwrap().attraction_grab_and_move);
+    }
+
+    #[test]
     fn activity_needs_the_master_switch_and_the_feature_switch() {
         let s = Settings::default();
         assert!(s.coupling_active() && s.attraction_active());
@@ -252,11 +270,19 @@ mod tests {
             attraction_max_speed: 700,
             attraction_screen_edges: false,
             attraction_windows: false,
+            attraction_grab_and_move: true,
             ..Settings::default()
         };
         assert_eq!(
             s.attraction_options(),
-            AttractionOptions { distance_px: 5, breakaway_px: 6, max_speed: 700, screen_edges: false, windows: false }
+            AttractionOptions {
+                distance_px: 5,
+                breakaway_px: 6,
+                max_speed: 700,
+                screen_edges: false,
+                windows: false,
+                grab_and_move: true
+            }
         );
         assert_eq!(Settings::default().attraction_options(), AttractionOptions::default());
     }
@@ -372,8 +398,8 @@ mod tests {
         assert_eq!(
             s.log_line(),
             "settings: enabled=true magnetic_coupling=on tolerance_px=12 magnetic_attraction=on attraction_distance_px=16 \
-             attraction_breakaway_px=24 attraction_max_speed=600 attraction_screen_edges=on attraction_windows=on excluded_apps=1 \
-             verbose_logging=off"
+             attraction_breakaway_px=24 attraction_max_speed=600 attraction_screen_edges=on attraction_windows=on \
+             attraction_grab_and_move=off excluded_apps=1 verbose_logging=off"
         );
     }
 }

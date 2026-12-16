@@ -179,7 +179,7 @@ private:
         controller_.set_attraction_options(
             {settings_.attraction_distance_px, settings_.attraction_breakaway_px,
              settings_.attraction_max_speed, settings_.attraction_screen_edges,
-             settings_.attraction_windows});
+             settings_.attraction_windows, settings_.attraction_grab_and_move});
     }
 
     /// Flips the saved master switch (`enabled`) in settings.json, keeping every other key. The settings watcher
@@ -215,6 +215,7 @@ private:
                       " attraction_max_speed=" + std::to_string(s.attraction_max_speed) +
                       " attraction_screen_edges=" + (s.attraction_screen_edges ? "on" : "off") +
                       " attraction_windows=" + (s.attraction_windows ? "on" : "off") +
+                      " attraction_grab_and_move=" + (s.attraction_grab_and_move ? "on" : "off") +
                       " excluded_apps=" + std::to_string(s.excluded_apps.size()) +
                       " verbose_logging=" + (s.logging_verbose ? "on" : "off"));
         }

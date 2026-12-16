@@ -299,6 +299,17 @@ TEST(Win32Timer, FiresOneShotTimersOnTheMessageLoop) {
     EXPECT_EQ(std::ranges::count(sink.fired, TimerKind::Verify), 1);
 }
 
+TEST(Win32Timer, TheToolEndTimerHasItsOwnSlot) {  // SNAP-102
+    TimerSink sink;
+    win32::Win32Timer timer;
+    timer.set_sink(sink);
+    timer.arm(TimerKind::ToolEnd, 1);
+    timer.arm(TimerKind::Settle, 1);
+    ASSERT_TRUE(pump_until([&] { return sink.fired.size() >= 2; }));
+    EXPECT_EQ(std::ranges::count(sink.fired, TimerKind::ToolEnd), 1);
+    EXPECT_EQ(std::ranges::count(sink.fired, TimerKind::Settle), 1);
+}
+
 TEST(Win32Timer, CancelAllStopsPendingTimers) {
     TimerSink sink;
     win32::Win32Timer timer;
@@ -317,6 +328,71 @@ TEST(Win32EventSource, InstallsHooksAndAllowsOnlyOnePerThread) {
     NullEvents events;
     win32::WinEventSource source{events};
     EXPECT_THROW(win32::WinEventSource second{events}, std::logic_error);
+}
+
+namespace {
+/// A visible top-level popup of window class `cls` (registered on first use) at `r`, destroyed with the object.
+class PopupWindow {
+public:
+    PopupWindow(const wchar_t* cls, const RECT& r, DWORD ex_style)
+        : hwnd_(create(cls, r, ex_style)) {}
+    ~PopupWindow() {
+        if (hwnd_) DestroyWindow(hwnd_);
+    }
+    PopupWindow(const PopupWindow&) = delete;
+    PopupWindow& operator=(const PopupWindow&) = delete;
+    PopupWindow(PopupWindow&&) = delete;
+    PopupWindow& operator=(PopupWindow&&) = delete;
+    [[nodiscard]] HWND hwnd() const { return hwnd_; }
+
+private:
+    static HWND create(const wchar_t* cls, const RECT& r, DWORD ex_style) {
+        WNDCLASSEXW wc{};
+        wc.cbSize = sizeof(wc);
+        wc.lpfnWndProc = DefWindowProcW;
+        wc.hInstance = GetModuleHandleW(nullptr);
+        wc.lpszClassName = cls;
+        RegisterClassExW(&wc);  // fails harmlessly when the class exists
+        return CreateWindowExW(ex_style, cls, L"MB tool overlay test", WS_POPUP | WS_VISIBLE,
+                               r.left, r.top, r.right - r.left, r.bottom - r.top, nullptr, nullptr,
+                               GetModuleHandleW(nullptr), nullptr);
+    }
+    HWND hwnd_;
+};
+
+constexpr DWORD kOverlayStyle = WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE;
+}  // namespace
+
+TEST(Win32ToolOverlay, OnlyTheGrabAndMoveOverlayClassesAreOverlays) {  // SNAP-100
+    const RECT r{120, 140, 420, 340};
+    const PopupWindow move{L"GrabAndMove_Overlay", r, kOverlayStyle};
+    const PopupWindow fill{L"GrabAndMove_ResizeFill", r, kOverlayStyle};
+    const PopupWindow border{L"GrabAndMove_ResizeBorder", r, kOverlayStyle};
+    const PopupWindow other{L"GrabAndMove_MsgWnd", r, 0};
+    ASSERT_TRUE(move.hwnd() && fill.hwnd() && border.hwnd() && other.hwnd());
+    EXPECT_TRUE(win32::is_tool_overlay(move.hwnd()));
+    EXPECT_TRUE(win32::is_tool_overlay(fill.hwnd()));
+    EXPECT_TRUE(win32::is_tool_overlay(border.hwnd()));
+    EXPECT_FALSE(win32::is_tool_overlay(other.hwnd()));
+    EXPECT_FALSE(win32::is_tool_overlay(nullptr));
+}
+
+TEST(Win32ToolOverlay, TheTargetIsTheWindowUnderTheOverlay) {  // SNAP-100
+    const RECT r{131, 151, 431, 351};
+    const PopupWindow target{L"MbToolTarget", r, 0};
+    const PopupWindow overlay{L"GrabAndMove_Overlay", r, kOverlayStyle};
+    ASSERT_TRUE(target.hwnd() && overlay.hwnd());
+    // The cursor is far away: the window whose rectangle equals the overlay's wins.
+    EXPECT_EQ(win32::find_tool_target(overlay.hwnd(), POINT{-30000, -30000}), target.hwnd());
+}
+
+TEST(Win32ToolOverlay, WithoutAMatchingWindowTheTargetIsTheWindowUnderTheCursor) {  // SNAP-100
+    const PopupWindow target{L"MbToolTarget", RECT{143, 163, 443, 363}, 0};
+    const PopupWindow overlay{L"GrabAndMove_Overlay", RECT{150, 170, 460, 380}, kOverlayStyle};
+    ASSERT_TRUE(target.hwnd() && overlay.hwnd());
+    SetWindowPos(target.hwnd(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    EXPECT_EQ(win32::find_tool_target(overlay.hwnd(), POINT{300, 300}), target.hwnd());
+    EXPECT_EQ(win32::find_tool_target(nullptr, POINT{300, 300}), nullptr);
 }
 
 TEST(Win32MessageWindow, DeliversPostedMessagesToTheHandler) {

@@ -53,7 +53,7 @@ pub trait Clock {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-/// The three timers the controller uses.
+/// The timers the controller uses.
 pub enum TimerKind {
     /// Applies the pending frame once the throttle window has passed.
     Flush,
@@ -62,6 +62,8 @@ pub enum TimerKind {
     Settle,
     /// Fires shortly after drag end; confirms final frames and repairs them.
     Verify,
+    /// Fires once the window of a Grab And Move drag stops moving after the overlay is hidden (SNAP-102).
+    ToolEnd,
 }
 
 /// One-shot timers on the UI thread; re-arming a kind replaces it.
@@ -90,6 +92,11 @@ pub trait DragEvents {
     fn on_move_size_end(&mut self, id: u64);
     /// A timer of `kind` fired.
     fn on_timer(&mut self, kind: TimerKind);
+    /// `PowerToys` Grab And Move showed its drag overlay over window `id` (SNAP-100). Also called when the overlay
+    /// shows again during the same drag. The default does nothing.
+    fn on_tool_drag_start(&mut self, _id: u64) {}
+    /// Grab And Move hid its drag overlay: the mouse button was released (SNAP-101). The default does nothing.
+    fn on_tool_drag_end(&mut self, _id: u64) {}
 }
 
 /// Inbound side of the mouse hook during a move (SNAP-070): driven by the hook adapter on the UI thread for every

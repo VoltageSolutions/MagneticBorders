@@ -13,6 +13,8 @@ constexpr unsigned kSettleMs = 150;
 // SNAP-078: how long a pointer-held move may go without a location report before the window position is read again.
 constexpr unsigned kPointerQuietMs = 50;
 constexpr unsigned kVerifyMs = 60;
+// SNAP-102: how long the window of a Grab And Move drag must stand still after the overlay is hidden.
+constexpr unsigned kToolEndMs = 50;
 
 const char* edge_name(Edge e) {
     switch (e) {
@@ -41,12 +43,16 @@ DragController::DragController(WindowInventory& inventory, WindowMover& mover, C
     : inventory_(inventory), mover_(mover), clock_(clock), timer_(timer), log_(log),
       opts_(std::move(options)) {}
 
-void DragController::say(const std::string& msg) {
-    log_.info("[" + opts_.build_name + " +" + std::to_string(since_start()) + "ms] " + msg);
+void DragController::say(const std::string& msg) { say_since(drag_start_ms_, msg); }
+
+void DragController::say_since(std::uint64_t start_ms, const std::string& msg) {
+    log_.info("[" + opts_.build_name + " +" + std::to_string(clock_.now_ms() - start_ms) + "ms] " +
+              msg);
 }
 
 void DragController::on_move_size_start(WindowId id) {
     timer_.cancel_all();
+    tool_.reset();  // SNAP-103: a drag run by Windows ends a Grab And Move drag
     seams_.clear();
     requested_.clear();
     verify_pending_ = false;
@@ -131,8 +137,8 @@ bool DragController::classify(const Rect& frame) {
     return true;
 }
 
-AttractionConfig DragController::attraction_config() const {
-    const double scale = snapshot_.dpi_scale;
+AttractionConfig DragController::attraction_config(const Snapshot& snapshot) const {
+    const double scale = snapshot.dpi_scale;
     const AttractionOptions& o = opts_.attraction;
     AttractionConfig cfg;
     cfg.pull_in = static_cast<int>(std::lround(o.distance_px * scale));
@@ -143,16 +149,17 @@ AttractionConfig DragController::attraction_config() const {
     return cfg;
 }
 
-std::vector<TargetWindow> DragController::attraction_targets() const {
+std::vector<TargetWindow> DragController::attraction_targets(const Snapshot& snapshot,
+                                                             WindowId dragged) {
     std::vector<TargetWindow> others;
-    for (const auto& w : snapshot_.windows) {
-        if (w.id == dragged_) continue;
+    for (const auto& w : snapshot.windows) {
+        if (w.id == dragged) continue;
         // SNAP-038: only the parts of w that the windows above it leave visible attract. The dragged window moves,
         // so it never counts as covering anything.
         std::vector<Rect> above;
-        for (const auto& [id, frame] : snapshot_.stack) {
+        for (const auto& [id, frame] : snapshot.stack) {
             if (id == w.id) break;
-            if (id != dragged_) above.push_back(frame);
+            if (id != dragged) above.push_back(frame);
         }
         others.push_back(make_target(w.frame, above));
     }
@@ -161,7 +168,7 @@ std::vector<TargetWindow> DragController::attraction_targets() const {
 
 void DragController::begin_resize_attraction(const std::vector<Edge>& edges) {
     if (hook_ == nullptr) return;  // SNAP-094: a resize is only attracted with the pointer hook
-    AttractionConfig cfg = attraction_config();
+    AttractionConfig cfg = attraction_config(snapshot_);
     cfg.edges = {false, false, false, false};
     for (const Edge e : edges) cfg.edges.at(static_cast<std::size_t>(e)) = true;
     // SNAP-093: never hold the window below its minimum size, including minimums learned earlier.
@@ -171,7 +178,7 @@ void DragController::begin_resize_attraction(const std::vector<Edge>& edges) {
         cfg.min_h = it->min_h;
     }
     const SideTargets sides = screen_side_targets(snapshot_.work_area, snapshot_.work_areas);
-    attraction_.emplace(cfg, attraction_targets(), snapshot_.work_area, sides);
+    attraction_.emplace(cfg, attraction_targets(snapshot_, dragged_), snapshot_.work_area, sides);
     attraction_->block_start(start_frame_);  // SNAP-092
     start_pointer();
     attraction_.reset();  // without the hook there is no attraction for a resize
@@ -247,6 +254,8 @@ void DragController::apply_frame(const Rect& frame) {
 }
 
 void DragController::on_location_change(WindowId id) {
+    // SNAP-102: wait until the window of an ending Grab And Move drag stops moving.
+    if (tool_ && tool_->ending && id == tool_->id) timer_.arm(TimerKind::ToolEnd, kToolEndMs);
     if (id != dragged_ ||
         (state_ != State::Classifying && state_ != State::Resizing && state_ != State::Moving))
         return;
@@ -306,7 +315,8 @@ void DragController::on_location_change(WindowId id) {
 void DragController::begin_move() {
     ++move_drags_;
     const SideTargets sides = screen_side_targets(snapshot_.work_area, snapshot_.work_areas);
-    attraction_.emplace(attraction_config(), attraction_targets(), snapshot_.work_area, sides);
+    attraction_.emplace(attraction_config(snapshot_), attraction_targets(snapshot_, dragged_),
+                        snapshot_.work_area, sides);
     start_pointer();
     last_free_ = start_frame_;
     say("move start id=" + std::to_string(dragged_) + (pointer_ ? " pointer" : ""));
@@ -537,7 +547,86 @@ void DragController::on_timer(TimerKind kind) {
         case TimerKind::Flush: on_flush(); break;
         case TimerKind::Settle: on_settle(); break;
         case TimerKind::Verify: on_verify(); break;
+        case TimerKind::ToolEnd: finish_tool_drag(); break;
     }
+}
+
+void DragController::on_tool_drag_start(WindowId id) {
+    if (tool_ && tool_->id == id) {
+        tool_->ending = false;  // SNAP-102: the overlay showed again, so the drag goes on
+        return;
+    }
+    tool_.reset();
+    // SNAP-100: only with Magnetic attraction and its Grab And Move setting on, and never during a drag run by Windows.
+    if (!attraction_active_ || !opts_.attraction.grab_and_move) return;
+    if (state_ == State::Classifying || state_ == State::Moving || state_ == State::Resizing)
+        return;
+    Snapshot snapshot = inventory_.snapshot(id);
+    const auto it = std::ranges::find(snapshot.windows, id, &WinInfo::id);
+    if (it == snapshot.windows.end()) return;  // SNAP-003: not eligible
+    if (const auto learned = learned_min_.find(id); learned != learned_min_.end()) {
+        it->min_w = std::max(it->min_w, learned->second.first);
+        it->min_h = std::max(it->min_h, learned->second.second);
+    }
+    const Rect start = it->frame;
+    tool_.emplace(ToolDrag{id, start, std::move(snapshot), clock_.now_ms(), false});
+    say_since(tool_->start_ms, "grab and move start id=" + std::to_string(id));
+}
+
+void DragController::on_tool_drag_end(WindowId id) {
+    if (!tool_ || tool_->id != id) return;
+    tool_->ending = true;
+    timer_.arm(TimerKind::ToolEnd, kToolEndMs);  // SNAP-102
+}
+
+void DragController::finish_tool_drag() {
+    if (!tool_ || !tool_->ending) return;
+    const ToolDrag drag = std::move(*tool_);
+    tool_.reset();
+    const auto frame = inventory_.frame_of(drag.id);
+    if (!frame) return;
+    // SNAP-102: a window of the same size was moved, so all four edges follow; otherwise only the edges that moved,
+    // at most one per axis, as Grab And Move resizes from one edge or corner.
+    AttractionConfig cfg = attraction_config(drag.snapshot);
+    const bool resized =
+        frame->width() != drag.start.width() || frame->height() != drag.start.height();
+    if (resized) {
+        cfg.edges = {false, false, false, false};
+        if (frame->l != drag.start.l)
+            cfg.edges.at(static_cast<std::size_t>(Edge::Left)) = true;
+        else if (frame->r != drag.start.r)
+            cfg.edges.at(static_cast<std::size_t>(Edge::Right)) = true;
+        if (frame->t != drag.start.t)
+            cfg.edges.at(static_cast<std::size_t>(Edge::Top)) = true;
+        else if (frame->b != drag.start.b)
+            cfg.edges.at(static_cast<std::size_t>(Edge::Bottom)) = true;
+        // SNAP-093: never leave the window below its minimum size.
+        if (const auto it = std::ranges::find(drag.snapshot.windows, drag.id, &WinInfo::id);
+            it != drag.snapshot.windows.end()) {
+            cfg.min_w = it->min_w;
+            cfg.min_h = it->min_h;
+        }
+    }
+    const SideTargets sides =
+        screen_side_targets(drag.snapshot.work_area, drag.snapshot.work_areas);
+    Attraction fresh(cfg, attraction_targets(drag.snapshot, drag.id), drag.snapshot.work_area,
+                     sides);
+    // No speed and no history, so a line within the pull-in distance takes the edge (SNAP-082).
+    const Rect held = fresh.update(*frame, clock_.now_ms());
+    std::uint64_t snaps = 0;
+    for (const AttractionEvent& ev : fresh.take_events()) {
+        if (!ev.engaged) continue;
+        ++snaps;
+        say_since(drag.start_ms,
+                  std::string("snap hold ") + edge_name(ev.edge) + "=" + std::to_string(ev.line) +
+                      " target=" + kind_name(ev.kind) +
+                      " speed=" + std::to_string(static_cast<int>(std::lround(ev.speed))));
+    }
+    snaps_ += snaps;
+    const bool dropped = held != *frame;
+    if (dropped) mover_.apply(std::vector<Move>{{drag.id, held}});
+    say_since(drag.start_ms, "grab and move end id=" + std::to_string(drag.id) +
+                                 " snaps=" + std::to_string(snaps) + (dropped ? " dropped" : ""));
 }
 
 void DragController::on_flush() {

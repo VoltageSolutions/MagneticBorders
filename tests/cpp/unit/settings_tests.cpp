@@ -165,7 +165,17 @@ TEST(Settings, AttractionKeysHaveDefaults) {  // CFG-005, CFG-006, CFG-015 to CF
     EXPECT_EQ(s.attraction_max_speed, 600);
     EXPECT_TRUE(s.attraction_screen_edges);
     EXPECT_TRUE(s.attraction_windows);
+    EXPECT_FALSE(s.attraction_grab_and_move);
     EXPECT_EQ(*parse_settings("{}"), s);
+}
+
+TEST(Settings, ParsesTheGrabAndMoveSwitch) {  // CFG-026
+    auto s = parse_settings(R"({"attraction":{"grab_and_move":true}})");
+    ASSERT_TRUE(s);
+    EXPECT_TRUE(s->attraction_grab_and_move);
+    s = parse_settings(R"({"attraction":{"grab_and_move":1}})");
+    ASSERT_TRUE(s);
+    EXPECT_FALSE(s->attraction_grab_and_move);  // CFG-010: the wrong type falls back to the default
 }
 
 TEST(Settings, ParsesTheAttractionObject) {  // CFG-015 to CFG-018

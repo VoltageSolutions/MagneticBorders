@@ -12,6 +12,7 @@ mod misc;
 mod mover;
 mod pointer;
 mod timer;
+mod tool;
 mod util;
 
 pub use app::{current_user_sid, pipe_name, pipe_request, AppHandler, AppInfo, Tray, PIPE_PREFIX};

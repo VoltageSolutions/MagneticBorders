@@ -65,9 +65,10 @@ public:
     [[nodiscard]] virtual std::uint64_t now_ms() = 0;
 };
 
-/// The three controller timers: Flush (trailing throttled apply), Settle (re-check during a drag, including the
-/// window position once a pointer-held move stops reporting), Verify (re-check after the drag ends).
-enum class TimerKind { Flush, Settle, Verify };
+/// The controller timers: Flush (trailing throttled apply), Settle (re-check during a drag, including the window
+/// position once a pointer-held move stops reporting), Verify (re-check after the drag ends), ToolEnd (the end of a
+/// Grab And Move drag, once its window stops moving).
+enum class TimerKind { Flush, Settle, Verify, ToolEnd };
 
 /// Port: one-shot timers on the UI thread; re-arming a kind replaces it. Implemented by win32::Win32Timer.
 class Timer {
@@ -134,6 +135,11 @@ public:
     virtual void on_location_change(WindowId id) = 0;
     /// The move or resize ended.
     virtual void on_move_size_end(WindowId id) = 0;
+    /// PowerToys Grab And Move showed its drag overlay over window `id` (SNAP-100). Also called when the overlay shows
+    /// again during the same drag. The default does nothing.
+    virtual void on_tool_drag_start(WindowId id) { (void)id; }
+    /// Grab And Move hid its drag overlay: the mouse button was released (SNAP-101). The default does nothing.
+    virtual void on_tool_drag_end(WindowId id) { (void)id; }
 };
 
 }  // namespace mb
