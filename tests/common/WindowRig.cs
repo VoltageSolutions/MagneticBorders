@@ -603,6 +603,9 @@ namespace MagneticBorders.TestRig
         private int[] GrabAndMove(int index, int dx, int dy, bool resize, int holdMs)
         {
             const int steps = 30;
+            // Above other windows, so the window it is dropped next to is not covered (SNAP-038).
+            RaiseAll();
+            Thread.Sleep(30);
             IntPtr target = _windows[index];
             Native.RECT start;
             Native.GetWindowRect(target, out start);

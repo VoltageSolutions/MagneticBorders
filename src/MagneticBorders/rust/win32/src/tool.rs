@@ -78,7 +78,7 @@ mod tests {
     use windows::Win32::Foundation::{HINSTANCE, LRESULT, WPARAM};
     use windows::Win32::System::LibraryLoader::GetModuleHandleW;
     use windows::Win32::UI::WindowsAndMessaging::{
-        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassExW, SetWindowPos, HWND_TOP, SWP_NOACTIVATE,
+        CreateWindowExW, DefWindowProcW, DestroyWindow, RegisterClassExW, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE,
         SWP_NOMOVE, SWP_NOSIZE, WINDOW_EX_STYLE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
         WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
     };
@@ -164,8 +164,9 @@ mod tests {
             Popup::new("MbToolTarget", RECT { left: 143, top: 163, right: 443, bottom: 363 }, WINDOW_EX_STYLE(0));
         let overlay =
             Popup::new("GrabAndMove_Overlay", RECT { left: 150, top: 170, right: 460, bottom: 380 }, overlay_style());
+        // Topmost, so no other window on the desktop is above it at the cursor.
         unsafe {
-            let _ = SetWindowPos(target.0, Some(HWND_TOP), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+            let _ = SetWindowPos(target.0, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         }
         assert_eq!(find_tool_target(overlay.0, POINT { x: 300, y: 300 }), Some(target.0));
         assert_eq!(find_tool_target(HWND::default(), POINT { x: 300, y: 300 }), None);

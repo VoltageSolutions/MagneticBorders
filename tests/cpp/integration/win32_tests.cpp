@@ -390,7 +390,8 @@ TEST(Win32ToolOverlay, WithoutAMatchingWindowTheTargetIsTheWindowUnderTheCursor)
     const PopupWindow target{L"MbToolTarget", RECT{143, 163, 443, 363}, 0};
     const PopupWindow overlay{L"GrabAndMove_Overlay", RECT{150, 170, 460, 380}, kOverlayStyle};
     ASSERT_TRUE(target.hwnd() && overlay.hwnd());
-    SetWindowPos(target.hwnd(), HWND_TOP, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    // Topmost, so no other window on the desktop is above it at the cursor.
+    SetWindowPos(target.hwnd(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     EXPECT_EQ(win32::find_tool_target(overlay.hwnd(), POINT{300, 300}), target.hwnd());
     EXPECT_EQ(win32::find_tool_target(nullptr, POINT{300, 300}), nullptr);
 }
