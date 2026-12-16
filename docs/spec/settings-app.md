@@ -39,7 +39,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-021 | **General** must have a **Magnetic Borders** status expander showing the version and drag counts, with **Refresh** and **Quit Magnetic Borders** buttons. The Start at login description must read "Start Magnetic Borders when you sign in. Available when Magnetic Borders is installed." |
 | UI-022 | **Magnetic coupling** must have a toggle and a **Detection zone** slider from 0 to 64 px with a value label. |
 | UI-023 | The Magnetic coupling slider's helper text must read "How far apart two borders can be and still couple. 0 means they must touch." |
-| UI-024 | **Magnetic attraction** must have a toggle, then the **Snap to screen edges** and **Snap to other windows** toggles (UI-032 and UI-033), the **Style** drop-down (UI-067), a collapsed **Fine-tune** section (UI-034 to UI-036), and a **Restore defaults** card (UI-069). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
+| UI-024 | **Magnetic attraction** must have a toggle, then the **Snap to screen edges** and **Snap to other windows** toggles (UI-032 and UI-033), the **Style** drop-down (UI-067), a collapsed **Fine-tune** section (UI-034 to UI-036) with a **Restore defaults** card (UI-069), and the **Work with Grab And Move** toggle (UI-037). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
 | UI-025 | **Excluded apps** must list executable names, each with a **Remove** button, and a text box with an **Add** button. |
 | UI-026 | **About** must show the icon, the version, and a link to the documentation. |
 | UI-027 | Every change must save immediately, debounced by 300 ms. |
@@ -52,6 +52,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-034 | **Fine-tune** must start collapsed. Its **Pull-in distance** slider runs from 0 to 64 px and saves `attraction.distance_px`, labelled Stop at the low end and Snap at the high end. |
 | UI-035 | The **Breakaway distance** slider in **Fine-tune** must run from 0 to 128 px and save `attraction.breakaway_px`. |
 | UI-036 | The **Snapping speed** slider in **Fine-tune** must run from 100 to 5000 px per second and save `attraction.max_speed`, labelled Slow at the low end and Fast at the high end. |
+| UI-037 | The **Work with Grab And Move** toggle must save `attraction.grab_and_move` (CFG-026). It is off by default. |
 
 ## Rules for all surfaces
 
@@ -76,7 +77,7 @@ The app classifies `settings.json` each time it reads it: missing, readable, unr
 | UI-066 | While the file is unreadable or a save has failed, the flyout must show one line under its toggles that says settings cannot be saved and points to the settings window. |
 | UI-067 | The **Style** drop-down must offer **Snap (Recommended)** (pull-in 16 px, breakaway 24 px, speed 600 px per second), **Stop at edges** (pull-in 0 px, breakaway 40 px, speed 600 px per second), and **Custom**. Choosing a preset must set all three **Fine-tune** values at once and save like any other change (UI-027). The drop-down must show the preset the three values match, or **Custom** when they match none. The style is not saved; it follows from the values. |
 | UI-068 | The app must remember the last **Fine-tune** values that matched no preset, in `attraction.custom`, so choosing a preset never loses them. Choosing **Custom** must restore them and open **Fine-tune**. With nothing remembered, choosing **Custom** must keep the current values, show **Custom**, and open **Fine-tune**. |
-| UI-069 | **Restore defaults** in Magnetic attraction must set the Snap style and both target toggles on. It must leave the Magnetic attraction toggle and the remembered custom values as they are. |
+| UI-069 | **Restore defaults** in Magnetic attraction must set the Snap style and both target toggles on. It must leave the Magnetic attraction toggle, the **Work with Grab And Move** toggle, and the remembered custom values as they are. |
 
 ## Start at login
 

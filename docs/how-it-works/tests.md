@@ -23,6 +23,7 @@ The Application tests start each published engine, open test windows, and drag t
 - Minimum width: a neighbor that cannot be made narrower stops at its minimum, and at the release the dragged edge goes back to meet it.
 - Reload: with Magnetic Borders turned off in `settings.json` and a `reload` over the pipe, the same drag leaves the neighbor alone.
 - Magnetic attraction: a moved and a resized edge snap to the other window, hold, and break away.
+- Grab And Move: a window moved or resized the way Grab And Move does it, with an overlay of its window class and no move/size loop, snaps onto the other window's edge at the release, and not during a held pause. With the setting off, it stays where it was dropped. Grab And Move ignores injected input, so the rig stands in for it; the hand test below uses the real one.
 - A held window that is not DPI aware ends on its line. At 125%, Windows places such a window in steps of 1.25 px, so it cannot reach 1 pixel in 5. On such a line it ends 1 px off. The test tries the line at 5 pixels in a row: at 100% every line is hit exactly, and at 125% at most one is missed, by 1 px.
 - Lifecycle: `quit` over the pipe ends the engine within one second, and a second launch of either engine says it is already running and exits.
 - The settings app, through UI Automation with FlaUI (`SettingsUiTests`, the `SettingsUi` category). The published app runs from a copy of the release layout in `artifacts/test-work/settings-ui/`, so the Start at login switch has a `MagneticBorders.exe` to point at. The tests find controls by their automation IDs and check:
@@ -31,6 +32,7 @@ The Application tests start each published engine, open test windows, and drag t
     - The flyout opens at the bottom right of the work area, and **Open settings** opens the window and closes the flyout.
     - The Style presets, the remembered Custom values, the Fine-tune sliders, and **Restore defaults**.
     - With Magnetic attraction off, its other settings are disabled.
+    - **Work with Grab And Move** starts off and saves its setting.
     - **Start at login** writes and deletes the Run entry. The real entry is put back afterward.
     - **Quit Magnetic Borders** ends the engine.
     - An unreadable `settings.json` disables the settings, and **Reset to defaults** keeps it as `settings.json.bak`.
@@ -67,7 +69,7 @@ These checks cannot run on a hosted runner, so they are done by hand when a chan
 | The drag and flyout tests on ARM64 | Hosted ARM64 runners do not deliver real mouse input, and their "Microsoft account" prompt holds the foreground, which closes the flyout. | On an ARM64 PC, publish the engines and the settings app with `-Arch arm64`, then run the tests with `dotnet test tests/application/MagneticBorders.ApplicationTests -c Release`. Leave the mouse alone for about two minutes. |
 | Coupling and attraction across monitors with different scales | Hosted runners have one monitor. | With two monitors at different scales, drag a shared border and move a window across the boundary onto an edge on the other monitor. |
 | Start at login at an actual sign-in | A runner cannot sign out and back in. The Application and Installer tests check the Run entry itself. | Turn **Start at login** on, sign out and in, and check that Magnetic Borders starts; then turn it off and check that it does not. |
-| Grab And Move | Grab And Move ignores injected input, which every test tool sends, so no automated test can drive it. Magnetic Borders leaves its drags alone: it moves windows itself, without Windows' move and resize loop. | With Grab And Move on, Alt-drag a window inside its body toward another window: it moves and does not snap. Alt-right-drag a border shared with another window: only that window resizes. Then drag the same windows by the title bar and the border, and check that Magnetic attraction and Magnetic coupling act. |
+| Grab And Move | Grab And Move ignores injected input, which every test tool sends, so no automated test can drive it. The Application tests stand in for it with the same overlay classes and timing, but only the real one shows that its overlay classes and its way of moving windows still match. | With Grab And Move on and **Work with Grab And Move** off, Alt-drag a window inside its body to stop a few pixels short of another window: it stays there. Turn **Work with Grab And Move** on. Alt-drag the window the same way, pause with the button held, and let go: nothing moves during the pause, and at the release the window snaps edge to edge. Alt-right-drag its border to stop a few pixels short of the other window: only that edge snaps. Then drag the same windows by the title bar and the border, and check that Magnetic attraction and Magnetic coupling act as before. |
 
 ## Running them
 

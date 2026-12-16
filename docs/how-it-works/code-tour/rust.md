@@ -50,9 +50,9 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 | `WindowInventory` | trait | `app/src/ports.rs` | Port: snapshot and current frame lookup. | `Win32Inventory` |
 | `WindowMover` | trait | `app/src/ports.rs` | Port: apply a batch of moves, return read-back frames. | `Win32Mover` |
 | `Clock` | trait | `app/src/ports.rs` | Port: monotonic milliseconds. | `MonotonicClock` |
-| `Timer`, `TimerKind` | trait, enum | `app/src/ports.rs` | Port: one-shot Flush, Settle, and Verify timers. | `Win32Timer` |
+| `Timer`, `TimerKind` | trait, enum | `app/src/ports.rs` | Port: one-shot Flush, Settle, Verify, and ToolEnd timers. | `Win32Timer` |
 | `Log` | trait | `app/src/ports.rs` | Port: info and debug lines. | `AppLog`, `ConsoleLog` |
-| `DragEvents` | trait | `app/src/ports.rs` | Inbound port: start, location change, end, timer. | `EventSource`, `Win32Timer` |
+| `DragEvents` | trait | `app/src/ports.rs` | Inbound port: start, location change, end, timer, and the start and end of a Grab And Move drag. | `EventSource`, `Win32Timer` |
 | `PointerEvents` | trait | `app/src/ports.rs` | Inbound port: mouse movement and button release during a move. | `Win32PointerHook` |
 | `EngineEvents` | trait | `app/src/ports.rs` | `DragEvents` plus `PointerEvents`; what the event adapters hold. | `EventSource` |
 | `PointerHook` | trait | `app/src/ports.rs` | Port: start and stop the mouse hook, read the cursor. | `Win32PointerHook` |

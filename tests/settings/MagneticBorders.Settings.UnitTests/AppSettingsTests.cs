@@ -22,6 +22,26 @@ public class AppSettingsTests
         Assert.Equal(600, s.AttractionMaxSpeed);
         Assert.True(s.AttractionScreenEdges);
         Assert.True(s.AttractionWindows);
+        Assert.False(s.AttractionGrabAndMove);
+    }
+
+    /// <summary>CFG-026, CFG-010: attraction.grab_and_move is a boolean, off by default.</summary>
+    [Theory]
+    [InlineData("{\"attraction\":{\"grab_and_move\":true}}", true)]
+    [InlineData("{\"attraction\":{\"grab_and_move\":false}}", false)]
+    [InlineData("{\"attraction\":{\"grab_and_move\":1}}", false)]
+    [InlineData("{\"attraction\":{}}", false)]
+    public void FromJson_GrabAndMove_IsABooleanThatIsOffByDefault(string json, bool expected) =>
+        Assert.Equal(expected, Parse(json).AttractionGrabAndMove);
+
+    [Fact]
+    public void WriteTo_WritesGrabAndMove()
+    {
+        var root = new JsonObject();
+        new AppSettings { AttractionGrabAndMove = true }.WriteTo(root);
+        Assert.True(root["attraction"]!["grab_and_move"]!.GetValue<bool>());
+        new AppSettings().WriteTo(root);
+        Assert.False(root["attraction"]!["grab_and_move"]!.GetValue<bool>());
     }
 
     [Fact]
@@ -184,6 +204,7 @@ public class AppSettingsTests
             AttractionMaxSpeed = 2000,
             AttractionScreenEdges = false,
             AttractionWindows = false,
+            AttractionGrabAndMove = true,
             FlyoutBackdrop = FlyoutBackdrop.Solid,
             ExcludedApps = new List<string> { "one.exe", "two.exe" },
         };
@@ -199,6 +220,7 @@ public class AppSettingsTests
         Assert.Equal(2000, copy.AttractionMaxSpeed);
         Assert.False(copy.AttractionScreenEdges);
         Assert.False(copy.AttractionWindows);
+        Assert.True(copy.AttractionGrabAndMove);
         Assert.Equal(FlyoutBackdrop.Solid, copy.FlyoutBackdrop);
         Assert.Equal(original.ExcludedApps, copy.ExcludedApps);
     }

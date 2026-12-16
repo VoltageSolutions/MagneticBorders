@@ -538,6 +538,112 @@ namespace MagneticBorders.TestRig
             Reset();
         }
 
+        /// <summary>
+        /// Moves window <paramref name="index"/> by (<paramref name="dx"/>, <paramref name="dy"/>) the way PowerToys
+        /// Grab And Move does, which no injected input can drive: an overlay window of Grab And Move's class shows over
+        /// the window, the window moves with asynchronous SetWindowPos calls every 16 ms with no move/size loop, and
+        /// the overlay follows it. Then nothing moves for <paramref name="holdMs"/> milliseconds, as when the mouse
+        /// button is held still, and the overlay is hidden, as at the release. Returns the visible frame read at the
+        /// end of the hold, before the release.
+        /// </summary>
+        public int[] MoveLikeGrabAndMove(int index, int dx, int dy, int holdMs)
+        {
+            return GrabAndMove(index, dx, dy, false, holdMs);
+        }
+
+        /// <summary>
+        /// Like <see cref="MoveLikeGrabAndMove"/>, but resizes window <paramref name="index"/> from its right edge by
+        /// <paramref name="dx"/> pixels, with Grab And Move's two resize overlays over its visible frame.
+        /// </summary>
+        public int[] ResizeRightLikeGrabAndMove(int index, int dx, int holdMs)
+        {
+            return GrabAndMove(index, dx, 0, true, holdMs);
+        }
+
+        private const uint SwpShowWindow = 0x0040;
+        private const uint SwpAsyncWindowPos = 0x4000;
+        private const int SwHide = 0;
+        private static readonly IntPtr HwndTopmost = new IntPtr(-1);
+        // WS_EX_LAYERED | WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, as Grab And Move creates its overlays.
+        private const uint OverlayExStyle = 0x00080000 | 0x00000008 | 0x00000080 | 0x08000000;
+        private const uint WsPopup = 0x80000000;
+        private static readonly object s_overlayGate = new object();
+        private static bool s_overlayClasses;
+
+        private static IntPtr CreateOverlay(string cls)
+        {
+            lock (s_overlayGate)
+            {
+                if (!s_overlayClasses)
+                {
+                    foreach (string name in new[] { "GrabAndMove_Overlay", "GrabAndMove_ResizeFill", "GrabAndMove_ResizeBorder" })
+                    {
+                        var wc = new Native.WNDCLASSEX
+                        {
+                            cbSize = (uint)Marshal.SizeOf(typeof(Native.WNDCLASSEX)),
+                            lpfnWndProc = s_proc,
+                            hInstance = Native.GetModuleHandle(null),
+                            lpszClassName = name,
+                        };
+                        Native.RegisterClassEx(ref wc); // 0 when the class exists, which is fine
+                    }
+                    s_overlayClasses = true;
+                }
+            }
+            IntPtr h = Native.CreateWindowEx(OverlayExStyle, cls, string.Empty, WsPopup, 0, 0, 1, 1, IntPtr.Zero, IntPtr.Zero, Native.GetModuleHandle(null), IntPtr.Zero);
+            if (h == IntPtr.Zero) { throw new RigException("could not create a Grab And Move overlay (error " + Marshal.GetLastWin32Error() + ")"); }
+            return h;
+        }
+
+        private static void PlaceOverlay(IntPtr overlay, Native.RECT r, bool show)
+        {
+            Native.SetWindowPos(overlay, HwndTopmost, r.Left, r.Top, r.Right - r.Left, r.Bottom - r.Top, SwpNoActivate | (show ? SwpShowWindow : 0));
+        }
+
+        private int[] GrabAndMove(int index, int dx, int dy, bool resize, int holdMs)
+        {
+            const int steps = 30;
+            IntPtr target = _windows[index];
+            Native.RECT start;
+            Native.GetWindowRect(target, out start);
+            Native.RECT frame = Visible(target);
+            // A move shows one overlay over the window rectangle; a resize shows two over the visible frame.
+            var overlays = resize
+                ? new[] { CreateOverlay("GrabAndMove_ResizeFill"), CreateOverlay("GrabAndMove_ResizeBorder") }
+                : new[] { CreateOverlay("GrabAndMove_Overlay") };
+            try
+            {
+                Native.RECT shown = resize ? frame : start;
+                foreach (IntPtr o in overlays) { PlaceOverlay(o, shown, true); }
+                Thread.Sleep(30);
+                for (int i = 1; i <= steps; i++)
+                {
+                    int mx = dx * i / steps, my = dy * i / steps;
+                    if (resize)
+                    {
+                        Native.SetWindowPos(target, IntPtr.Zero, start.Left, start.Top, (start.Right + mx) - start.Left, start.Bottom - start.Top, SwpNoZOrder | SwpNoActivate | SwpAsyncWindowPos);
+                        shown = Box(frame.Left, frame.Top, frame.Right + mx, frame.Bottom);
+                    }
+                    else
+                    {
+                        Native.SetWindowPos(target, IntPtr.Zero, start.Left + mx, start.Top + my, 0, 0, SwpNoSize | SwpNoZOrder | SwpNoActivate | SwpAsyncWindowPos);
+                        shown = Box(start.Left + mx, start.Top + my, start.Right + mx, start.Bottom + my);
+                    }
+                    foreach (IntPtr o in overlays) { PlaceOverlay(o, shown, false); }
+                    Thread.Sleep(16);
+                }
+                Thread.Sleep(Math.Max(holdMs, 50));
+                Native.RECT held = Visible(target);
+                foreach (IntPtr o in overlays) { Native.ShowWindow(o, SwHide); }
+                Thread.Sleep(600);
+                return new[] { held.Left, held.Top, held.Right, held.Bottom };
+            }
+            finally
+            {
+                foreach (IntPtr o in overlays) { Native.DestroyWindow(o); }
+            }
+        }
+
         private void RequireRealInput()
         {
             if (Simulated) { throw new InvalidOperationException("this drag needs real mouse input"); }

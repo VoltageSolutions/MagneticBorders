@@ -261,6 +261,9 @@
                         </controls:SettingsCard>
                     </controls:SettingsExpander.Items>
                 </controls:SettingsExpander>
+                <controls:SettingsCard x:Uid="AttractionGrabAndMoveCard" IsEnabled="{x:Bind ViewModel.AttractionZoneEnabled, Mode=OneWay}">
+                    <ToggleSwitch AutomationProperties.AutomationId="GrabAndMoveToggle" IsOn="{x:Bind ViewModel.AttractionGrabAndMove, Mode=TwoWay}" />
+                </controls:SettingsCard>
 
                 <!--  Flyout  -->
                 <TextBlock

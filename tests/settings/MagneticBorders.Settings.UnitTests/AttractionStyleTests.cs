@@ -149,12 +149,14 @@ public class AttractionStyleTests
         vm.AttractionMaxSpeed = 2000;
         vm.AttractionScreenEdges = false;
         vm.AttractionWindows = false;
+        vm.AttractionGrabAndMove = true;
         vm.RestoreAttractionDefaultsCommand.Execute(null);
         Assert.Equal(Snap, vm.AttractionStyleIndex);
         Assert.Equal(600, vm.AttractionMaxSpeed);
         Assert.True(vm.AttractionScreenEdges);
         Assert.True(vm.AttractionWindows);
         Assert.True(vm.AttractionEnabled);
+        Assert.True(vm.AttractionGrabAndMove);  // UI-069: the Grab And Move toggle stays
         vm.AttractionStyleIndex = Custom;
         Assert.Equal((5.0, 24.0, 2000.0), (vm.AttractionDistance, vm.AttractionBreakaway, vm.AttractionMaxSpeed));
     }

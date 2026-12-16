@@ -70,10 +70,10 @@ The `app` layer owns the interfaces it needs. The `win32` layer implements them.
 | `WindowInventory` | `snapshot(dragged_id)` lists eligible windows, the work area, and the DPI scale. `frame_of(id)` reads one frame. |
 | `WindowMover` | `apply(moves)` moves windows in one batch and returns the frames it got. |
 | `Clock` | `now_ms()`. |
-| `Timer` | `arm(kind, ms)` for Flush, Settle, and Verify. `cancel_all()`. |
+| `Timer` | `arm(kind, ms)` for Flush, Settle, Verify, and ToolEnd. `cancel_all()`. |
 | `Log` | `info` and `debug`. |
 
-The event source drives the controller with `on_move_size_start`, `on_location_change`, and `on_move_size_end`.
+The event source drives the controller with `on_move_size_start`, `on_location_change`, and `on_move_size_end`, and with `on_tool_drag_start` and `on_tool_drag_end` for Grab And Move drags.
 
 ### For readers who know WPF and MVVM
 

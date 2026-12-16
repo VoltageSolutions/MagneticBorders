@@ -185,7 +185,7 @@ public sealed class SettingsUiTests
     {
         EngineSettings.Write(enabled: true);
         using var app = SettingsApp.OpenWindow();
-        var others = new[] { "ScreenEdgesToggle", "OtherWindowsToggle", "AttractionStyle" };
+        var others = new[] { "ScreenEdgesToggle", "OtherWindowsToggle", "AttractionStyle", "GrabAndMoveToggle" };
         Assert.All(others, id => Assert.True(app.Find(id).IsEnabled, $"'{id}' is disabled with Magnetic attraction on"));
 
         app.SetToggle("AttractionToggle", false);
@@ -193,9 +193,22 @@ public sealed class SettingsUiTests
         SettingsApp.Until(() => Saved("attraction", "enabled") is false, "settings.json does not have attraction.enabled false");
     }
 
+    /// <summary>UI-037, CFG-026: the Work with Grab And Move toggle starts off and saves attraction.grab_and_move.</summary>
+    [Fact]
+    public void GrabAndMoveToggle_StartsOffAndSaves()
+    {
+        EngineSettings.Write(enabled: true);
+        using var app = SettingsApp.OpenWindow();
+        Assert.False(app.IsOn("GrabAndMoveToggle"), "the Grab And Move toggle is on by default");
+        app.SetToggle("GrabAndMoveToggle", true);
+        SettingsApp.Until(() => Saved("attraction", "grab_and_move") is true, "settings.json does not have attraction.grab_and_move true");
+        app.SetToggle("GrabAndMoveToggle", false);
+        SettingsApp.Until(() => Saved("attraction", "grab_and_move") is false, "settings.json does not have attraction.grab_and_move false");
+    }
+
     /// <summary>
     /// UI-069: Restore defaults sets the Snap style and both target toggles on, and leaves the Magnetic attraction
-    /// toggle as it is.
+    /// toggle and the Grab And Move toggle as they are.
     /// </summary>
     [Fact]
     public void RestoreDefaults_SetsSnapAndBothTargets()
@@ -205,6 +218,7 @@ public sealed class SettingsUiTests
         app.Select("AttractionStyle", 1);
         app.SetToggle("ScreenEdgesToggle", false);
         app.SetToggle("OtherWindowsToggle", false);
+        app.SetToggle("GrabAndMoveToggle", true);
         SettingsApp.Until(() => Saved("attraction", "screen_edges") is false && Saved("attraction", "windows") is false && SavedAttraction() == (0, 40, 600),
             "settings.json does not have the changed attraction settings");
 
@@ -214,6 +228,8 @@ public sealed class SettingsUiTests
         SettingsApp.Until(() => Saved("attraction", "screen_edges") is true && Saved("attraction", "windows") is true, "the target toggles are not both on in settings.json");
         Assert.True(app.IsOn("ScreenEdgesToggle") && app.IsOn("OtherWindowsToggle"), "the target toggles are not both on");
         Assert.True(app.IsOn("AttractionToggle"), "Restore defaults changed the Magnetic attraction toggle");
+        Assert.True(app.IsOn("GrabAndMoveToggle"), "Restore defaults changed the Grab And Move toggle");
+        Assert.True(Saved("attraction", "grab_and_move") is true, "Restore defaults changed attraction.grab_and_move");
         Assert.Equal(0, app.SelectedIndex("AttractionStyle"));
     }
 

@@ -232,6 +232,21 @@ public class SettingsViewModelExtraTests
     }
 
     [Fact]
+    public void GrabAndMove_IsLoadedAndSaved()
+    {
+        using var t = new TempDir();
+        File.WriteAllText(t.File, "{\"attraction\":{\"grab_and_move\":true}}");
+        using (var vm = Make(t))
+        {
+            Assert.True(vm.AttractionGrabAndMove);
+            vm.AttractionGrabAndMove = false;
+            vm.FlushSave();
+        }
+        var root = JsonNode.Parse(File.ReadAllText(t.File))!.AsObject();
+        Assert.False(root["attraction"]!["grab_and_move"]!.GetValue<bool>());
+    }
+
+    [Fact]
     public void EachSetting_IsPersisted()
     {
         using var t = new TempDir();

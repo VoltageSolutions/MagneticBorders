@@ -23,7 +23,8 @@ The two engines and the settings app share two interfaces: the file `settings.js
     "breakaway_px": 24,
     "max_speed": 600,
     "screen_edges": true,
-    "windows": true
+    "windows": true,
+    "grab_and_move": false
   },
   "ui": { "flyout_backdrop": "translucent" },
   "excluded_apps": [],
@@ -65,6 +66,7 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | CFG-023 | Parsing must be a pure function with no file or OS access, so it can be unit-tested. |
 | CFG-024 | A fractional number for an integer key must be rounded to the nearest integer, halves away from zero (12.5 becomes 13), before CFG-011 clamps it. Every reader and the settings app round the same way. |
 | CFG-025 | `attraction.custom` is an object with `distance_px`, `breakaway_px`, and `max_speed`, the custom Fine-tune values the settings app remembers (UI-068). Only the settings app reads it; the engines must ignore it. An object without all three numbers counts as missing. |
+| CFG-026 | `attraction.grab_and_move` must be a boolean, default `false`. When true, Magnetic attraction also puts windows dropped by PowerToys Grab And Move on a line (SNAP-100 to SNAP-104). The settings app's **Work with Grab And Move** toggle writes it (UI-037). |
 
 ### Watching and applying
 
