@@ -23,9 +23,10 @@ struct EnumContext {
 };
 
 /// True when a window hides what is below it: visible, not minimized, not cloaked, not click-through (overlays
-/// such as the FancyZones editor), and not this process's own window (SNAP-038).
+/// such as the FancyZones editor), not a Grab And Move drag overlay, which stands over the dragged window, and not
+/// this process's own window (SNAP-038).
 bool covers(HWND h, DWORD own_pid) {
-    if (!IsWindowVisible(h) || IsIconic(h)) return false;
+    if (!IsWindowVisible(h) || IsIconic(h) || is_tool_overlay(h)) return false;
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
         return false;

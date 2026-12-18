@@ -26,6 +26,8 @@ struct AttractionOptions {
     bool screen_edges{true};
     /// Other windows are targets (`attraction.windows`).
     bool windows{true};
+    /// Windows moved or resized with PowerToys Grab And Move are put on a line when dropped (`attraction.grab_and_move`).
+    bool grab_and_move{false};
     /// Member-wise equality.
     bool operator==(const AttractionOptions&) const = default;
 };
@@ -70,6 +72,10 @@ public:
     /// Stops the pointer hook as soon as the mouse button is released at `cursor`, so the cursor can never stay held
     /// after a move (SNAP-075).
     void on_pointer_release(const Point& cursor) override;
+    /// Starts a Grab And Move drag of `id`, or continues the one that is ending (SNAP-100, SNAP-102).
+    void on_tool_drag_start(WindowId id) override;
+    /// Ends a Grab And Move drag once the window stops moving (SNAP-101, SNAP-102).
+    void on_tool_drag_end(WindowId id) override;
 
     /// Uses `hook` (or none) to hold the cursor during moves; takes effect on the next drag. Without a hook, or
     /// when it cannot start, a move moves the window back to the held position after Windows moves it. UI thread.
@@ -102,10 +108,14 @@ private:
     };
 
     bool classify(const Rect& frame);
-    /// The attraction tunables of this drag, scaled to physical pixels.
-    [[nodiscard]] AttractionConfig attraction_config() const;
-    /// The other windows as targets, with the parts the windows above them cover (SNAP-038).
-    [[nodiscard]] std::vector<TargetWindow> attraction_targets() const;
+    /// The attraction tunables of a drag with `snapshot`, scaled to physical pixels.
+    [[nodiscard]] AttractionConfig attraction_config(const Snapshot& snapshot) const;
+    /// The windows of `snapshot` other than `dragged` as targets, with the parts the windows above them cover
+    /// (SNAP-038).
+    [[nodiscard]] static std::vector<TargetWindow> attraction_targets(const Snapshot& snapshot,
+                                                                      WindowId dragged);
+    /// Puts the window of the ending Grab And Move drag on a line within the pull-in distance (SNAP-102).
+    void finish_tool_drag();
     /// Starts the attraction of a resize on the grabbed `edges` without a seam (SNAP-090). Needs the pointer hook.
     void begin_resize_attraction(const std::vector<Edge>& edges);
     void begin_move();
@@ -133,6 +143,8 @@ private:
     void on_settle();
     void on_verify();
     void say(const std::string& msg);
+    /// Writes a drag line with the time since `start_ms` (ENG-092).
+    void say_since(std::uint64_t start_ms, const std::string& msg);
     /// The position the active attraction holds, or nullopt when no axis is held.
     std::optional<Rect> held_position();
     [[nodiscard]] std::uint64_t since_start() { return clock_.now_ms() - drag_start_ms_; }
@@ -177,6 +189,17 @@ private:
     std::optional<Rect> last_held_;  // frame the window reported after our last held move
     std::uint64_t drag_snaps_{0};
     std::unordered_map<WindowId, std::pair<int, int>> learned_min_;  // id -> (min_w, min_h)
+
+    /// A Grab And Move drag (SNAP-100): the window, its frame and the targets at the start, and whether the overlay is
+    /// gone and the controller waits for the window to stop moving (SNAP-102).
+    struct ToolDrag {
+        WindowId id{};
+        Rect start{};
+        Snapshot snapshot;
+        std::uint64_t start_ms{0};
+        bool ending{false};
+    };
+    std::optional<ToolDrag> tool_;
 };
 
 }  // namespace mb

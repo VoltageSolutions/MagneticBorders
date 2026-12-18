@@ -45,6 +45,8 @@ public sealed class AppSettings
     public bool AttractionScreenEdges { get; set; } = true;
     /// <summary>Snap to other windows (JSON "attraction.windows").</summary>
     public bool AttractionWindows { get; set; } = true;
+    /// <summary>Snap windows moved or resized with PowerToys Grab And Move when they are dropped (JSON "attraction.grab_and_move").</summary>
+    public bool AttractionGrabAndMove { get; set; }
     /// <summary>The last custom Fine-tune values (JSON "attraction.custom"), or null when none were set (UI-068, CFG-025).</summary>
     public AttractionTuning? AttractionCustom { get; set; }
     /// <summary>Executable names whose windows never couple (JSON "excluded_apps").</summary>
@@ -107,6 +109,7 @@ public sealed class AppSettings
             s.AttractionMaxSpeed = ClampSpeed(Int(n["max_speed"], s.AttractionMaxSpeed));
             s.AttractionScreenEdges = Bool(n["screen_edges"], s.AttractionScreenEdges);
             s.AttractionWindows = Bool(n["windows"], s.AttractionWindows);
+            s.AttractionGrabAndMove = Bool(n["grab_and_move"], s.AttractionGrabAndMove);
             if (n["custom"] is JsonObject c)
             {
                 var d = Int(c["distance_px"], -1);
@@ -153,7 +156,8 @@ public sealed class AppSettings
             ("breakaway_px", ClampBreakaway(AttractionBreakawayPx)),
             ("max_speed", ClampSpeed(AttractionMaxSpeed)),
             ("screen_edges", AttractionScreenEdges),
-            ("windows", AttractionWindows));
+            ("windows", AttractionWindows),
+            ("grab_and_move", AttractionGrabAndMove));
         if (AttractionCustom is AttractionTuning c && root["attraction"] is JsonObject attraction)
         {
             attraction["custom"] = Merge(

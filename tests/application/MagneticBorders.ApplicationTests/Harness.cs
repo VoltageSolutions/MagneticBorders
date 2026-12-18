@@ -215,12 +215,19 @@ internal static class EngineSettings
     public static void Write(bool enabled) => Write(enabled, couplingTolerancePx: 12);
 
     /// <summary>The defaults, with Magnetic Borders on or off and the given coupling zone (coupling.tolerance_px).</summary>
-    public static void Write(bool enabled, int couplingTolerancePx)
+    public static void Write(bool enabled, int couplingTolerancePx) => Write(enabled, couplingTolerancePx, grabAndMove: false);
+
+    /// <summary>
+    /// The defaults, with Magnetic Borders on or off, the given coupling zone (coupling.tolerance_px), and Grab And Move
+    /// support on or off (attraction.grab_and_move).
+    /// </summary>
+    public static void Write(bool enabled, int couplingTolerancePx, bool grabAndMove)
     {
         Directory.CreateDirectory(Paths.DataDir);
-        var json = """{"schema":1,"enabled":ENABLED,"coupling":{"enabled":true,"tolerance_px":TOLERANCE},"attraction":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true},"ui":{"flyout_backdrop":"translucent"},"logging":{"verbose":true},"excluded_apps":[]}"""
+        var json = """{"schema":1,"enabled":ENABLED,"coupling":{"enabled":true,"tolerance_px":TOLERANCE},"attraction":{"enabled":true,"distance_px":16,"breakaway_px":24,"max_speed":600,"screen_edges":true,"windows":true,"grab_and_move":GRAB},"ui":{"flyout_backdrop":"translucent"},"logging":{"verbose":true},"excluded_apps":[]}"""
             .Replace("ENABLED", enabled ? "true" : "false", StringComparison.Ordinal)
-            .Replace("TOLERANCE", couplingTolerancePx.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+            .Replace("TOLERANCE", couplingTolerancePx.ToString(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal)
+            .Replace("GRAB", grabAndMove ? "true" : "false", StringComparison.Ordinal);
         File.WriteAllText(Path, json);
     }
 }

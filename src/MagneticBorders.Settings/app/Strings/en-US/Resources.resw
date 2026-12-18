@@ -156,6 +156,14 @@
     <value>Line up with the edges of the windows around it.</value>
     <comment>Description of the other windows toggle.</comment>
   </data>
+  <data name="AttractionGrabAndMoveCard.Header" xml:space="preserve">
+    <value>Work with Grab And Move</value>
+    <comment>Settings card title. Windows moved or resized with Grab And Move, a PowerToys utility, snap to an edge when dropped. Do not translate "Grab And Move". (Settings key: attraction.grab_and_move.)</comment>
+  </data>
+  <data name="AttractionGrabAndMoveCard.Description" xml:space="preserve">
+    <value>Snap a window moved or resized with PowerToys Grab And Move to a nearby edge when you let go.</value>
+    <comment>Description of the Grab And Move toggle. Do not translate "PowerToys" or "Grab And Move".</comment>
+  </data>
   <data name="AttractionStyleCard.Header" xml:space="preserve">
     <value>Style</value>
     <comment>Settings card title. Picks a preset that sets the pull-in distance, breakaway distance, and snapping speed together.</comment>

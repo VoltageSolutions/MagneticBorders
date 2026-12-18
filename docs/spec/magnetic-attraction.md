@@ -9,7 +9,7 @@ Magnetic Borders does not take over the drag. Windows runs the drag and keeps th
 | ID | Rule |
 |---|---|
 | SNAP-001 | Magnetic attraction must be active only when `enabled` and `attraction.enabled` are both true. |
-| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` may be handled. A first location change that leaves width and height unchanged makes it a move (RESIZE-016). Any other makes it a resize, which follows the Resizing rules (SNAP-090 to SNAP-094). |
+| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` may be handled, apart from a Grab And Move drag (SNAP-100). A first location change that leaves width and height unchanged makes it a move (RESIZE-016). Any other makes it a resize, which follows the Resizing rules (SNAP-090 to SNAP-094). |
 | SNAP-003 | The dragged window must be eligible under RESIZE-001 to RESIZE-006. |
 | SNAP-004 | Magnetic attraction must never read the keyboard or key state. The mouse hook sees only mouse movement and button releases, and only during a move. There is no key that turns it off during a drag: a fast move is the way past an edge. |
 
@@ -103,9 +103,25 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-093 | A line that would leave the window narrower or shorter than its minimum size, including a learned minimum (RESIZE-037), must not hold. |
 | SNAP-094 | When the pointer hook cannot be installed, a resize must not be attracted. |
 
+## Grab And Move
+
+PowerToys Grab And Move moves a window when it is dragged anywhere with Alt and the left mouse button, and resizes it from the nearest edge or corner with Alt and the right button. It moves the window itself with `SetWindowPos` every 16 ms and runs no move/size loop, so Windows sends no `EVENT_SYSTEM_MOVESIZESTART`. It places the window from its own mouse hook, not from the cursor, so the cursor hold (SNAP-070) cannot hold the window. While its drag lasts, it shows an overlay window over the window it moves: class `GrabAndMove_Overlay` for a move, `GrabAndMove_ResizeFill` and `GrabAndMove_ResizeBorder` for a resize. It hides the overlay at the button release. A button held still sends nothing at all, so a pause cannot be told from the end by the window alone.
+
+| ID | Rule |
+|---|---|
+| SNAP-100 | When `attraction.grab_and_move` is true and Magnetic attraction is active (SNAP-001), a Grab And Move drag must start when one of its overlays is shown. The dragged window must be the first visible, not minimized, uncloaked top-level window in z-order, other than an overlay, whose window rectangle or visual frame equals the overlay's rectangle, or, when none does, the first one that contains the cursor. It must be eligible (SNAP-003). The targets, the work area, and the window's minimum size are read when the drag starts. |
+| SNAP-101 | Nothing may be held or moved during a Grab And Move drag. The drag must end only when the overlay is hidden. A first hidden overlay ends it; a resize hides two. |
+| SNAP-102 | After the end, once the window has sent no location change for 50 ms, its frame must be put through a new attraction with no speed and no history, as in SNAP-082. When the window's size is the same as at the start, all four edges follow (a move). Otherwise only the edges that moved follow, at most one per axis (SNAP-090), and SNAP-093 applies. When that puts an edge on a line within the pull-in distance, the window must be moved there once. An overlay shown again over the same window before then continues the drag. |
+| SNAP-103 | A drag that begins with `EVENT_SYSTEM_MOVESIZESTART` must end a Grab And Move drag without moving anything, and no Grab And Move drag may start while it lasts. |
+| SNAP-104 | A Grab And Move drag must write `grab and move start id=<id>` when it starts, a `snap hold` line (SNAP-060) for each edge put on a line, and `grab and move end id=<id> snaps=<n>`, followed by ` dropped` when the window was moved. |
+
+Grab And Move overlays do not count as covering other windows (SNAP-038): each one stands over the window being dragged.
+
 ??? note "Edge cases"
     - A window of an elevated app, while Magnetic Borders is not elevated, does not follow the held cursor, and the move of SNAP-082 fails with access denied, which excludes the window (RESIZE-008). Such a window is not attracted. Other windows are still attracted to its edges.
 
 ## Test cases
+
+Grab And Move ignores injected input, so no automated test can drive it. The Application tests (`GrabAndMoveTests`) stand in for it with the window rig: an overlay of its window class, the window moved every 16 ms with `SetWindowPos`, a held pause, and the overlay hidden at the release. A hand test checks the real Grab And Move ([Tests](../how-it-works/tests.md#hand-tests)).
 
 The snap trap (SNAP-044): two windows leave a slot exactly as wide as the dragged window, for example two windows at the left and right thirds of the screen and a third window as wide as the middle third. Drag the third window into the slot so it snaps to both sides, then keep dragging it left or right. It must move with the mouse and leave the slot. It must never jump back into the slot or shake. A slot a few pixels wider than the window must behave the same. The unit tests `AWindowThatFitsASlotCanBeDraggedOut` (C++) and `a_window_that_fits_a_slot_can_be_dragged_out` (Rust), and their narrower-window and per-axis variants, run this case in CI.

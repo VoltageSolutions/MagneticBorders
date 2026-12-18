@@ -116,6 +116,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _attractionScreenEdges;
     /// <summary>Snap to other windows. Generates AttractionWindows.</summary>
     [ObservableProperty] private bool _attractionWindows;
+    /// <summary>Snap windows dropped by PowerToys Grab And Move. Generates AttractionGrabAndMove.</summary>
+    [ObservableProperty] private bool _attractionGrabAndMove;
     /// <summary>Detailed logging in Magnetic Borders (logging.verbose). Generates LoggingVerbose.</summary>
     [ObservableProperty] private bool _loggingVerbose;
     /// <summary>Whether the Fine-tune section of Magnetic attraction is open; not saved. Generates FineTuneExpanded.</summary>
@@ -288,6 +290,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnAttractionMaxSpeedChanged(double value) => TuningChanged();
     partial void OnAttractionScreenEdgesChanged(bool value) => Touch();
     partial void OnAttractionWindowsChanged(bool value) => Touch();
+    partial void OnAttractionGrabAndMoveChanged(bool value) => Touch();
     partial void OnLoggingVerboseChanged(bool value) => Touch();
 
     /// <summary>Re-reads settings.json into the view model without scheduling a save.</summary>
@@ -317,6 +320,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 if (_custom is null && AttractionPresets.Match(saved) == AttractionStyle.Custom) _custom = saved;
                 AttractionScreenEdges = _current.AttractionScreenEdges;
                 AttractionWindows = _current.AttractionWindows;
+                AttractionGrabAndMove = _current.AttractionGrabAndMove;
                 FlyoutBackdrop = _current.FlyoutBackdrop;
                 LoggingVerbose = _current.LoggingVerbose;
                 ExcludedApps.Clear();
@@ -366,6 +370,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             s.AttractionMaxSpeed = AppSettings.ClampSpeed((int)Math.Round(AttractionMaxSpeed, MidpointRounding.AwayFromZero));
             s.AttractionScreenEdges = AttractionScreenEdges;
             s.AttractionWindows = AttractionWindows;
+            s.AttractionGrabAndMove = AttractionGrabAndMove;
             s.AttractionCustom = _custom;
             s.FlyoutBackdrop = FlyoutBackdrop;
             s.LoggingVerbose = LoggingVerbose;

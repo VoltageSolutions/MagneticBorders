@@ -7,7 +7,7 @@ namespace mb::win32 {
 namespace {
 // The single slot routing the TIMERPROC to the instance (UI thread only).
 thread_local Win32Timer* t_timer = nullptr;
-constexpr std::size_t kKinds = 3;
+constexpr std::size_t kKinds = 4;
 }  // namespace
 
 Win32Timer::Win32Timer() {

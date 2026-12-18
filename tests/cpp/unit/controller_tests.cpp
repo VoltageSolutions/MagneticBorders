@@ -1220,3 +1220,218 @@ TEST_F(QuadFixture, CornerDragLogsOneSeamPerEdge) {  // RESIZE-028, ENG-092
     EXPECT_TRUE(log.contains("resize start id=4 left=[1,2,3] top=[1,2,3]"));
     EXPECT_TRUE(log.contains("apply left=820 clamp=820 members=3 top=820 clamp=820 members=3"));
 }
+
+namespace {
+
+/// The move fixture with the Grab And Move setting on (SNAP-100 to SNAP-104).
+struct ToolFixture : MoveFixture {
+    ToolFixture() {
+        AttractionOptions options;
+        options.grab_and_move = true;
+        ctl.set_attraction_options(options);
+    }
+    /// Grab And Move puts the window at `frame`, as it does every 16 ms during its drag.
+    void tool_to(const Rect& frame) {
+        inv.frames[1] = frame;
+        clock.t += 16;
+        ctl.on_location_change(1);
+    }
+    /// The overlay is hidden and the window stands still long enough.
+    void release() {
+        ctl.on_tool_drag_end(1);
+        ASSERT_TRUE(timer.is_armed(TimerKind::ToolEnd));
+        EXPECT_EQ(timer.armed[TimerKind::ToolEnd], 50u);
+        timer.armed.erase(TimerKind::ToolEnd);
+        clock.t += 50;
+        ctl.on_timer(TimerKind::ToolEnd);
+    }
+};
+
+}  // namespace
+
+TEST_F(ToolFixture, ADroppedWindowIsPutOnALineWithinThePullInDistance) {  // SNAP-100, SNAP-102
+    ctl.on_tool_drag_start(1);
+    tool_to({250, 250, 450, 450});
+    tool_to(kNear);
+    EXPECT_TRUE(mover.batches.empty());  // SNAP-101: nothing is held during the drag
+    release();
+    ASSERT_EQ(mover.batches.size(), 1u);
+    ASSERT_EQ(mover.batches[0].size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].id, 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+    EXPECT_EQ(ctl.snaps(), 1u);
+    EXPECT_EQ(ctl.move_drags(), 0u);
+    EXPECT_TRUE(log.contains("grab and move start id=1"));
+    EXPECT_TRUE(log.contains("snap hold right=500 target=edge-to-edge speed=0"));
+    EXPECT_TRUE(log.contains("grab and move end id=1 snaps=1 dropped"));
+}
+
+TEST_F(ToolFixture, AFastDropStillSnaps) {  // SNAP-102: no speed and no history
+    ctl.on_tool_drag_start(1);
+    tool_to({0, 250, 200, 450});
+    inv.frames[1] = kNear;  // a jump of 295 px in one report
+    clock.t += 1;
+    ctl.on_location_change(1);
+    release();
+    ASSERT_EQ(mover.batches.size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+}
+
+TEST_F(ToolFixture, ADropFarFromEveryLineIsLeftAlone) {  // SNAP-102
+    ctl.on_tool_drag_start(1);
+    tool_to({250, 300, 450, 500});
+    release();
+    EXPECT_TRUE(mover.batches.empty());
+    EXPECT_TRUE(log.contains("grab and move end id=1 snaps=0"));
+    EXPECT_FALSE(log.contains("dropped"));
+}
+
+TEST_F(ToolFixture, AHeldPauseDoesNotEndTheDrag) {  // SNAP-101
+    ctl.on_tool_drag_start(1);
+    tool_to(kNear);
+    clock.t += 1400;  // the button is held still: Grab And Move reports nothing
+    EXPECT_FALSE(timer.is_armed(TimerKind::ToolEnd));
+    ctl.on_timer(TimerKind::ToolEnd);  // a stray expiry before the overlay is hidden does nothing
+    EXPECT_TRUE(mover.batches.empty());
+    tool_to({310, 250, 510, 450});
+    release();
+    ASSERT_EQ(mover.batches.size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+}
+
+TEST_F(ToolFixture, TheEndWaitsUntilTheWindowStopsMoving) {  // SNAP-102
+    ctl.on_tool_drag_start(1);
+    tool_to({250, 250, 450, 450});
+    ctl.on_tool_drag_end(1);
+    timer.armed.clear();
+    tool_to(kNear);  // the last move of Grab And Move lands after the overlay is hidden
+    ASSERT_TRUE(timer.is_armed(TimerKind::ToolEnd));
+    ctl.on_timer(TimerKind::ToolEnd);
+    ASSERT_EQ(mover.batches.size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, kHeld);
+}
+
+TEST_F(ToolFixture, TheOverlayShowingAgainContinuesTheDrag) {  // SNAP-102
+    ctl.on_tool_drag_start(1);
+    tool_to(kNear);
+    ctl.on_tool_drag_end(1);
+    ctl.on_tool_drag_start(1);
+    ctl.on_timer(TimerKind::ToolEnd);
+    EXPECT_TRUE(mover.batches.empty());
+    release();
+    ASSERT_EQ(mover.batches.size(), 1u);
+    EXPECT_EQ(std::ranges::count_if(log.lines,
+                                    [](const std::string& l) {
+                                        return l.find("grab and move start") != std::string::npos;
+                                    }),
+              1);
+}
+
+TEST_F(ToolFixture, AResizeMovesOnlyTheGrabbedEdge) {  // SNAP-102, SNAP-090
+    ctl.on_tool_drag_start(1);
+    tool_to({200, 250, 450, 450});
+    tool_to({200, 250, 495, 450});
+    release();
+    ASSERT_EQ(mover.batches.size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, (Rect{200, 250, 500, 450}));
+}
+
+TEST_F(ToolFixture, AResizeIsNotHeldBelowTheMinimumWidth) {  // SNAP-093
+    // Window 1 is 300 wide; its left edge is dragged to 255, 5 px from window 2's right edge at 250. Holding it there
+    // leaves the window 350 wide.
+    inv.snap.windows = {{1, {300, 250, 600, 450}, 348, 1}, {2, {50, 200, 250, 400}, 1, 1}};
+    inv.frames[1] = inv.snap.windows[0].frame;
+    ctl.on_tool_drag_start(1);
+    tool_to({255, 250, 600, 450});
+    release();
+    ASSERT_EQ(mover.batches.size(), 1u);
+    EXPECT_EQ(mover.batches[0][0].frame, (Rect{250, 250, 600, 450}));
+
+    mover.batches.clear();
+    inv.snap.windows[0].min_w = 352;
+    inv.frames[1] = inv.snap.windows[0].frame;
+    ctl.on_tool_drag_start(1);
+    tool_to({255, 250, 600, 450});
+    release();
+    EXPECT_TRUE(mover.batches.empty());
+}
+
+TEST_F(ToolFixture, NothingHappensWithTheSettingOff) {  // SNAP-100
+    ctl.set_attraction_options({});
+    ctl.on_tool_drag_start(1);
+    tool_to(kNear);
+    ctl.on_tool_drag_end(1);
+    EXPECT_FALSE(timer.is_armed(TimerKind::ToolEnd));
+    ctl.on_timer(TimerKind::ToolEnd);
+    EXPECT_TRUE(mover.batches.empty());
+    EXPECT_TRUE(log.lines.empty());
+}
+
+TEST_F(ToolFixture, NothingHappensWithAttractionOff) {  // SNAP-001, SNAP-100
+    ctl.set_attraction_active(false);
+    ctl.on_tool_drag_start(1);
+    tool_to(kNear);
+    ctl.on_tool_drag_end(1);
+    EXPECT_FALSE(timer.is_armed(TimerKind::ToolEnd));
+    EXPECT_TRUE(mover.batches.empty());
+}
+
+TEST_F(ToolFixture, AnIneligibleWindowIsIgnored) {  // SNAP-003, SNAP-100
+    ctl.on_tool_drag_start(7);
+    ctl.on_tool_drag_end(7);
+    EXPECT_FALSE(timer.is_armed(TimerKind::ToolEnd));
+    EXPECT_TRUE(log.lines.empty());
+}
+
+TEST_F(ToolFixture, TheEndOfAnotherWindowIsIgnored) {
+    ctl.on_tool_drag_start(1);
+    ctl.on_tool_drag_end(2);
+    EXPECT_FALSE(timer.is_armed(TimerKind::ToolEnd));
+}
+
+TEST_F(ToolFixture, AnUnreadableWindowAtTheEndIsLeftAlone) {
+    ctl.on_tool_drag_start(1);
+    tool_to(kNear);
+    inv.frames.erase(1);
+    release();
+    EXPECT_TRUE(mover.batches.empty());
+    EXPECT_FALSE(log.contains("grab and move end"));
+}
+
+TEST_F(ToolFixture, ADragRunByWindowsEndsAGrabAndMoveDrag) {  // SNAP-103
+    ctl.on_tool_drag_start(1);
+    tool_to(kNear);
+    ctl.on_tool_drag_end(1);
+    ctl.on_move_size_start(2);
+    ctl.on_move_size_end(2);
+    ctl.on_timer(TimerKind::ToolEnd);
+    EXPECT_TRUE(mover.batches.empty());
+    EXPECT_FALSE(log.contains("grab and move end"));
+}
+
+TEST_F(ToolFixture, NoGrabAndMoveDragStartsDuringADragRunByWindows) {  // SNAP-103
+    ctl.on_move_size_start(1);
+    ctl.on_tool_drag_start(1);
+    EXPECT_FALSE(log.contains("grab and move start"));
+}
+
+TEST_F(ToolFixture, ALearnedMinimumLimitsAResize) {  // SNAP-093, RESIZE-037
+    // Window 1 learns a minimum width of 290 in a coupled resize, then a Grab And Move resize may not hold it narrower.
+    inv.snap.windows = {{1, {0, 0, 300, 800}, 1, 1}, {2, {300, 0, 1000, 800}, 1, 1}};
+    inv.frames[2] = inv.snap.windows[1].frame;
+    inv.frames[1] = inv.snap.windows[0].frame;
+    mover.force[1] = {0, 0, 290, 800};
+    ctl.on_move_size_start(2);
+    inv.frames[2] = {280, 0, 1000, 800};
+    ctl.on_location_change(2);
+    ctl.on_move_size_end(2);
+    mover.batches.clear();
+    mover.force.clear();
+    inv.snap.windows = {{1, {0, 0, 300, 800}, 1, 1}, {3, {250, 0, 1000, 100}, 1, 1}};
+    inv.frames[1] = {0, 0, 300, 800};
+    ctl.on_tool_drag_start(1);
+    tool_to({0, 0, 255,
+             800});  // the right edge 5 px from window 3's left edge, at 250, would leave 250 < 290
+    release();
+    EXPECT_TRUE(mover.batches.empty());
+}

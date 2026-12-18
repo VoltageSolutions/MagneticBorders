@@ -47,6 +47,7 @@ std::optional<Settings> parse_settings(std::string_view text) {
         s.attraction_max_speed = get_int(*sn, "max_speed", s.attraction_max_speed, 100, 5000);
         s.attraction_screen_edges = get_bool(*sn, "screen_edges", s.attraction_screen_edges);
         s.attraction_windows = get_bool(*sn, "windows", s.attraction_windows);
+        s.attraction_grab_and_move = get_bool(*sn, "grab_and_move", s.attraction_grab_and_move);
     }
     if (const json* lg = get_obj(doc, "logging")) {
         s.logging_verbose = get_bool(*lg, "verbose", s.logging_verbose);

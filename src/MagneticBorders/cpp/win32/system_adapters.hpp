@@ -40,7 +40,7 @@ public:
 private:
     static void CALLBACK on_timer(HWND, UINT, UINT_PTR id, DWORD);
     TimerEvents* sink_{nullptr};
-    UINT_PTR ids_[3]{};
+    UINT_PTR ids_[4]{};
 };
 
 /// Log adapter that prints to stdout.

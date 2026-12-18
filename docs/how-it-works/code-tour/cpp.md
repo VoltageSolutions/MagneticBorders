@@ -50,12 +50,12 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `WindowInventory` | port | `app/ports.hpp` | Reads eligible windows and single frames. | `Win32Inventory` |
 | `WindowMover` | port | `app/ports.hpp` | Applies a batch of moves and returns the frames read back. | `Win32Mover` |
 | `Clock` | port | `app/ports.hpp` | Millisecond time. | `SteadyClock` |
-| `TimerKind`, `Timer` | enum, port | `app/ports.hpp` | One-shot `Flush`, `Settle`, and `Verify` timers. | `Win32Timer` |
+| `TimerKind`, `Timer` | enum, port | `app/ports.hpp` | One-shot `Flush`, `Settle`, `Verify`, and `ToolEnd` timers. | `Win32Timer` |
 | `TimerEvents` | port | `app/ports.hpp` | Receives timer expiry. | `DragController`, `Win32Timer` |
 | `Log` | port | `app/ports.hpp` | Line logger. | `FileLog`, `ConsoleLog` |
 | `PointerEvents` | port | `app/ports.hpp` | Receives mouse movements and button releases during a move. | `DragController`, `Win32PointerHook` |
 | `PointerHook` | port | `app/ports.hpp` | Starts and stops the mouse hook and reads the cursor. | `Win32PointerHook` |
-| `DragEvents` | port | `app/ports.hpp` | Receives start, location change, and end of a drag. | `DragController`, `WinEventSource` |
+| `DragEvents` | port | `app/ports.hpp` | Receives start, location change, and end of a drag, and the start and end of a Grab And Move drag. | `DragController`, `WinEventSource` |
 | `AttractionOptions`, `ControllerOptions` | structs | `app/drag_controller.hpp` | Attraction settings; tolerance, build name, verbose flag, and attraction options. | `EngineApp` |
 | `DragController` | class | `app/drag_controller.hpp` | The drag state machine (`Idle`, `Classifying`, `Resizing`, `Moving`, `Ignoring`). `set_verbose` turns the `diag:` lines on and off. | all ports, `build_seam`, `propagate` |
 | `Settings` | struct | `app/settings.hpp` | Parsed `settings.json` with defaults. `coupling_active()` is `enabled && coupling_enabled`. | `parse_settings`, `EngineApp` |
@@ -76,7 +76,7 @@ The `core`, `app`, and `fixture-runner` code has no Windows headers, so it also 
 | `UniqueHandle` | class | `win32/win_common.hpp` | Move-only owner of a kernel handle. Closes on destruction. | `PipeServer`, `SettingsWatcher` |
 | `FrameOffsets` | struct | `win32/win_common.hpp` | `GetWindowRect` minus visual frame, per side. | `WindowRegistry` |
 | `WindowRegistry` | class | `win32/win_common.hpp` | Excluded exes, frame offsets, banned windows. | `Win32Inventory`, `Win32Mover` |
-| `WinEventSource` | class | `win32/win32_event_source.hpp` | Move/size and location hooks. Forwards to `DragEvents`. | `DragController` |
+| `WinEventSource` | class | `win32/win32_event_source.hpp` | Move/size, show/hide (Grab And Move overlays), and location hooks. Forwards to `DragEvents`. | `DragController` |
 | `Win32Inventory` | class | `win32/win32_inventory.hpp` | Enumerates eligible windows on the dragged window's monitor. | `WindowRegistry` |
 | `Win32Mover` | class | `win32/win32_mover.hpp` | Batch move with `DeferWindowPos`, `SetWindowPos` fallback. | `WindowRegistry` |
 | `Win32PointerHook` | class | `win32/pointer_hook.hpp` | `WH_MOUSE_LL` hook during a move. Replaces a movement by setting the cursor. | `DragController` |
