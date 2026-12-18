@@ -2,10 +2,10 @@
 
 $script:RepoRoot = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 
-function New-CiContext([string]$Target, [string]$Arch, [switch]$Ci) {
+function New-CiContext([string]$Target, [string]$Arch, [switch]$Ci, [string[]]$Groups = @('unit', 'integration', 'conformance')) {
     $sourceDirs = @{
         cpp = 'src\MagneticBorders\cpp'; rust = 'src\MagneticBorders\rust'
-        settings = 'src\MagneticBorders.Settings'; docs = '.'
+        settings = 'src\MagneticBorders.Settings'; application = 'tests\application'; docs = '.'
     }
     $ctx = [ordered]@{
         Target       = $Target
@@ -17,10 +17,12 @@ function New-CiContext([string]$Target, [string]$Arch, [switch]$Ci) {
         SourceDir    = Join-Path $script:RepoRoot $sourceDirs[$Target]
         ArtifactsDir = Join-Path $script:RepoRoot "artifacts\$Target\$Arch"   # published exes
         CoverageDir  = Join-Path $script:RepoRoot 'artifacts\coverage'         # <target>.cobertura.xml
-        TestResults  = Join-Path $script:RepoRoot "artifacts\test-results\$Target"
+        Groups       = $Groups                                 # test groups the test step runs (eng/tests.ps1)
+        TestResultsRoot = Join-Path $script:RepoRoot 'artifacts\test-results'  # <group>\<target>.<xml|trx>
+        TestWork     = Join-Path $script:RepoRoot "artifacts\test-work\$Target"   # scratch for coverage runs
         FixturesDir  = Join-Path $script:RepoRoot 'tests\fixtures'
     }
-    foreach ($d in 'ArtifactsDir', 'CoverageDir', 'TestResults') { New-Item -ItemType Directory -Force -Path $ctx[$d] | Out-Null }
+    foreach ($d in 'ArtifactsDir', 'CoverageDir', 'TestResultsRoot', 'TestWork') { New-Item -ItemType Directory -Force -Path $ctx[$d] | Out-Null }
     return $ctx
 }
 
@@ -51,3 +53,5 @@ function Assert-Coverage([string]$CoberturaPath, [double]$MinPercent = 40) {
     Write-Host ("Line coverage {0:n1}% (minimum {1}%)" -f $rate, $MinPercent)
     if ($rate -lt $MinPercent) { throw ("Coverage {0:n1}% is below {1}%" -f $rate, $MinPercent) }
 }
+
+. (Join-Path $PSScriptRoot 'tests.ps1')

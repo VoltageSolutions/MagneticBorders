@@ -18,7 +18,7 @@ The installer is a setup wizard for the current user, built with [Inno Setup](ht
 | ID | Rule |
 |---|---|
 | INST-010 | The installer must not ask for administrator rights, and must install for the current user only. |
-| INST-011 | The default folder must be `%LOCALAPPDATA%\MagneticBorders`, the folder that also holds the settings and logs. An upgrade must reuse the folder of the earlier install. |
+| INST-011 | The default folder must be `%LOCALAPPDATA%\Programs\Magnetic Borders`, Windows' folder for per-user programs, apart from the settings and logs in `%LOCALAPPDATA%\MagneticBorders`. An upgrade must reuse the folder of the earlier install. |
 | INST-012 | The wizard must show, in order, the license, the folder, the tasks, and a finish page with **Launch Magnetic Borders**. The license page must have no accept or decline choice. It must say that installing accepts the terms, and offer **Next**. |
 | INST-013 | The tasks must be **Start Magnetic Borders when I sign in to Windows** and **Create a desktop shortcut**, both off by default. The startup task must be on when the earlier install had a startup entry. |
 | INST-014 | The installer must add a Start menu entry for Magnetic Borders and one for its settings app. |
@@ -41,7 +41,7 @@ The installer is a setup wizard for the current user, built with [Inno Setup](ht
 
 | ID | Rule |
 |---|---|
-| INST-030 | The uninstaller must close Magnetic Borders the way INST-016 describes, then remove the program files, the shortcuts, and the uninstall entry. It must remove only files the installer put there, because the program folder also holds settings and logs. |
+| INST-030 | The uninstaller must close Magnetic Borders the way INST-016 describes, then remove the program files, the shortcuts, and the uninstall entry. It must remove only files the installer put there, so a folder the user chose that holds other files keeps them. |
 | INST-031 | The uninstaller must delete `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders`. |
 | INST-032 | The uninstaller must keep `%LOCALAPPDATA%\MagneticBorders` (settings and logs) unless the user chooses to remove it. The prompt must default to keeping it. |
 | INST-033 | A silent uninstall must keep the data folder unless it gets `/PURGEDATA`. |

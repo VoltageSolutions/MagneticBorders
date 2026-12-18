@@ -12,7 +12,7 @@ The notification area menu's **Enabled** checkbox works the same way. It rewrite
 
 ## The named pipe
 
-For live things that are not settings, Magnetic Borders runs a **named pipe** server at `\\.\pipe\MagneticBorders`. The protocol is one JSON line per request and one JSON line per reply.
+For live things that are not settings, Magnetic Borders runs a **named pipe** server at `\\.\pipe\MagneticBorders-<user SID>-<session id>`, which only the signed-in user can open. The protocol is one JSON line per request and one JSON line per reply.
 
 The settings app uses it for three jobs.
 
@@ -38,7 +38,7 @@ Every build is the same design in a different language. Each one is split into f
 
 | Part | Path | What it is |
 |---|---|---|
-| C++ build | `src/MagneticBorders/cpp/` | CMake and MSVC. `MagneticBorders.Cpp.exe`. The reference build. |
+| C++ build | `src/MagneticBorders/cpp/` | CMake and MSVC. `MagneticBorders.Cpp.exe`. The main engine. |
 | Rust build | `src/MagneticBorders/rust/` | A Cargo workspace using the `windows` crate. `magnetic-borders-rs.exe`. |
 | Settings app | `src/MagneticBorders.Settings/` | WinUI 3 with MVVM. `MagneticBorders.Settings.exe`, with `--flyout` or the full window. |
 | Common | `src/common/assets/` | Icon sources and brand art. |
@@ -70,10 +70,10 @@ The `app` layer owns the interfaces it needs. The `win32` layer implements them.
 | `WindowInventory` | `snapshot(dragged_id)` lists eligible windows, the work area, and the DPI scale. `frame_of(id)` reads one frame. |
 | `WindowMover` | `apply(moves)` moves windows in one batch and returns the frames it got. |
 | `Clock` | `now_ms()`. |
-| `Timer` | `arm(kind, ms)` for Flush, Settle, and Verify. `cancel_all()`. |
+| `Timer` | `arm(kind, ms)` for Flush, Settle, Verify, and ToolEnd. `cancel_all()`. |
 | `Log` | `info` and `debug`. |
 
-The event source drives the controller with `on_move_size_start`, `on_location_change`, and `on_move_size_end`.
+The event source drives the controller with `on_move_size_start`, `on_location_change`, and `on_move_size_end`, and with `on_tool_drag_start` and `on_tool_drag_end` for Grab And Move drags.
 
 ### For readers who know WPF and MVVM
 

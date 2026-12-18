@@ -25,7 +25,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         const std::string_view a = argv[i];
         if (a == "--console") opts.console = true;
-        if (a == "--verbose") opts.verbose = true;
+        if (a == "--verbose" || a == "-v") opts.verbose = true;
     }
     if (opts.console) attach_console();
 

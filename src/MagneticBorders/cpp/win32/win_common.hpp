@@ -33,6 +33,15 @@ namespace mb::win32 {
 /// Returns the visual frame (DWMWA_EXTENDED_FRAME_BOUNDS) of a window, or nullopt on failure.
 [[nodiscard]] std::optional<Rect> visual_frame(HWND hwnd);
 
+/// True when `hwnd` is one of the drag overlays that PowerToys Grab And Move shows over the window it moves or
+/// resizes, found by its window class (SNAP-100).
+[[nodiscard]] bool is_tool_overlay(HWND hwnd);
+
+/// The window a Grab And Move drag overlay stands for (SNAP-100): the first visible, not minimized, uncloaked
+/// top-level window in z-order, other than an overlay, whose window rectangle or visual frame equals the overlay's
+/// rectangle; when none does, the first one that contains `cursor`. Returns nullptr when there is none.
+[[nodiscard]] HWND find_tool_target(HWND overlay, POINT cursor);
+
 /// Move-only RAII owner of a WinEvent hook; unhooks on destruction or reset().
 class UniqueWinEventHook {
 public:

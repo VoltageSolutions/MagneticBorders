@@ -15,11 +15,21 @@ pub struct AttractionOptions {
     pub screen_edges: bool,
     /// Other windows are targets (`attraction.windows`).
     pub windows: bool,
+    /// Windows moved or resized with `PowerToys` Grab And Move are put on a line when dropped
+    /// (`attraction.grab_and_move`).
+    pub grab_and_move: bool,
 }
 
 impl Default for AttractionOptions {
     fn default() -> Self {
-        Self { distance_px: 16, breakaway_px: 24, max_speed: 600, screen_edges: true, windows: true }
+        Self {
+            distance_px: 16,
+            breakaway_px: 24,
+            max_speed: 600,
+            screen_edges: true,
+            windows: true,
+            grab_and_move: false,
+        }
     }
 }
 
@@ -80,7 +90,14 @@ mod tests {
         assert!(l.attraction_active.get());
         assert_eq!(
             l.attraction.get(),
-            AttractionOptions { distance_px: 16, breakaway_px: 24, max_speed: 600, screen_edges: true, windows: true }
+            AttractionOptions {
+                distance_px: 16,
+                breakaway_px: 24,
+                max_speed: 600,
+                screen_edges: true,
+                windows: true,
+                grab_and_move: false
+            }
         );
     }
 }

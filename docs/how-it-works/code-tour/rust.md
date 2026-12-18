@@ -50,9 +50,9 @@ Win32 types stay out of `mb-core` and `mb-app`. That is why the controller can b
 | `WindowInventory` | trait | `app/src/ports.rs` | Port: snapshot and current frame lookup. | `Win32Inventory` |
 | `WindowMover` | trait | `app/src/ports.rs` | Port: apply a batch of moves, return read-back frames. | `Win32Mover` |
 | `Clock` | trait | `app/src/ports.rs` | Port: monotonic milliseconds. | `MonotonicClock` |
-| `Timer`, `TimerKind` | trait, enum | `app/src/ports.rs` | Port: one-shot Flush, Settle, and Verify timers. | `Win32Timer` |
+| `Timer`, `TimerKind` | trait, enum | `app/src/ports.rs` | Port: one-shot Flush, Settle, Verify, and ToolEnd timers. | `Win32Timer` |
 | `Log` | trait | `app/src/ports.rs` | Port: info and debug lines. | `AppLog`, `ConsoleLog` |
-| `DragEvents` | trait | `app/src/ports.rs` | Inbound port: start, location change, end, timer. | `EventSource`, `Win32Timer` |
+| `DragEvents` | trait | `app/src/ports.rs` | Inbound port: start, location change, end, timer, and the start and end of a Grab And Move drag. | `EventSource`, `Win32Timer` |
 | `PointerEvents` | trait | `app/src/ports.rs` | Inbound port: mouse movement and button release during a move. | `Win32PointerHook` |
 | `EngineEvents` | trait | `app/src/ports.rs` | `DragEvents` plus `PointerEvents`; what the event adapters hold. | `EventSource` |
 | `PointerHook` | trait | `app/src/ports.rs` | Port: start and stop the mouse hook, read the cursor. | `Win32PointerHook` |
@@ -139,9 +139,9 @@ A move (the first location change leaves the size unchanged) runs magnetic attra
 
 **Applying.** `App::apply` copies the tolerance, the active flags (`coupling_active` and `attraction_active`), and the magnetic attraction tunables (`attraction_options`) into `Live`, and updates `Shared.excluded`. The controller reads `Live` at every drag, so changes take effect without a restart.
 
-**File changes.** `watch_thread` (`win32/src/app.rs`) waits on `ReadDirectoryChangesW` and posts `WM_SETTINGS` to the hidden window. `wndproc` debounces it with a 100 ms timer, then calls `AppHandler::on_settings_changed`, which is `App::reload`.
+**File changes.** `watch_thread` (`win32/src/app.rs`) waits on `ReadDirectoryChangesW` and posts `WM_SETTINGS` to the hidden window. When the folder cannot be watched it posts one warning (`WM_WARNING`, logged through `AppHandler::on_warning`) and tries again every 5 seconds. `wndproc` debounces it with a 100 ms timer, then calls `AppHandler::on_settings_changed`, which is `App::reload`.
 
-**Pipe.** `pipe_thread` serves `\\.\pipe\MagneticBorders`, one client at a time. `serve_client` reads one line at a time until the client closes the pipe. For each line it boxes a `PipeReq` and posts `WM_PIPE` to the hidden window. `wndproc` calls `AppHandler::on_pipe`, which calls `mb_app::handle_request` and then performs the returned `Action`. The reply goes back to the pipe thread through an `mpsc` channel with a 500 ms timeout. `quit` posts `WM_QUIT` after a short delay so the reply reaches the client.
+**Pipe.** `pipe_thread` serves the pipe named by `pipe_name()`, owned by and open to the current user only, with one thread per client, at most four at a time. `serve_client` reads one line at a time until the client closes the pipe. For each line it boxes a `PipeReq` and posts `WM_PIPE` to the hidden window. `wndproc` calls `AppHandler::on_pipe`, which calls `mb_app::handle_request` and then performs the returned `Action`. The reply goes back to the pipe thread through an `mpsc` channel with a 500 ms timeout. For `quit`, the client thread writes and flushes the reply, then posts `WM_PIPE_QUIT`, and the UI thread posts `WM_QUIT`.
 
 Other threads never touch application state. They only post messages.
 

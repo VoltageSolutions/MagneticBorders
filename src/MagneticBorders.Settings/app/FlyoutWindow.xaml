@@ -31,10 +31,12 @@
                 <Image
                     Width="40"
                     Height="40"
+                    AutomationProperties.AccessibilityView="Raw"
                     Source="ms-appx:///Assets/icon-256.png" />
                 <StackPanel Grid.Column="1" VerticalAlignment="Center">
                     <TextBlock x:Uid="AppName" Style="{StaticResource BodyStrongTextBlockStyle}" />
                     <TextBlock
+                        AutomationProperties.AutomationId="FlyoutStatus"
                         Foreground="{ThemeResource TextFillColorSecondaryBrush}"
                         Style="{StaticResource CaptionTextBlockStyle}"
                         Text="{x:Bind local:Fmt.StatusLine(ViewModel.Status), Mode=OneWay}" />
@@ -45,8 +47,10 @@
             <Grid Grid.Row="1" MinHeight="44">
                 <TextBlock x:Uid="EnabledLabel" VerticalAlignment="Center" />
                 <ToggleSwitch
+                    x:Uid="FlyoutEnabledSwitch"
                     MinWidth="0"
                     HorizontalAlignment="Right"
+                    AutomationProperties.AutomationId="FlyoutEnabled"
                     IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}"
                     IsOn="{x:Bind ViewModel.Enabled, Mode=TwoWay}"
                     OffContent=""
@@ -63,8 +67,10 @@
                         Style="{StaticResource CaptionTextBlockStyle}" />
                 </StackPanel>
                 <ToggleSwitch
+                    x:Uid="FlyoutCouplingSwitch"
                     MinWidth="0"
                     HorizontalAlignment="Right"
+                    AutomationProperties.AutomationId="FlyoutCoupling"
                     IsEnabled="{x:Bind ViewModel.FeaturesEnabled, Mode=OneWay}"
                     IsOn="{x:Bind ViewModel.CouplingEnabled, Mode=TwoWay}"
                     OffContent=""
@@ -81,8 +87,10 @@
                         Style="{StaticResource CaptionTextBlockStyle}" />
                 </StackPanel>
                 <ToggleSwitch
+                    x:Uid="FlyoutAttractionSwitch"
                     MinWidth="0"
                     HorizontalAlignment="Right"
+                    AutomationProperties.AutomationId="FlyoutAttraction"
                     IsEnabled="{x:Bind ViewModel.FeaturesEnabled, Mode=OneWay}"
                     IsOn="{x:Bind ViewModel.AttractionEnabled, Mode=TwoWay}"
                     OffContent=""
@@ -105,6 +113,7 @@
                 x:Uid="OpenSettingsButton"
                 Grid.Row="5"
                 HorizontalAlignment="Stretch"
+                AutomationProperties.AutomationId="FlyoutOpenSettings"
                 Click="OnOpenSettings" />
         </Grid>
     </Grid>

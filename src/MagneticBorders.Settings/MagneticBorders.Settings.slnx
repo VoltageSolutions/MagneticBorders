@@ -8,6 +8,7 @@
     <Project Path="app/MagneticBorders.Settings.csproj" />
   </Folder>
   <Folder Name="/tests/">
-    <Project Path="tests/MagneticBorders.Settings.Tests.csproj" />
+    <Project Path="../../tests/settings/MagneticBorders.Settings.UnitTests/MagneticBorders.Settings.UnitTests.csproj" />
+    <Project Path="../../tests/settings/MagneticBorders.Settings.IntegrationTests/MagneticBorders.Settings.IntegrationTests.csproj" />
   </Folder>
 </Solution>

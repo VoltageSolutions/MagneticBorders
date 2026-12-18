@@ -12,7 +12,11 @@ $ErrorActionPreference = 'Stop'
 function Stop-MagneticBorders {
     $pipe = $null
     try {
-        $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', 'MagneticBorders', [System.IO.Pipes.PipeDirection]::InOut)
+        # The engine's pipe for this user and session (PIPE-001).
+        $sid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+        $session = (Get-Process -Id $PID).SessionId
+        $name = "MagneticBorders-$sid-$session"
+        $pipe = New-Object System.IO.Pipes.NamedPipeClientStream('.', $name, [System.IO.Pipes.PipeDirection]::InOut)
         $pipe.Connect(1500)
         $utf8 = New-Object System.Text.UTF8Encoding($false)
         $writer = New-Object System.IO.StreamWriter($pipe, $utf8)

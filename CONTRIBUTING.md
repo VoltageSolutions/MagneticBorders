@@ -105,12 +105,15 @@ Ask for a build by writing a request file, then read the status file.
 {"id":"cpp-1","targets":["cpp"],"test":true,"publish":true}
 ```
 
-Save that as `.build/request-<name>.json`. A request can also name `steps`, `arch` (`x64` or `arm64`), and `ci`. The watcher answers in `.build/status-<name>.json` when `state` is `done`. Targets are `cpp`, `rust`, `settings`, `docs`, and `compare`. Published exes land in `artifacts/<target>/<arch>/`. To run them together, `pwsh ./build.ps1 -Stage` arranges them in `artifacts/local/<arch>/` with the same layout as a release zip, so each build finds the settings app.
+Save that as `.build/request-<name>.json`. A request can also name `steps`, `arch` (`x64` or `arm64`), `groups` (test groups for the test step), and `ci`. The watcher answers in `.build/status-<name>.json` when `state` is `done`. Targets are `cpp`, `rust`, `settings`, `application`, `docs`, and `compare`. `application` runs the Application tests, which take over the mouse for about 20 seconds, so ask for it only when the desktop is free. Published exes land in `artifacts/<target>/<arch>/`. To run them together, `pwsh ./build.ps1 -Stage` arranges them in `artifacts/local/<arch>/` with the same layout as a release zip, so each build finds the settings app.
 
 ## Tests
 
-- **Fixtures.** Tiny `.layout` files in `tests/fixtures/` describe windows, a drag, and the expected result. Every engine runs all of them.
-- **Unit tests.** They sit next to each engine's code and in `src/MagneticBorders.Settings/tests/`.
+Tests are reported in five groups: Unit, Integration, Conformance, Application, and Installer. The [Tests page](docs/how-it-works/tests.md) says what belongs in each and how to run them.
+
+- **Fixtures.** Tiny `.layout` files in `tests/fixtures/` describe windows, a drag, and the expected result. Every engine runs all of them (Conformance Tests).
+- **Unit and integration tests.** C++ in `tests/cpp/`, the settings app in `tests/settings/`, one folder or project per group. Rust's sit in the files they test.
+- **Skipped tests fail.** A test that cannot run in its environment fails with the reason instead of skipping.
 - **By hand.** Before a release, try two side-by-side windows, a FancyZones layout with gaps, a corner drag, and an elevated window, at 100 and 150 percent scaling.
 
 ## Versioning
@@ -130,6 +133,8 @@ Change it with `pwsh .github/scripts/set-version.ps1 -Version x.y.z`. It edits a
 - `main` is the latest version. Work on a feature branch.
 - Every part you changed passes `lint,build,test,coverage`: no warnings, all tests and fixtures green, and coverage at or above 40 percent. Codecov asks for 60 percent on the lines you change.
 - A behavior change lands in both engines and updates the matching spec page in `docs/spec/`.
+- A fix comes with a test that fails on the release branch without it.
+- Every manual test step in the description has an automated test in CI, or the description says why it cannot run on a runner.
 - The docs still build with `zensical build --clean --strict`.
 - If you change the UI, add screenshots to the description: each changed screen in light and dark mode.
 - Be kind. The [Code of Conduct](CODE_OF_CONDUCT.md) applies.

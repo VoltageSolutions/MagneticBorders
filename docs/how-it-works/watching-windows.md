@@ -6,13 +6,14 @@ A normal program can only see its own windows. To follow a drag in another progr
 
 Install a hook with `SetWinEventHook`, passing a range of event numbers and a callback. From then on, Windows calls the callback when one of those events happens anywhere on the desktop.
 
-Magnetic Borders uses three events.
+Magnetic Borders uses five events.
 
 | Event | Meaning |
 |---|---|
 | `EVENT_SYSTEM_MOVESIZESTART` | Someone grabbed a title bar or a border. |
 | `EVENT_OBJECT_LOCATIONCHANGE` | A window moved or changed size. |
 | `EVENT_SYSTEM_MOVESIZEEND` | They let go. |
+| `EVENT_OBJECT_SHOW`, `EVENT_OBJECT_HIDE` | A window appeared or disappeared. MB only looks for the overlays of Grab And Move (see below). |
 
 The start and end events are quiet, so MB installs one hook for that range and keeps it for the whole run. Location changes are very noisy, because every window on the desktop sends them. So MB installs that second hook only when a drag starts, limits it to the dragged window's process, and removes it at the end.
 
@@ -66,4 +67,4 @@ A C callback has no `this`. Each build therefore keeps exactly one slot (a `thre
 
 The location callback checks three things before it forwards an event: `idObject == OBJID_WINDOW`, `idChild == CHILDID_SELF`, and the window is the one being dragged. Scroll bars, carets, and child controls also send location events, and MB ignores them.
 
-If a drag never sends `MOVESIZESTART`, MB never hears about it. Grab And Move works this way, so it is left alone.
+If a drag never sends `MOVESIZESTART`, MB never hears about it. PowerToys Grab And Move works this way: it moves the window itself. While its drag lasts, it shows an overlay window over the window it moves, so MB keeps a third permanent hook, for `EVENT_OBJECT_SHOW` and `EVENT_OBJECT_HIDE`. When a window of one of Grab And Move's overlay classes shows, MB finds the window under it and watches that window's location changes. When the overlay hides, the drag is over, and with **Work with Grab And Move** on, MB snaps the window once it stops moving ([SNAP-100 to SNAP-104](../spec/magnetic-attraction.md#grab-and-move)).

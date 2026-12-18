@@ -27,6 +27,8 @@ struct Settings {
     bool attraction_screen_edges{true};
     /// Other windows are targets (`attraction.windows`).
     bool attraction_windows{true};
+    /// Windows moved or resized with PowerToys Grab And Move are put on a line when dropped (`attraction.grab_and_move`).
+    bool attraction_grab_and_move{false};
     /// Executable names (UTF-8) of apps never coupled (`excluded_apps`).
     std::vector<std::string> excluded_apps;  // UTF-8
     /// Verbose logging (`logging.verbose`).

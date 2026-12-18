@@ -44,10 +44,10 @@ VersionInfoCompany={#Publisher}
 VersionInfoProductName={#AppName}
 VersionInfoDescription={#AppName} Setup
 
-; Per user: no administrator prompt. The program shares %LOCALAPPDATA%\MagneticBorders with the settings and logs.
-; The uninstaller removes only the files it installed, so settings and logs stay.
+; Per user: no administrator prompt. The program goes in %LOCALAPPDATA%\Programs\Magnetic Borders, Windows' folder for
+; per-user programs, apart from the settings and logs in %LOCALAPPDATA%\MagneticBorders, which the engines watch.
 PrivilegesRequired=lowest
-DefaultDirName={localappdata}\MagneticBorders
+DefaultDirName={userpf}\{#AppName}
 DisableProgramGroupPage=yes
 DisableWelcomePage=yes
 DisableReadyPage=yes

@@ -29,6 +29,7 @@ nav = [
     "how-it-works/unmovable-windows.md",
     "how-it-works/notification-area-icon.md",
     "how-it-works/benchmarks.md",
+    "how-it-works/tests.md",
     { "Code tour" = [
       "how-it-works/code-tour/cpp.md",
       "how-it-works/code-tour/rust.md",

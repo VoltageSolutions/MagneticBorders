@@ -210,6 +210,7 @@ void Attraction::release(Axis& axis, ReleaseReason reason) {
     if (!axis.held) return;
     const Held h = *axis.held;
     axis.held.reset();
+    axis.released = true;
     blocked_[static_cast<std::size_t>(h.edge)].push_back(h.line);
     AttractionEvent ev;
     ev.engaged = false;
@@ -250,6 +251,8 @@ int Attraction::resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& 
         // so the edge goes free before it can be caught again.
         return 0;
     }
+    // A second pass in the update that released a line (when the other axis changed) holds nothing either.
+    if (axis.released) return 0;
     // SNAP-044: the guard starts where the window is after the breakaway and ends once the free position has moved
     // more than the pull-in distance from there.
     if (axis.guard != 0) {
@@ -274,6 +277,8 @@ int Attraction::resolve(Axis& axis, bool vertical, const Rect& ref, const Rect& 
 
 Rect Attraction::update(const Rect& free, std::uint64_t now_ms) {
     measure(free, now_ms);
+    x_.released = false;
+    y_.released = false;
     // x targets are checked against the y position the window had (held or free), y targets against the new x
     // position. When y changed, x is checked once more so a slide off a target is seen in the same update.
     int dy = 0;

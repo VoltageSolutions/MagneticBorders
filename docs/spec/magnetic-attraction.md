@@ -9,13 +9,13 @@ Magnetic Borders does not take over the drag. Windows runs the drag and keeps th
 | ID | Rule |
 |---|---|
 | SNAP-001 | Magnetic attraction must be active only when `enabled` and `attraction.enabled` are both true. |
-| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` may be handled. A first location change that leaves width and height unchanged makes it a move (RESIZE-016). Any other makes it a resize, which follows the Resizing rules (SNAP-090 to SNAP-094). |
+| SNAP-002 | Only a drag that begins with `EVENT_SYSTEM_MOVESIZESTART` may be handled, apart from a Grab And Move drag (SNAP-100). A first location change that leaves width and height unchanged makes it a move (RESIZE-016). Any other makes it a resize, which follows the Resizing rules (SNAP-090 to SNAP-094). |
 | SNAP-003 | The dragged window must be eligible under RESIZE-001 to RESIZE-006. |
 | SNAP-004 | Magnetic attraction must never read the keyboard or key state. The mouse hook sees only mouse movement and button releases, and only during a move. There is no key that turns it off during a drag: a fast move is the way past an edge. |
 
 ## Distances and speed
 
-All distances are in effective pixels and are scaled by the DPI of the dragged window's monitor, `round(value * dpi / 96)`, like RESIZE-014.
+All distances are in effective pixels and are scaled by the DPI of the dragged window's monitor, `round(value * dpi / 96)`, like RESIZE-014. This is the monitor's effective DPI, not the DPI the window reports: a DPI-unaware window reports 96 on any monitor.
 
 | ID | Rule |
 |---|---|
@@ -47,8 +47,8 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-034 | **Aligned:** the dragged window's left side must target another window's left side, and right must target right (top and bottom likewise), only when the two windows are stacked: on the other axis, the facing edges are within the pull-in distance of each other, apart or overlapping. |
 | SNAP-035 | An edge-to-edge or aligned target must stop being a target as soon as its condition no longer holds. A held edge on such a target is released, for example when the window slides off the end of the other window. |
 | SNAP-036 | Windows that overlap the dragged window must not create inner targets: no left-to-left or top-to-top target unless SNAP-034 holds. |
-| SNAP-038 | Only the visible parts of another window may attract. An edge pixel is hidden when a window above the target in the z-order covers it: a visible, not minimized, uncloaked window that is not click-through (`WS_EX_TRANSPARENT`). The dragged window never counts as covering. An edge-to-edge target needs its edge visible within the pull-in distance of the dragged window's span. An aligned target needs the edge the dragged window is stacked against visible within the pull-in distance of the dragged window's span. |
 | SNAP-037 | When several targets on one axis are within the pull-in distance, the nearest one must win. A tie must go to a window over a screen edge. |
+| SNAP-038 | Only the visible parts of another window may attract. An edge pixel is hidden when a window above the target in the z-order covers it: a visible, not minimized, uncloaked window that is not click-through (`WS_EX_TRANSPARENT`). The dragged window never counts as covering. An edge-to-edge target needs its edge visible within the pull-in distance of the dragged window's span. An aligned target needs the edge the dragged window is stacked against visible within the pull-in distance of the dragged window's span. |
 
 ## Holding and releasing
 
@@ -83,8 +83,8 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-077 | While the hook runs, each location change must be paired with the cursor position returned by the last mouse movement. Windows puts the window at that cursor position minus the grip (the cursor's offset from the window's top-left corner), so the difference is the grip. When two location changes in a row give the same grip, each axis that is not held must take it for the cursor positions that follow. Nothing is moved. |
 | SNAP-078 | When two location changes in a row show a held axis off its target, that axis must take the grip they give and the cursor must be put where Windows places the window on the target, while the hook still runs. The axis must not correct again until a location change shows the window on the target, because reports from before the correction show the old position. When the location changes stop, the window position must be read once more after 50 ms, so a window that landed off its target and stands still is still seen twice. Nothing is corrected after the button release. |
 | SNAP-079 | The grip must start from the window's frame and the cursor read together when the drag starts, before a slow window can fall behind the cursor. When the cursor cannot be read then, both must be read when the hook starts. |
-| SNAP-080 | While the cursor moves, a report may change the grip on an axis by at most half the breakaway distance, and at least 2 px, so a window that lags behind the cursor does not teach its lag. A larger change must count only when a moved window changed size (Windows rescaled it for another monitor's DPI), or, on an axis that is not held, when the cursor stood still on that axis since the report before. A held axis must never take a larger change. |
-| SNAP-081 | When two reports in a row show the window more than twice the breakaway distance (at least 16 px) off the grip, beyond the distance the cursor went since the report before, the window does not follow the cursor. A report of a moved window that changed size does not count (SNAP-080). From then on the drag must hold nothing and learn no grip: the cursor goes where the mouse sends it. |
+| SNAP-080 | While the cursor moves, a report may change the grip on an axis by at most `max(breakaway / 2, 2)` px, with the breakaway distance after DPI scaling, so a window that lags behind the cursor does not teach its lag. A larger change must count only when a moved window changed size (Windows rescaled it for another monitor's DPI), or, on an axis that is not held, when the cursor stood still on that axis since the report before. A held axis must never take a larger change. |
+| SNAP-081 | When two reports in a row show the window more than `max(2 * breakaway, 16)` px off the grip, with the breakaway distance after DPI scaling, beyond the distance the cursor went since the report before, the window does not follow the cursor. A report of a moved window that changed size does not count (SNAP-080), and neither does the report that classified the drag as a move. From then on the drag must hold nothing and learn no grip: the cursor goes where the mouse sends it. |
 | SNAP-082 | When a drag with the hook ends, and the window did not follow the cursor (SNAP-081) or an edge was held at the end, the window's final frame must be put through a new attraction, with no speed and no history, as if the drag had just reached it. When that moves the window onto a line within the pull-in distance, the window must be moved there once. A window already on its line is not moved. |
 
 ## Logging
@@ -103,9 +103,25 @@ All distances are in effective pixels and are scaled by the DPI of the dragged w
 | SNAP-093 | A line that would leave the window narrower or shorter than its minimum size, including a learned minimum (RESIZE-037), must not hold. |
 | SNAP-094 | When the pointer hook cannot be installed, a resize must not be attracted. |
 
+## Grab And Move
+
+PowerToys Grab And Move moves a window when it is dragged anywhere with Alt and the left mouse button, and resizes it from the nearest edge or corner with Alt and the right button. It moves the window itself with `SetWindowPos` every 16 ms and runs no move/size loop, so Windows sends no `EVENT_SYSTEM_MOVESIZESTART`. It places the window from its own mouse hook, not from the cursor, so the cursor hold (SNAP-070) cannot hold the window. While its drag lasts, it shows an overlay window over the window it moves: class `GrabAndMove_Overlay` for a move, `GrabAndMove_ResizeFill` and `GrabAndMove_ResizeBorder` for a resize. It hides the overlay at the button release. A button held still sends nothing at all, so a pause cannot be told from the end by the window alone.
+
+| ID | Rule |
+|---|---|
+| SNAP-100 | When `attraction.grab_and_move` is true and Magnetic attraction is active (SNAP-001), a Grab And Move drag must start when one of its overlays is shown. The dragged window must be the first visible, not minimized, uncloaked top-level window in z-order, other than an overlay, whose window rectangle or visual frame equals the overlay's rectangle, or, when none does, the first one that contains the cursor. It must be eligible (SNAP-003). The targets, the work area, and the window's minimum size are read when the drag starts. |
+| SNAP-101 | Nothing may be held or moved during a Grab And Move drag. The drag must end only when the overlay is hidden. A first hidden overlay ends it; a resize hides two. |
+| SNAP-102 | After the end, once the window has sent no location change for 50 ms, its frame must be put through a new attraction with no speed and no history, as in SNAP-082. When the window's size is the same as at the start, all four edges follow (a move). Otherwise only the edges that moved follow, at most one per axis (SNAP-090), and SNAP-093 applies. When that puts an edge on a line within the pull-in distance, the window must be moved there once. An overlay shown again over the same window before then continues the drag. |
+| SNAP-103 | A drag that begins with `EVENT_SYSTEM_MOVESIZESTART` must end a Grab And Move drag without moving anything, and no Grab And Move drag may start while it lasts. |
+| SNAP-104 | A Grab And Move drag must write `grab and move start id=<id>` when it starts, a `snap hold` line (SNAP-060) for each edge put on a line, and `grab and move end id=<id> snaps=<n>`, followed by ` dropped` when the window was moved. |
+
+Grab And Move overlays do not count as covering other windows (SNAP-038): each one stands over the window being dragged.
+
 ??? note "Edge cases"
     - A window of an elevated app, while Magnetic Borders is not elevated, does not follow the held cursor, and the move of SNAP-082 fails with access denied, which excludes the window (RESIZE-008). Such a window is not attracted. Other windows are still attracted to its edges.
 
 ## Test cases
+
+Grab And Move ignores injected input, so no automated test can drive it. The Application tests (`GrabAndMoveTests`) stand in for it with the window rig: an overlay of its window class, the window moved every 16 ms with `SetWindowPos`, a held pause, and the overlay hidden at the release. A hand test checks the real Grab And Move ([Tests](../how-it-works/tests.md#hand-tests)).
 
 The snap trap (SNAP-044): two windows leave a slot exactly as wide as the dragged window, for example two windows at the left and right thirds of the screen and a third window as wide as the middle third. Drag the third window into the slot so it snaps to both sides, then keep dragging it left or right. It must move with the mouse and leave the slot. It must never jump back into the slot or shake. A slot a few pixels wider than the window must behave the same. The unit tests `AWindowThatFitsASlotCanBeDraggedOut` (C++) and `a_window_that_fits_a_slot_can_be_dragged_out` (Rust), and their narrower-window and per-axis variants, run this case in CI.

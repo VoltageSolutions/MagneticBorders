@@ -1,0 +1,7 @@
+root = false
+
+# WindowRig.cs is also compiled at run time by PowerShell's Add-Type (tests/bench/bench.ps1), so it keeps the plain C#
+# that Add-Type accepts. The Application tests compile it as generated code: their analyzers and nullable checks
+# skip it.
+[WindowRig.cs]
+generated_code = true

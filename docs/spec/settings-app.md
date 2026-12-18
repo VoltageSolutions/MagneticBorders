@@ -12,6 +12,7 @@
 | UI-004 | The settings model, JSON load and save, the pipe client, and the view models must live in a library with no WinUI references, so they can be unit-tested. |
 | UI-005 | The app must be a single instance. A second launch must forward its arguments (`--flyout` or none) to the running instance and exit. |
 | UI-006 | The app icon must be the shared `icon.ico`. |
+| UI-007 | Every control a keyboard can reach must have an accessible name: its own visible text, the header of the settings card it sits in, or an `AutomationProperties.Name` from `Strings/en-US/Resources.resw` through `x:Uid` (L10N-002). Decorative images must be hidden from screen readers (`AutomationProperties.AccessibilityView` set to `Raw`). Controls the Application tests use must also have an `AutomationProperties.AutomationId`, which is not user-facing and is never translated. |
 
 ## Flyout (`--flyout`)
 
@@ -38,14 +39,20 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-021 | **General** must have a **Magnetic Borders** status expander showing the version and drag counts, with **Refresh** and **Quit Magnetic Borders** buttons. The Start at login description must read "Start Magnetic Borders when you sign in. Available when Magnetic Borders is installed." |
 | UI-022 | **Magnetic coupling** must have a toggle and a **Detection zone** slider from 0 to 64 px with a value label. |
 | UI-023 | The Magnetic coupling slider's helper text must read "How far apart two borders can be and still couple. 0 means they must touch." |
-| UI-024 | **Magnetic attraction** must have a toggle; **Snap to screen edges** and **Snap to other windows** toggles (`attraction.screen_edges`, `attraction.windows`); a **Style** drop-down (UI-067); and a collapsed **Fine-tune** section with a **Pull-in distance** slider from 0 to 64 px (`attraction.distance_px`), labelled Stop at the low end and Snap at the high end; a **Breakaway distance** slider from 0 to 128 px (`attraction.breakaway_px`); and a **Snapping speed** slider from 100 to 5000 px per second (`attraction.max_speed`), labelled Slow at the low end and Fast at the high end, and a **Restore defaults** card (UI-069). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
+| UI-024 | **Magnetic attraction** must have a toggle, then the **Snap to screen edges** and **Snap to other windows** toggles (UI-032 and UI-033), the **Style** drop-down (UI-067), a collapsed **Fine-tune** section (UI-034 to UI-036) with a **Restore defaults** card (UI-069), and the **Work with Grab And Move** toggle (UI-037). Each setting must carry a one-line description. The other controls must be disabled while the toggle is off. |
 | UI-025 | **Excluded apps** must list executable names, each with a **Remove** button, and a text box with an **Add** button. |
 | UI-026 | **About** must show the icon, the version, and a link to the documentation. |
 | UI-027 | Every change must save immediately, debounced by 300 ms. |
 | UI-028 | While a window is open, the app must ask Magnetic Borders for its status every 2 seconds over the pipe, and re-read `settings.json` when its write time changed. The app exits when its last window closes, so nothing polls while no window is open. |
-| UI-029 | **Quit Magnetic Borders** must send `quit`. |
+| UI-029 | **Quit Magnetic Borders** must send `quit`, then read the status every 100 ms until the engine stops answering or 2 seconds pass. |
 | UI-030 | When Magnetic Borders is not running, the status area must say "Not running" and the buttons that need it must be disabled. |
 | UI-031 | A **Troubleshooting** group after **Excluded apps** must have a **Detailed logging** toggle that saves `logging.verbose` (CFG-019) and a **Log files** card with an **Open folder** button that opens `%LOCALAPPDATA%\MagneticBorders\logs` in File Explorer, creating the folder when it does not exist. Neither depends on Enabled. |
+| UI-032 | The **Snap to screen edges** toggle must save `attraction.screen_edges`. |
+| UI-033 | The **Snap to other windows** toggle must save `attraction.windows`. |
+| UI-034 | **Fine-tune** must start collapsed. Its **Pull-in distance** slider runs from 0 to 64 px and saves `attraction.distance_px`, labelled Stop at the low end and Snap at the high end. |
+| UI-035 | The **Breakaway distance** slider in **Fine-tune** must run from 0 to 128 px and save `attraction.breakaway_px`. |
+| UI-036 | The **Snapping speed** slider in **Fine-tune** must run from 100 to 5000 px per second and save `attraction.max_speed`, labelled Slow at the low end and Fast at the high end. |
+| UI-037 | The **Work with Grab And Move** toggle must save `attraction.grab_and_move` (CFG-026). It is off by default. |
 
 ## Rules for all surfaces
 
@@ -70,7 +77,7 @@ The app classifies `settings.json` each time it reads it: missing, readable, unr
 | UI-066 | While the file is unreadable or a save has failed, the flyout must show one line under its toggles that says settings cannot be saved and points to the settings window. |
 | UI-067 | The **Style** drop-down must offer **Snap (Recommended)** (pull-in 16 px, breakaway 24 px, speed 600 px per second), **Stop at edges** (pull-in 0 px, breakaway 40 px, speed 600 px per second), and **Custom**. Choosing a preset must set all three **Fine-tune** values at once and save like any other change (UI-027). The drop-down must show the preset the three values match, or **Custom** when they match none. The style is not saved; it follows from the values. |
 | UI-068 | The app must remember the last **Fine-tune** values that matched no preset, in `attraction.custom`, so choosing a preset never loses them. Choosing **Custom** must restore them and open **Fine-tune**. With nothing remembered, choosing **Custom** must keep the current values, show **Custom**, and open **Fine-tune**. |
-| UI-069 | **Restore defaults** in Magnetic attraction must set the Snap style and both target toggles on. It must leave the Magnetic attraction toggle and the remembered custom values as they are. |
+| UI-069 | **Restore defaults** in Magnetic attraction must set the Snap style and both target toggles on. It must leave the Magnetic attraction toggle, the **Work with Grab And Move** toggle, and the remembered custom values as they are. |
 
 ## Start at login
 

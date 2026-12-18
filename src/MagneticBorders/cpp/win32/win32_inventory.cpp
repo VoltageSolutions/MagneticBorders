@@ -2,6 +2,7 @@
 #include "win32_inventory.hpp"
 
 #include <dwmapi.h>
+#include <shellscalingapi.h>
 
 #include <string>
 
@@ -22,9 +23,10 @@ struct EnumContext {
 };
 
 /// True when a window hides what is below it: visible, not minimized, not cloaked, not click-through (overlays
-/// such as the FancyZones editor), and not this process's own window (SNAP-038).
+/// such as the FancyZones editor), not a Grab And Move drag overlay, which stands over the dragged window, and not
+/// this process's own window (SNAP-038).
 bool covers(HWND h, DWORD own_pid) {
-    if (!IsWindowVisible(h) || IsIconic(h)) return false;
+    if (!IsWindowVisible(h) || IsIconic(h) || is_tool_overlay(h)) return false;
     DWORD cloaked = 0;
     if (SUCCEEDED(DwmGetWindowAttribute(h, DWMWA_CLOAKED, &cloaked, sizeof(cloaked))) && cloaked)
         return false;
@@ -112,6 +114,12 @@ BOOL CALLBACK enum_proc(HWND h, LPARAM lp) {
 
 }  // namespace
 
+UINT monitor_dpi(HMONITOR monitor) {
+    UINT dpi_x = 0;
+    UINT dpi_y = 0;
+    return SUCCEEDED(GetDpiForMonitor(monitor, MDT_EFFECTIVE_DPI, &dpi_x, &dpi_y)) ? dpi_x : 0;
+}
+
 Snapshot Win32Inventory::snapshot(WindowId dragged) {
     Snapshot snap;
     const HWND dh = to_hwnd(dragged);
@@ -122,7 +130,9 @@ Snapshot Win32Inventory::snapshot(WindowId dragged) {
         snap.work_area = {mi.rcWork.left, mi.rcWork.top, mi.rcWork.right, mi.rcWork.bottom};
     }
     EnumDisplayMonitors(nullptr, nullptr, monitor_proc, reinterpret_cast<LPARAM>(&snap.work_areas));
-    const UINT dpi = GetDpiForWindow(dh);
+    // The monitor's DPI, not the window's: a DPI-unaware or system-aware window reports 96 or the system DPI
+    // wherever it is, while distances are scaled for the monitor it is on (RESIZE-014, SNAP-010).
+    const UINT dpi = dpi_ ? dpi_(mon) : 0;
     snap.dpi_scale = dpi ? dpi / 96.0 : 1.0;
 
     EnumContext ctx{&registry_,   mon, GetCurrentProcessId(), &snap.windows, &snap.stack,

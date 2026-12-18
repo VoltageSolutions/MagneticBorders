@@ -85,13 +85,13 @@ pwsh tests/bench/bench.ps1 -Runs 3 -Warmups 0 -Scenarios slow
 
 For the length of the run, the harness replaces `%LOCALAPPDATA%\MagneticBorders\settings.json` with the default settings and puts the original back at the end. Pass `-KeepSettings` to leave the file alone.
 
-Run the harness with `pwsh tests/bench/bench.ps1`, as above, so each run starts a new PowerShell session. A session keeps the rig (`BenchRig.cs`) it compiled first, so the harness stops with an error when that file changed since then.
+Run the harness with `pwsh tests/bench/bench.ps1`, as above, so each run starts a new PowerShell session. A session keeps the rig (`tests/common/WindowRig.cs`) it compiled first, so the harness stops with an error when that file changed since then.
 
 Results go to `artifacts/bench/`: `results.json` has every run and every metric, and `summary.md` has the table.
 
 ### On a virtual machine or a second PC
 
-A second PC is a good second opinion, and a virtual machine is useful for repeatable runs, with caveats. Use a signed-in, unlocked desktop session. A locked session or a disconnected remote desktop session has no input desktop, and the harness falls back to simulated drags or, when it cannot create windows, reports `skipped: no interactive desktop`. Give the machine at least two cores and run it at 100 percent display scaling. Copy `tests/bench/`, `tests/bench/compare.ps1`, and the two published engine folders (`cpp` and `rust`), then pass the exe paths with `-CppExe` and `-RustExe`. PowerShell 7 is the only requirement. There are no packages to install.
+A second PC is a good second opinion, and a virtual machine is useful for repeatable runs, with caveats. Use a signed-in, unlocked desktop session. A locked session or a disconnected remote desktop session has no input desktop, and the harness falls back to simulated drags or, when it cannot create windows, reports `skipped: no interactive desktop`. Give the machine at least two cores and run it at 100 percent display scaling. Copy `tests/bench/`, `tests/common/WindowRig.cs` (to `tests/common/`), and the two published engine folders (`cpp` and `rust`), then pass the exe paths with `-CppExe` and `-RustExe`. PowerShell 7 is the only requirement. There are no packages to install.
 
 ## Run it in GitHub Actions
 

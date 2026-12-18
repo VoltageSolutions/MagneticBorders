@@ -49,18 +49,18 @@ public interface ISettingsStore
 /// <summary>
 /// Loads and atomically saves settings.json (default %LOCALAPPDATA%\MagneticBorders\settings.json), preserving
 /// keys this app does not know about and never writing over a file it cannot read. Save and ResetToDefaults are
-/// serialized with a lock, so they are safe from the UI thread and the debounce timer thread. Readers (the
+/// serialized with a lock, so they are safe to call from any thread. Readers (the
 /// engines) never see a partial file.
 /// </summary>
 public sealed class SettingsStore : ISettingsStore
 {
     /// <summary>Indented JSON output so the file stays readable and diff-friendly.</summary>
     private static readonly JsonSerializerOptions Pretty = new() { WriteIndented = true };
-    /// <summary>Comments and trailing commas are accepted, as the engines accept them.</summary>
-    private static readonly JsonDocumentOptions Lenient = new()
+    /// <summary>Strict JSON, as the engines read it: a comment or a trailing comma makes the file unreadable (CFG-001).</summary>
+    private static readonly JsonDocumentOptions Strict = new()
     {
-        CommentHandling = JsonCommentHandling.Skip,
-        AllowTrailingCommas = true,
+        CommentHandling = JsonCommentHandling.Disallow,
+        AllowTrailingCommas = false,
     };
     /// <summary>Serializes concurrent saves.</summary>
     private readonly object _gate = new();
@@ -152,7 +152,7 @@ public sealed class SettingsStore : ISettingsStore
             if (!File.Exists(Path)) return (null, SettingsFileState.Missing, null);
             using var fs = new FileStream(Path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
             if (fs.Length == 0) return (null, SettingsFileState.Unreadable, "The file is empty.");
-            if (JsonNode.Parse(fs, documentOptions: Lenient) is not JsonObject root)
+            if (JsonNode.Parse(fs, documentOptions: Strict) is not JsonObject root)
                 return (null, SettingsFileState.Unreadable, "The file is not a JSON object.");
             var state = AppSettings.SchemaOf(root) is > AppSettings.Schema ? SettingsFileState.Newer : SettingsFileState.Readable;
             return (root, state, null);

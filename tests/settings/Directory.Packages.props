@@ -1,0 +1,4 @@
+<Project>
+  <!-- The settings app's package versions (src/MagneticBorders.Settings) apply to its tests here too. -->
+  <Import Project="..\..\src\MagneticBorders.Settings\Directory.Packages.props" />
+</Project>

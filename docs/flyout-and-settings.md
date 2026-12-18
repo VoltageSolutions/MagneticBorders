@@ -28,6 +28,7 @@ Right-click the tray icon and choose **Settings…** or press **Open settings** 
 | Breakaway distance (Fine-tune) | How far past an edge you must move to pull the window free, from 0 to 128 pixels. The default is 24. |
 | Snapping speed (Fine-tune) | Windows moving faster than this pass edges without snapping, from 100 to 5000 pixels per second. The default is 600. |
 | Restore defaults (Fine-tune) | Puts Magnetic attraction back to Snap (Recommended), the default speed, and snapping to screen edges and other windows. |
+| Work with Grab And Move | Snaps a window you move or resize with PowerToys Grab And Move when you let go near an edge. Off by default. |
 | Excluded apps | Programs Magnetic Borders leaves alone. |
 
 !!! example "GIF: scrolling through the settings window"
