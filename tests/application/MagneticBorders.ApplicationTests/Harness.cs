@@ -80,8 +80,9 @@ internal sealed class Engine : IDisposable
     }
 
     /// <summary>
-    /// Starts the published engine without administrator rights, from a test that has them: <c>runas /trustlevel</c>
-    /// gives it a basic user token, whose Administrators group is deny-only. Waits until its pipe answers.
+    /// Starts the published engine without administrator rights, from a test that has them, with the token Windows
+    /// gives an administrator's apps when they are not elevated (<see cref="NativeMethods.StartWithoutElevation"/>).
+    /// Waits until its pipe answers.
     /// </summary>
     public static Engine StartWithoutElevation(string name)
     {
@@ -91,27 +92,7 @@ internal sealed class Engine : IDisposable
         {
             throw new FileNotFoundException($"{exe} is missing. Publish it first: ./build.ps1 -Target {name} -Steps restore,build,publish", exe);
         }
-        var info = new ProcessStartInfo("runas.exe") { UseShellExecute = false, CreateNoWindow = true, WorkingDirectory = Path.GetDirectoryName(exe) };
-        info.ArgumentList.Add("/trustlevel:0x20000");
-        info.ArgumentList.Add(exe);
-        using (var runas = Process.Start(info) ?? throw new InvalidOperationException("runas did not start"))
-        {
-            if (!runas.WaitForExit(10000)) { runas.Kill(); throw new TimeoutException("runas did not exit within 10 seconds."); }
-        }
-        var clock = Stopwatch.StartNew();
-        while (clock.Elapsed < TimeSpan.FromSeconds(10))
-        {
-            foreach (var p in Process.GetProcessesByName(Path.GetFileNameWithoutExtension(exe)))
-            {
-                string? path;
-                try { path = p.MainModule?.FileName; }
-                catch (System.ComponentModel.Win32Exception) { path = null; }
-                if (string.Equals(path, exe, StringComparison.OrdinalIgnoreCase)) { return WaitUntilItAnswers(name, p); }
-                p.Dispose();
-            }
-            Thread.Sleep(100);
-        }
-        throw new TimeoutException($"runas did not start the {name} engine within 10 seconds.");
+        return WaitUntilItAnswers(name, Process.GetProcessById(NativeMethods.StartWithoutElevation(exe)));
     }
 
     private static Engine WaitUntilItAnswers(string name, Process process)

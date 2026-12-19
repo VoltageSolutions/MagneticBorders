@@ -21,6 +21,108 @@ internal static class NativeMethods
     [return: MarshalAs(UnmanagedType.Bool)]
     private static extern bool CloseHandle(IntPtr handle);
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct SidAndAttributes
+    {
+        public IntPtr Sid;
+        public uint Attributes;
+    }
+
+    [StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
+    private struct StartupInfo
+    {
+        public int Cb;
+        public string? Reserved;
+        public string? Desktop;
+        public string? Title;
+        public int X, Y, XSize, YSize, XCountChars, YCountChars, FillAttribute, Flags;
+        public short ShowWindow, Reserved2;
+        public IntPtr Reserved2Ptr, StdInput, StdOutput, StdError;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct ProcessInformation
+    {
+        public IntPtr Process, Thread;
+        public int ProcessId, ThreadId;
+    }
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr GetCurrentProcess();
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateRestrictedToken(IntPtr existing, uint flags, uint disableCount, SidAndAttributes[]? sidsToDisable,
+        uint deleteCount, IntPtr privilegesToDelete, uint restrictCount, IntPtr sidsToRestrict, out IntPtr newToken);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool ConvertStringSidToSidW(string sid, out IntPtr result);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetTokenInformation(IntPtr token, int infoClass, ref SidAndAttributes info, int length);
+
+    [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CreateProcessAsUserW(IntPtr token, string application, IntPtr commandLine, IntPtr processAttributes,
+        IntPtr threadAttributes, [MarshalAs(UnmanagedType.Bool)] bool inherit, uint flags, IntPtr environment, string directory,
+        ref StartupInfo startup, out ProcessInformation info);
+
+    [DllImport("kernel32.dll")]
+    private static extern IntPtr LocalFree(IntPtr memory);
+
+    [DllImport("advapi32.dll")]
+    private static extern int GetLengthSid(IntPtr sid);
+
+    /// <summary>
+    /// Starts <paramref name="exe"/> the way Windows starts an app for an administrator without elevation: a filtered
+    /// (LUA) copy of this process's token with the Administrators group deny-only, the most privileges removed, and
+    /// medium integrity. Returns the process id. Throws Win32Exception when Windows refuses.
+    /// </summary>
+    public static int StartWithoutElevation(string exe)
+    {
+        const uint TokenAll = 0x000F01FF;
+        const uint DisableMaxPrivilege = 0x1, LuaToken = 0x4;
+        const int TokenIntegrityLevel = 25;
+        const uint GroupIntegrity = 0x20;
+        if (!OpenProcessToken(GetCurrentProcess(), TokenAll, out var token)) { throw new System.ComponentModel.Win32Exception(); }
+        IntPtr admins = IntPtr.Zero, medium = IntPtr.Zero, filtered = IntPtr.Zero;
+        try
+        {
+            if (!ConvertStringSidToSidW("S-1-5-32-544", out admins) || !ConvertStringSidToSidW("S-1-16-8192", out medium))
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
+            var disable = new[] { new SidAndAttributes { Sid = admins } };
+            if (!CreateRestrictedToken(token, DisableMaxPrivilege | LuaToken, 1, disable, 0, IntPtr.Zero, 0, IntPtr.Zero, out filtered))
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
+            var label = new SidAndAttributes { Sid = medium, Attributes = GroupIntegrity };
+            if (!SetTokenInformation(filtered, TokenIntegrityLevel, ref label, Marshal.SizeOf<SidAndAttributes>() + GetLengthSid(medium)))
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
+            var startup = new StartupInfo { Cb = Marshal.SizeOf<StartupInfo>() };
+            if (!CreateProcessAsUserW(filtered, exe, IntPtr.Zero, IntPtr.Zero, IntPtr.Zero, false, 0,
+                IntPtr.Zero, Path.GetDirectoryName(exe)!, ref startup, out var info))
+            {
+                throw new System.ComponentModel.Win32Exception();
+            }
+            CloseHandle(info.Thread);
+            CloseHandle(info.Process);
+            return info.ProcessId;
+        }
+        finally
+        {
+            if (filtered != IntPtr.Zero) { CloseHandle(filtered); }
+            if (admins != IntPtr.Zero) { LocalFree(admins); }
+            if (medium != IntPtr.Zero) { LocalFree(medium); }
+            CloseHandle(token);
+        }
+    }
+
     /// <summary>Whether <paramref name="process"/> runs elevated (TokenElevation), or null when its token cannot be read.</summary>
     public static bool? IsElevated(System.Diagnostics.Process process)
     {
