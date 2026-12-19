@@ -1,0 +1,11 @@
+# Magnetic attraction at the release: a window dropped within the pull-in distance of a line, but
+# moving too fast to snap during the drag, is put on the line when it is dropped (SNAP-082).
+workarea 0,0 3440x1440
+win A 0,0 1280x1440
+win B 1500,200 800x600
+move B
+step 0  1500,200 800x600 -> 1500,200 800x600
+step 16 1400,200 800x600 -> 1400,200 800x600
+step 32 1300,200 800x600 -> 1300,200 800x600
+step 48 1290,200 800x600 -> 1290,200 800x600    # 10 px away at about 4400 px/s: no snap
+drop -> 1280,200 800x600

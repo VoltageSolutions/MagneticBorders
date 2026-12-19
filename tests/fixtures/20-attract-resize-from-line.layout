@@ -1,0 +1,10 @@
+# Magnetic attraction while resizing: an edge that starts on a line can be dragged off it. The
+# line holds again only after the edge has moved more than 16 px from it (SNAP-092).
+workarea 0,0 3440x1440
+win A 0,0 1280x1440
+win B 1280,200 800x600
+resize B left
+step 0   1280,200 800x600 -> 1280,200 800x600   # starts on A's right edge
+step 50  1290,200 790x600 -> 1290,200 790x600   # 10 px off the line: not held
+step 100 1300,200 780x600 -> 1300,200 780x600   # 20 px off the line
+step 150 1290,200 790x600 -> 1280,200 800x600   # back within 16 px: snaps

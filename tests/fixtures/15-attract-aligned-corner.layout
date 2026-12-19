@@ -1,0 +1,10 @@
+# Magnetic attraction: a window moved up under another one snaps on both axes at once: its top
+# edge to the other window's bottom edge (edge to edge), and its left edge to the other window's
+# left edge (aligned), because the two windows are stacked (SNAP-021, SNAP-033, SNAP-034).
+workarea 0,0 3440x1440
+win A 1000,0 800x400
+win B 1010,420 800x400
+move B
+step 0  1010,420 800x400 -> 1010,420 800x400    # 20 px below A: not stacked, so no aligned target
+step 50 1008,410 800x400 -> 1000,400 800x400    # 10 px below A: stacked; both axes snap
+step 100 1004,412 800x400 -> 1000,400 800x400   # held in the corner

@@ -1,0 +1,12 @@
+# Magnetic attraction: a window moved toward another one snaps edge to edge once within the
+# pull-in distance (16 px), then slides along the edge (SNAP-020, SNAP-022, SNAP-033, SNAP-040).
+workarea 0,0 3440x1440
+win A 0,0 1280x1440
+win B 1340,200 800x600
+move B
+step 0   1340,200 800x600 -> 1340,200 800x600   # 60 px away
+step 50  1320,200 800x600 -> 1320,200 800x600   # 40 px away
+step 100 1300,200 800x600 -> 1300,200 800x600   # 20 px away: still outside the pull-in distance
+step 150 1290,200 800x600 -> 1280,200 800x600   # 10 px away: snaps onto A's right edge
+step 200 1285,210 800x600 -> 1280,210 800x600   # held on the line, sliding down
+step 250 1275,220 800x600 -> 1280,220 800x600   # 5 px past the line: still held

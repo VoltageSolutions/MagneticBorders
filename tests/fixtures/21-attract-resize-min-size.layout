@@ -1,0 +1,10 @@
+# Magnetic attraction while resizing: a line that would leave the window below its minimum width
+# does not hold. Snapping B's left edge to C's right edge at 1600 would leave B 500 px wide, below
+# its 505 px minimum (SNAP-093).
+workarea 0,0 3440x1440
+win C 1400,250 200x100
+win B 1300,200 800x600 min 505x1
+resize B left
+step 0    1300,200 800x600 -> 1300,200 800x600
+step 500  1450,200 650x600 -> 1450,200 650x600
+step 1000 1590,200 510x600 -> 1590,200 510x600  # 10 px from C's right edge: no snap

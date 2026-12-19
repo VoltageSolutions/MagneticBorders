@@ -1,0 +1,10 @@
+# Magnetic attraction: a side of the work area is a target for the same side of the window
+# (SNAP-030).
+workarea 0,0 3440x1392
+win B 40,500 800x600
+move B
+step 0   40,500 800x600 -> 40,500 800x600
+step 50  30,500 800x600 -> 30,500 800x600
+step 100 20,500 800x600 -> 20,500 800x600
+step 150 10,500 800x600 -> 0,500 800x600        # 10 px from the left side: snaps
+step 1000 10,790 800x600 -> 0,792 800x600       # held on the left side, and the bottom snaps at 1392

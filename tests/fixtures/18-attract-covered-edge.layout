@@ -1,0 +1,12 @@
+# Magnetic attraction: only the visible part of a window's edge attracts. C is above A and covers
+# A's right edge from the top down to y=700. B's span (and 16 px around it) has to reach below
+# y=700 before A's edge can hold it (SNAP-038). Windows are listed in z-order, top first.
+workarea 0,0 3440x1440
+win C 1150,0 260x700
+win A 0,0 1280x1440
+win B 1300,100 500x500
+move B
+step 0    1300,100 500x500 -> 1300,100 500x500
+step 50   1290,100 500x500 -> 1290,100 500x500  # 10 px from A's edge, but that part is covered
+step 100  1285,100 500x500 -> 1285,100 500x500
+step 1000 1285,295 500x500 -> 1280,295 500x500  # B's span reaches the visible part below y=700: snaps

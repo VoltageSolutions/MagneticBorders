@@ -1,0 +1,15 @@
+# Magnetic attraction: a held edge breaks away more than 24 px past the line, and the guard keeps
+# it from snapping back until the window has moved more than 16 px from where it was in the first
+# update after the breakaway (SNAP-011, SNAP-041, SNAP-042, SNAP-044).
+workarea 0,0 3440x1440
+win A 0,0 1280x1440
+win B 1290,200 800x600
+move B
+step 0   1290,200 800x600 -> 1280,200 800x600   # starts 10 px away at speed 0: snaps
+step 50  1270,200 800x600 -> 1280,200 800x600   # 10 px past: held
+step 100 1257,200 800x600 -> 1280,200 800x600   # 23 px past: held
+step 150 1255,200 800x600 -> 1255,200 800x600   # 25 px past: breaks away
+step 200 1262,200 800x600 -> 1262,200 800x600   # the first update after the breakaway, 18 px from the line
+step 250 1270,200 800x600 -> 1270,200 800x600   # 10 px from the line, but only 8 px from 1262
+step 300 1275,200 800x600 -> 1275,200 800x600   # 13 px from 1262: still guarded
+step 350 1279,200 800x600 -> 1280,200 800x600   # 17 px from 1262: snaps again

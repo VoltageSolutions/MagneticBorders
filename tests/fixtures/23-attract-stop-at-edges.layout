@@ -1,0 +1,13 @@
+# Magnetic attraction with a pull-in distance of 0 (the Stop at edges style): nothing snaps from a
+# distance, an edge stops where it reaches a line, and it breaks away past 40 px (SNAP-010,
+# SNAP-045).
+attraction distance 0 breakaway 40 speed 600
+workarea 0,0 3440x1440
+win A 0,0 1280x1440
+win B 1300,200 800x600
+move B
+step 0   1300,200 800x600 -> 1300,200 800x600
+step 50  1290,200 800x600 -> 1290,200 800x600   # 10 px away: no snap from a distance
+step 100 1275,200 800x600 -> 1280,200 800x600   # reaches the line: stops on it
+step 150 1260,200 800x600 -> 1280,200 800x600   # 20 px past: held
+step 200 1235,200 800x600 -> 1235,200 800x600   # 45 px past: breaks away

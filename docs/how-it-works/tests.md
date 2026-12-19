@@ -12,7 +12,7 @@ Magnetic Borders reports its tests by kind, not by part. Each kind is a test gro
 | Application Tests | The published executables start and work as a user would see them, with real windows, real mouse input, and UI Automation. | `tests/application/MagneticBorders.ApplicationTests` (all of it on x64, the settings window tests on ARM64), and the settings app smoke test (`tests/smoke/smoke-settings.ps1`), on x64 and ARM64 |
 | Installer Tests | The installers install, upgrade, and uninstall. | `tests/installer/installer-smoke.ps1`, on x64 and ARM64, one case per check |
 
-The fixtures in Conformance Tests cover resize coupling: one edge of one window dragged, and the final frames. The format is in [Fixtures](../spec/fixtures.md).
+The fixtures in Conformance Tests cover resize coupling (one edge of one window dragged, and the final frames) and the geometry of Magnetic attraction (a window moved or resized step by step, and where it is held after each step). The format is in [Fixtures](../spec/fixtures.md).
 
 ## Application tests
 

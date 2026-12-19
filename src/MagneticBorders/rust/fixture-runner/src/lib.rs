@@ -1,6 +1,8 @@
 //! Test tooling (`mb-fixtures`): parses `.layout` fixtures and runs them over the pure domain (`mb-core`).
 //! Used by the `fixture-runner` binary and the integration test over `tests/fixtures`.
-use mb_core::{build_seam, propagate, Config, Edge, Rect, WinInfo};
+use mb_core::{
+    build_seam, make_target, propagate, screen_side_targets, Attraction, AttractionConfig, Config, Edge, Rect, WinInfo,
+};
 use std::fmt::Write;
 use std::path::Path;
 
@@ -24,7 +26,28 @@ fn perr<T>(m: impl Into<String>) -> Result<T> {
     Err(FixtureError::Parse(m.into()))
 }
 
-/// One parsed `.layout` test case: windows, one drag, and the expected result.
+/// One step of an attraction fixture: the time, where Windows puts the window, and where the attraction holds it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Step {
+    /// Milliseconds since the drag started.
+    pub t: u64,
+    /// The free frame: where Windows puts the window.
+    pub free: Rect,
+    /// The expected held frame.
+    pub held: Rect,
+}
+
+/// The move or resize of an attraction fixture.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Attract {
+    /// Index of the moved or resized window.
+    pub window: usize,
+    /// The grabbed edges of a resize, indexed by `Edge`; `None` for a move.
+    pub resize: Option<[bool; 4]>,
+}
+
+/// One parsed `.layout` test case: windows, then either a coupling drag or an attraction move or resize, and the
+/// expected result.
 pub struct Fixture {
     /// Coupling tolerance (default 12).
     pub tolerance: i32,
@@ -40,6 +63,45 @@ pub struct Fixture {
     pub expects: Vec<(usize, Rect)>,
     /// Expected final position of the dragged edge.
     pub expect_clamp: Option<i32>,
+    /// Attraction tunables from the `attraction` line (defaults otherwise).
+    pub attraction: AttractionConfig,
+    /// The move or resize of an attraction fixture.
+    pub attract: Option<Attract>,
+    /// The steps of an attraction fixture, in order.
+    pub steps: Vec<Step>,
+    /// The expected frame of the release snap.
+    pub drop: Option<Rect>,
+}
+
+/// The result of an attraction fixture: the held frame after each step, and the release snap.
+#[derive(Debug, PartialEq, Eq)]
+pub struct AttractOutcome {
+    /// The held frame after each step.
+    pub held: Vec<Rect>,
+    /// Where the release snap puts the window, when the fixture has a `drop` line.
+    pub dropped: Option<Rect>,
+}
+
+fn edge(e: &str) -> Result<Edge> {
+    match e {
+        "left" => Ok(Edge::Left),
+        "right" => Ok(Edge::Right),
+        "top" => Ok(Edge::Top),
+        "bottom" => Ok(Edge::Bottom),
+        _ => perr(format!("bad edge {e}")),
+    }
+}
+
+fn switch(v: &str) -> Result<bool> {
+    match v {
+        "on" => Ok(true),
+        "off" => Ok(false),
+        _ => perr(format!("expected 'on' or 'off', got {v}")),
+    }
+}
+
+fn number<T: std::str::FromStr>(v: &str) -> Result<T> {
+    v.parse().map_err(|_| FixtureError::Parse(format!("bad number '{v}'")))
 }
 
 fn pair(s: &str, sep: char) -> Result<(i32, i32)> {
@@ -70,6 +132,10 @@ impl Fixture {
             drag: None,
             expects: vec![],
             expect_clamp: None,
+            attraction: AttractionConfig::default(),
+            attract: None,
+            steps: vec![],
+            drop: None,
         };
         for line in text.lines() {
             let line = line.split('#').next().unwrap_or("");
@@ -89,16 +155,34 @@ impl Fixture {
                     f.windows.push(WinInfo { id: f.windows.len() as u64, frame: fr, min_w, min_h });
                 }
                 ["drag", n, e, d] => {
-                    let edge = match *e {
-                        "left" => Edge::Left,
-                        "right" => Edge::Right,
-                        "top" => Edge::Top,
-                        "bottom" => Edge::Bottom,
-                        _ => return perr(format!("bad edge {e}")),
-                    };
+                    let edge = edge(e)?;
                     let delta = d.parse().map_err(|_| FixtureError::Parse(format!("bad delta {d}")))?;
                     f.drag = Some((f.idx(n)?, edge, delta));
                 }
+                ["attraction", settings @ ..] if !settings.is_empty() && settings.len() % 2 == 0 => {
+                    for kv in settings.chunks(2) {
+                        match kv {
+                            ["distance", v] => f.attraction.pull_in = number(v)?,
+                            ["breakaway", v] => f.attraction.breakaway = number(v)?,
+                            ["speed", v] => f.attraction.max_speed = f64::from(number::<i32>(v)?),
+                            ["screen", v] => f.attraction.screen_edges = switch(v)?,
+                            ["windows", v] => f.attraction.windows = switch(v)?,
+                            _ => return perr(format!("bad attraction setting in: {line}")),
+                        }
+                    }
+                }
+                ["move", n] => f.attract = Some(Attract { window: f.idx(n)?, resize: None }),
+                ["resize", n, edges @ ..] if (1..=2).contains(&edges.len()) => {
+                    let mut grabbed = [false; 4];
+                    for e in edges {
+                        grabbed[edge(e)? as usize] = true;
+                    }
+                    f.attract = Some(Attract { window: f.idx(n)?, resize: Some(grabbed) });
+                }
+                ["step", t, p, s, "->", hp, hs] => {
+                    f.steps.push(Step { t: number(t)?, free: rect(p, s)?, held: rect(hp, hs)? });
+                }
+                ["drop", "->", p, s] => f.drop = Some(rect(p, s)?),
                 ["expect", "clamp", v] => {
                     f.expect_clamp = Some(v.parse().map_err(|_| FixtureError::Parse("clamp".into()))?);
                 }
@@ -109,15 +193,74 @@ impl Fixture {
                 _ => return perr(format!("unrecognised line: {line}")),
             }
         }
-        if f.drag.is_none() {
-            return perr("no drag line");
+        if f.drag.is_some() == f.attract.is_some() {
+            return perr("a fixture needs either a drag line or a move or resize line");
+        }
+        if f.attract.is_some() && f.steps.is_empty() {
+            return perr("an attraction fixture needs a step line");
+        }
+        if f.drop.is_some() && f.attract.is_some_and(|a| a.resize.is_some()) {
+            return perr("a drop line goes with a move, not a resize");
+        }
+        if f.attract.is_none() && (!f.steps.is_empty() || f.drop.is_some()) {
+            return perr("step and drop lines go with a move or resize line");
         }
         Ok(f)
     }
 
-    /// Returns final frames (by window index) and the final dragged-edge position.
+    /// An attraction like the drag controller builds at the start (SNAP-030 to SNAP-038, SNAP-090 to SNAP-093): the
+    /// other windows as targets, each partly covered by the windows listed before it (z-order, top first), and the
+    /// sides of the work area.
+    fn start_attraction(&self, a: Attract) -> Attraction {
+        let moved = &self.windows[a.window];
+        let mut cfg = self.attraction;
+        if let Some(edges) = a.resize {
+            cfg.edges = edges;
+            cfg.min_w = moved.min_w;
+            cfg.min_h = moved.min_h;
+        }
+        let targets = self
+            .windows
+            .iter()
+            .enumerate()
+            .filter(|&(i, _)| i != a.window)
+            .map(|(i, w)| {
+                let above: Vec<Rect> = self.windows[..i]
+                    .iter()
+                    .enumerate()
+                    .filter(|&(j, _)| j != a.window)
+                    .map(|(_, o)| o.frame)
+                    .collect();
+                make_target(&w.frame, &above)
+            })
+            .collect();
+        let sides = screen_side_targets(&self.work_area, &[self.work_area]);
+        let mut attraction = Attraction::new(cfg, targets, self.work_area, sides);
+        if a.resize.is_some() {
+            attraction.block_start(&moved.frame); // SNAP-092
+        }
+        attraction
+    }
+
+    /// Attraction fixtures: puts every step through one attraction, and the last free frame through a new one for
+    /// `drop` (SNAP-082). `None` for a coupling fixture.
+    pub fn run_attraction(&self) -> Option<AttractOutcome> {
+        let a = self.attract?;
+        let mut attraction = self.start_attraction(a);
+        let held = self.steps.iter().map(|s| attraction.update(&s.free, s.t)).collect();
+        let dropped = self.drop.and_then(|_| {
+            let last = self.steps.last()?;
+            Some(self.start_attraction(a).update(&last.free, last.t))
+        });
+        Some(AttractOutcome { held, dropped })
+    }
+
+    /// Coupling fixtures: returns final frames (by window index) and the final dragged-edge position. An attraction
+    /// fixture returns the start frames and 0.
     pub fn run(&self) -> (Vec<Rect>, i32) {
-        let (di, edge, delta) = self.drag.unwrap();
+        let Some((di, edge, delta)) = self.drag else {
+            return (self.windows.iter().map(|w| w.frame).collect(), 0);
+        };
         let mut out: Vec<Rect> = self.windows.iter().map(|w| w.frame).collect();
         let x = self.windows[di].frame.get(edge);
         let cfg = Config { coupling_tolerance: self.tolerance };
@@ -135,8 +278,19 @@ impl Fixture {
         (out, pos)
     }
 
-    /// Runs the fixture and compares against the `expect` lines.
+    /// Runs the fixture and compares against the `expect` lines, or the `step` and `drop` lines.
     pub fn check(&self) -> Result<()> {
+        if let Some(o) = self.run_attraction() {
+            for (s, got) in self.steps.iter().zip(&o.held) {
+                if *got != s.held {
+                    return Err(FixtureError::Mismatch(format!("step {}: got {got:?} want {:?}", s.t, s.held)));
+                }
+            }
+            if self.drop.is_some() && o.dropped != self.drop {
+                return Err(FixtureError::Mismatch(format!("drop: got {:?} want {:?}", o.dropped, self.drop)));
+            }
+            return Ok(());
+        }
         let (out, pos) = self.run();
         for (i, w) in self.windows.iter().enumerate() {
             let want = self.expects.iter().find(|(e, _)| *e == i).map_or(w.frame, |(_, r)| *r);
@@ -152,8 +306,20 @@ impl Fixture {
         Ok(())
     }
 
-    /// `id x,y WxH` lines sorted by id (name).
+    /// `id x,y WxH` lines sorted by id (name) for a coupling fixture; `step t x,y WxH` lines and a `drop x,y WxH`
+    /// line for an attraction fixture.
     pub fn print(&self) -> String {
+        let line = |r: &Rect| format!("{},{} {}x{}", r.l, r.t, r.width(), r.height());
+        if let Some(o) = self.run_attraction() {
+            let mut out = String::new();
+            for (s, r) in self.steps.iter().zip(&o.held) {
+                let _ = writeln!(out, "step {} {}", s.t, line(r));
+            }
+            if let Some(r) = o.dropped {
+                let _ = writeln!(out, "drop {}", line(&r));
+            }
+            return out;
+        }
         let (out, _) = self.run();
         let mut rows: Vec<(String, Rect)> = self.names.iter().cloned().zip(out).collect();
         rows.sort_by(|a, b| a.0.cmp(&b.0));
@@ -256,6 +422,84 @@ mod tests {
             "frobnicate\n",
         ] {
             assert!(matches!(Fixture::parse(text), Err(FixtureError::Parse(_))), "accepted: {text:?}");
+        }
+    }
+
+    const ATTRACT: &str = "workarea 0,0 3440x1440\nwin a 0,0 1280x1440\nwin b 1340,200 800x600\n";
+
+    #[test]
+    fn parse_reads_attraction_directives() {
+        let f = Fixture::parse(&format!(
+            "attraction distance 8 breakaway 30 speed 900 screen off windows off\n{ATTRACT}resize b left top\n\
+             step 0 1340,200 800x600 -> 1340,200 800x600\n"
+        ))
+        .unwrap();
+        let c = f.attraction;
+        assert_eq!((c.pull_in, c.breakaway, c.max_speed, c.screen_edges, c.windows), (8, 30, 900.0, false, false));
+        let mut grabbed = [false; 4];
+        grabbed[Edge::Left as usize] = true;
+        grabbed[Edge::Top as usize] = true;
+        assert_eq!(f.attract, Some(Attract { window: 1, resize: Some(grabbed) }));
+        assert_eq!(f.steps.len(), 1);
+        assert_eq!(f.drop, None);
+    }
+
+    #[test]
+    fn a_move_snaps_holds_and_drops() {
+        let f = Fixture::parse(&format!(
+            "{ATTRACT}move b\nstep 0 1340,200 800x600 -> 1340,200 800x600\n\
+             step 500 1290,200 800x600 -> 1280,200 800x600\nstep 550 1290,210 800x600 -> 1280,210 800x600\n\
+             drop -> 1280,210 800x600\n"
+        ))
+        .unwrap();
+        assert!(f.check().is_ok());
+        assert_eq!(
+            f.print(),
+            "step 0 1340,200 800x600\nstep 500 1280,200 800x600\nstep 550 1280,210 800x600\ndrop 1280,210 800x600\n"
+        );
+        assert_eq!(f.run(), (vec![Rect::from_xywh(0, 0, 1280, 1440), Rect::from_xywh(1340, 200, 800, 600)], 0));
+    }
+
+    #[test]
+    fn a_resize_moves_only_the_grabbed_edge() {
+        let f = Fixture::parse(&format!(
+            "{ATTRACT}resize b left\nstep 0 1340,200 800x600 -> 1340,200 800x600\n\
+             step 500 1290,200 850x600 -> 1280,200 860x600\n"
+        ))
+        .unwrap();
+        assert!(f.check().is_ok());
+        assert!(Fixture::parse("win a 0,0 10x10\ndrag a left 1\n").unwrap().run_attraction().is_none());
+    }
+
+    #[test]
+    fn check_reports_attraction_mismatches() {
+        let mut f = Fixture::parse(&format!(
+            "{ATTRACT}move b\nstep 50 1290,200 800x600 -> 1290,200 800x600\ndrop -> 1290,200 800x600\n"
+        ))
+        .unwrap();
+        assert!(f.check().unwrap_err().to_string().contains("step 50"));
+        f.steps[0].held = Rect::from_xywh(1280, 200, 800, 600);
+        assert!(f.check().unwrap_err().to_string().contains("drop"));
+    }
+
+    #[test]
+    fn parse_rejects_malformed_attraction_fixtures() {
+        let step = "step 0 1340,200 800x600 -> 1340,200 800x600\n";
+        for text in [
+            format!("{ATTRACT}attraction distance\nmove b\n{step}"),
+            format!("{ATTRACT}attraction depth 3\nmove b\n{step}"),
+            format!("{ATTRACT}attraction screen maybe\nmove b\n{step}"),
+            format!("{ATTRACT}attraction distance x\nmove b\n{step}"),
+            format!("{ATTRACT}move b\n"),
+            format!("{ATTRACT}move b\ndrag a right 1\n{step}"),
+            format!("{ATTRACT}resize b left\n{step}drop -> 0,0 1x1\n"),
+            format!("{ATTRACT}resize b middle\n{step}"),
+            format!("{ATTRACT}drag a right 1\n{step}"),
+            format!("{ATTRACT}move b\nstep 0 1340,200 800x600 => 1340,200 800x600\n"),
+            format!("{ATTRACT}move z\n{step}"),
+            ATTRACT.to_string(),
+        ] {
+            assert!(matches!(Fixture::parse(&text), Err(FixtureError::Parse(_))), "accepted: {text:?}");
         }
     }
 

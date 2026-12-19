@@ -1,0 +1,15 @@
+# Magnetic attraction: a window moving faster than 600 px/s passes the line, and snaps once it
+# moves slowly again. The speed is measured over the last 80 ms (SNAP-012, SNAP-013, SNAP-045).
+workarea 0,0 3440x1440
+win A 0,0 1280x1440
+win B 1500,200 800x600
+move B
+step 0   1500,200 800x600 -> 1500,200 800x600
+step 16  1450,200 800x600 -> 1450,200 800x600
+step 32  1400,200 800x600 -> 1400,200 800x600
+step 48  1350,200 800x600 -> 1350,200 800x600
+step 64  1300,200 800x600 -> 1300,200 800x600
+step 80  1285,200 800x600 -> 1285,200 800x600   # 5 px away at about 2700 px/s: no snap
+step 96  1278,200 800x600 -> 1278,200 800x600   # crosses the line, still too fast: passes it
+step 400 1270,200 800x600 -> 1270,200 800x600   # one position in the last 80 ms: the last speed stands
+step 420 1269,200 800x600 -> 1280,200 800x600   # 50 px/s: snaps onto the line, 11 px away
