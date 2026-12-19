@@ -32,6 +32,12 @@ const NamedWin* find_win(const Fixture& f, const std::string& name) {
     return it == f.windows.end() ? nullptr : &*it;
 }
 
+bool parse_switch(const std::string& v, const std::string& line) {
+    if (v == "on") return true;
+    if (v == "off") return false;
+    fail("expected 'on' or 'off' in: " + line);
+}
+
 std::string rect_str(const Rect& r) {
     return std::to_string(r.l) + "," + std::to_string(r.t) + " " + std::to_string(r.width()) + "x" +
            std::to_string(r.height());
@@ -73,14 +79,96 @@ Fixture parse(std::string_view text) {
             f.expect_clamp = std::stoi(tok[2]);
         } else if (k == "expect" && tok.size() == 4) {
             f.expects.emplace_back(tok[1], parse_pos_size(tok[2], tok[3]));
+        } else if (k == "attraction" && tok.size() % 2 == 1 && tok.size() > 1) {
+            for (std::size_t i = 1; i < tok.size(); i += 2) {
+                const auto& key = tok[i];
+                const auto& v = tok[i + 1];
+                if (key == "distance") {
+                    f.attraction.pull_in = std::stoi(v);
+                } else if (key == "breakaway") {
+                    f.attraction.breakaway = std::stoi(v);
+                } else if (key == "speed") {
+                    f.attraction.max_speed = std::stoi(v);
+                } else if (key == "screen") {
+                    f.attraction.screen_edges = parse_switch(v, line);
+                } else if (key == "windows") {
+                    f.attraction.windows = parse_switch(v, line);
+                } else {
+                    fail("bad attraction setting '" + key + "'");
+                }
+            }
+        } else if (k == "move" && tok.size() == 2) {
+            f.attract_name = tok[1];
+            f.resize = false;
+        } else if (k == "resize" && (tok.size() == 3 || tok.size() == 4)) {
+            f.attract_name = tok[1];
+            f.resize = true;
+            for (std::size_t i = 2; i < tok.size(); ++i)
+                f.resize_edges.at(static_cast<std::size_t>(parse_edge(tok[i]))) = true;
+        } else if (k == "step" && tok.size() == 7 && tok[4] == "->") {
+            f.steps.push_back({static_cast<std::uint64_t>(std::stoull(tok[1])),
+                               parse_pos_size(tok[2], tok[3]), parse_pos_size(tok[5], tok[6])});
+        } else if (k == "drop" && tok.size() == 4 && tok[1] == "->") {
+            f.drop = parse_pos_size(tok[2], tok[3]);
         } else {
             fail("cannot parse line: " + line);
         }
     }
+    if (f.is_attraction() == !f.drag_name.empty())
+        fail("a fixture needs either a drag line or a move or resize line");
+    if (f.is_attraction() && f.steps.empty()) fail("an attraction fixture needs a step line");
+    if (f.drop && f.resize) fail("a drop line goes with a move, not a resize");
+    if (!f.is_attraction() && (!f.steps.empty() || f.drop))
+        fail("step and drop lines go with a move or resize line");
     return f;
 }
 
+namespace {
+
+// An attraction like the drag controller builds at the start (SNAP-030 to SNAP-038, SNAP-090 to SNAP-093): the
+// other windows as targets, each partly covered by the windows listed before it (z-order, top first), and the
+// sides of the work area.
+Attraction start_attraction(const Fixture& f, const NamedWin& moved) {
+    AttractionConfig cfg = f.attraction;
+    if (f.resize) {
+        cfg.edges = f.resize_edges;
+        cfg.min_w = moved.info.min_w;
+        cfg.min_h = moved.info.min_h;
+    }
+    std::vector<TargetWindow> targets;
+    for (const auto& w : f.windows) {
+        if (w.info.id == moved.info.id) continue;
+        std::vector<Rect> above;
+        for (const auto& a : f.windows) {
+            if (a.info.id == w.info.id) break;
+            if (a.info.id != moved.info.id) above.push_back(a.info.frame);
+        }
+        targets.push_back(make_target(w.info.frame, above));
+    }
+    const std::vector<Rect> areas{f.work_area};
+    Attraction a(cfg, std::move(targets), f.work_area, screen_side_targets(f.work_area, areas));
+    if (f.resize) a.block_start(moved.info.frame);  // SNAP-092
+    return a;
+}
+
+Outcome run_attraction(const Fixture& f) {
+    const auto* moved = find_win(f, f.attract_name);
+    if (!moved) fail("unknown window '" + f.attract_name + "'");
+    Outcome out;
+    Attraction a = start_attraction(f, *moved);
+    for (const Step& s : f.steps) out.held.push_back(a.update(s.free, s.t));
+    if (f.drop) {
+        // SNAP-082: the attraction as it was at the start, given the last free frame once.
+        Attraction fresh = start_attraction(f, *moved);
+        out.dropped = fresh.update(f.steps.back().free, f.steps.back().t);
+    }
+    return out;
+}
+
+}  // namespace
+
 Outcome run(const Fixture& f) {
+    if (f.is_attraction()) return run_attraction(f);
     const auto* dragged = find_win(f, f.drag_name);
     if (!dragged) fail("unknown drag window '" + f.drag_name + "'");
 
@@ -112,6 +200,17 @@ Outcome run(const Fixture& f) {
 }
 
 std::string check(const Fixture& f, const Outcome& o) {
+    if (f.is_attraction()) {
+        for (std::size_t i = 0; i < f.steps.size(); ++i) {
+            if (!(o.held.at(i) == f.steps[i].held))
+                return "step " + std::to_string(f.steps[i].t) + ": expected " +
+                       rect_str(f.steps[i].held) + " got " + rect_str(o.held.at(i));
+        }
+        if (f.drop && !(o.dropped == f.drop))
+            return "drop: expected " + rect_str(*f.drop) + " got " +
+                   (o.dropped ? rect_str(*o.dropped) : std::string("nothing"));
+        return {};
+    }
     for (const auto& [name, want] : f.expects) {
         const auto it = std::ranges::find(o.finals, name, &std::pair<std::string, Rect>::first);
         if (it == o.finals.end()) return "expect names unknown window " + name;
@@ -133,8 +232,14 @@ std::string check(const Fixture& f, const Outcome& o) {
     return {};
 }
 
-std::string format(const Outcome& o) {
+std::string format(const Fixture& f, const Outcome& o) {
     std::string s;
+    if (f.is_attraction()) {
+        for (std::size_t i = 0; i < o.held.size(); ++i)
+            s += "step " + std::to_string(f.steps.at(i).t) + " " + rect_str(o.held[i]) + "\n";
+        if (o.dropped) s += "drop " + rect_str(*o.dropped) + "\n";
+        return s;
+    }
     for (const auto& [name, r] : o.finals) s += name + " " + rect_str(r) + "\n";
     return s;
 }

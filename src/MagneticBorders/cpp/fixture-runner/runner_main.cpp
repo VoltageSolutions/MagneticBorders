@@ -26,7 +26,7 @@ int main(int argc, char** argv) {
     try {
         if (argc == 3 && std::string(argv[1]) == "--print") {
             const auto f = mb::fixture::parse(slurp(argv[2]));
-            std::cout << mb::fixture::format(mb::fixture::run(f));
+            std::cout << mb::fixture::format(f, mb::fixture::run(f));
             return 0;
         }
         if (argc != 2) {

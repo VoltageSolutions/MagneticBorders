@@ -122,6 +122,8 @@ Grab And Move overlays do not count as covering other windows (SNAP-038): each o
 
 ## Test cases
 
+The `attract-` fixtures in `tests/fixtures/` (fixtures 12 to 23, [Fixtures](fixtures.md#attraction-fixtures)) run both engines' attraction step by step and check where it holds the window: snapping, sliding, breakaway and its guard, the speed limit, aligned and covered targets, screen edges, resizing, the minimum size, the release snap, and a pull-in distance of 0.
+
 Grab And Move ignores injected input, so no automated test can drive it. The Application tests (`GrabAndMoveTests`) stand in for it with the window rig: an overlay of its window class, the window moved every 16 ms with `SetWindowPos`, a held pause, and the overlay hidden at the release. A hand test checks the real Grab And Move ([Tests](../how-it-works/tests.md#hand-tests)).
 
 The snap trap (SNAP-044): two windows leave a slot exactly as wide as the dragged window, for example two windows at the left and right thirds of the screen and a third window as wide as the middle third. Drag the third window into the slot so it snaps to both sides, then keep dragging it left or right. It must move with the mouse and leave the slot. It must never jump back into the slot or shake. A slot a few pixels wider than the window must behave the same. The unit tests `AWindowThatFitsASlotCanBeDraggedOut` (C++) and `a_window_that_fits_a_slot_can_be_dragged_out` (Rust), and their narrower-window and per-axis variants, run this case in CI.

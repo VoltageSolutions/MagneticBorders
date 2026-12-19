@@ -1,0 +1,10 @@
+# Magnetic attraction: with screen edges and other windows both turned off as targets, nothing
+# snaps (SNAP-030, SNAP-032).
+attraction screen off windows off
+workarea 0,0 3440x1392
+win A 1000,0 800x400
+win B 10,410 800x600
+move B
+step 0   10,410 800x600 -> 10,410 800x600
+step 50  5,405 800x600 -> 5,405 800x600         # 5 px from the work area's left side and from A's bottom
+step 100 3,402 800x600 -> 3,402 800x600
