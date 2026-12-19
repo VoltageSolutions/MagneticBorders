@@ -66,6 +66,8 @@ Windows blocks a normal program from moving or resizing the windows of an app th
 
 The first time Windows refuses a move, Magnetic Borders leaves that window out until it restarts, so it does not keep trying. The other windows keep working.
 
+The first time you drag an elevated window, or a window next to one, Magnetic Borders shows a Windows notification about it, once each time it runs. **Don't show again** hides the notification for 30 days. To turn it off for good, turn off **Warn about apps running as administrator** under **Troubleshooting** in the settings window.
+
 Some apps run elevated without a prompt, depending on how you start them: Device Manager and other Microsoft Management Console (`mmc.exe`) tools, Task Manager, and Registry Editor are common examples. The **Elevated** column in Task Manager may not show this. With [detailed logging](#turn-on-detailed-logging) on, a refused window writes `move: SetWindowPos failed hwnd=... error=5` (error 5 is "access denied"), then `move: skipped hwnd=... reason=banned`.
 
 To couple and snap elevated windows, start Magnetic Borders with **Run as administrator**. Everything then works with elevated windows too. I don't recommend it as a habit, because any bug would then run with administrator rights. A version that can do this without running as administrator is on the roadmap.

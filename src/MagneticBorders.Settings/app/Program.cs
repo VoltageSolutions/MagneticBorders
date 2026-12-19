@@ -1,5 +1,6 @@
 using Microsoft.UI.Dispatching;
 using Microsoft.Windows.AppLifecycle;
+using Microsoft.Windows.AppNotifications;
 using Windows.ApplicationModel.Activation;
 
 namespace MagneticBorders.Settings;
@@ -33,6 +34,22 @@ public static class Program
             File.WriteAllText(Path.Join(SmokeDir, "settings.json"), "{\"schema\":1,\"excluded_apps\":[\"smoke-seeded.exe\"]}");
             StartApp();
             return ExitCode;
+        }
+
+        // The notice for apps running as administrator, and a click on its Don't show again button: handled in a
+        // process of their own that exits, so they never take or redirect to the single instance (UI-072).
+        var activated = AppInstance.GetCurrent().GetActivatedEventArgs();
+        if (activated.Kind == ExtendedActivationKind.AppNotification && activated.Data is AppNotificationActivatedEventArgs clicked)
+        {
+            ElevatedNoticeToast.Activated(clicked);
+            ElevatedNoticeToast.Done();
+            return 0;
+        }
+        if (Array.Exists(args, a => string.Equals(a, ElevatedNoticeToast.Argument, StringComparison.OrdinalIgnoreCase)))
+        {
+            int code = ElevatedNoticeToast.Show() ? 0 : 1;
+            ElevatedNoticeToast.Done();
+            return code;
         }
 
         var main = AppInstance.FindOrRegisterForKey(InstanceKey);

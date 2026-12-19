@@ -30,6 +30,7 @@ Right-click the tray icon and choose **Settings…** or press **Open settings** 
 | Restore defaults (Fine-tune) | Puts Magnetic attraction back to Snap (Recommended), the default speed, and snapping to screen edges and other windows. |
 | Work with Grab And Move | Snaps a window you move or resize with PowerToys Grab And Move when you let go near an edge. Off by default. |
 | Excluded apps | Programs Magnetic Borders leaves alone. |
+| Warn about apps running as administrator | Shows a notification the first time in a run that Magnetic Borders can't move a window of an [app running as administrator](troubleshooting.md#elevated-administrative-applications). On by default. |
 
 !!! example "GIF: scrolling through the settings window"
     File: `assets/gifs/settings-window.gif`

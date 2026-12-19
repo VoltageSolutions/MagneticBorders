@@ -15,6 +15,7 @@
 #include "engine_app.hpp"
 #include "mb_version.hpp"
 #include "settings.hpp"
+#include "win32/elevation.hpp"
 #include "win32/file_log.hpp"
 #include "win32/message_window.hpp"
 #include "win32/paths.hpp"
@@ -102,6 +103,7 @@ public:
 
         reload_settings(true);
         controller_.set_pointer_hook(&pointer_hook_);
+        controller_.set_elevated_notice(&notice_);
         win32::WinEventSource events{controller_};
         const auto warn = [this](const std::string& message) { log_.warn(message); };
         win32::SettingsWatcher watcher{win32::data_dir(), hwnd_, kMsgSettingsChanged, warn};
@@ -201,6 +203,7 @@ private:
         const Settings prev = settings_;
         settings_ = s;
         registry_.set_excluded(widen_all(s.excluded_apps));
+        notice_.set_enabled(s.warn_elevated_apps);
         refresh_coupling();
         refresh_attraction();
         if (tray_) tray_->set_tooltip(tooltip());
@@ -217,6 +220,7 @@ private:
                       " attraction_windows=" + (s.attraction_windows ? "on" : "off") +
                       " attraction_grab_and_move=" + (s.attraction_grab_and_move ? "on" : "off") +
                       " excluded_apps=" + std::to_string(s.excluded_apps.size()) +
+                      " warn_elevated_apps=" + (s.warn_elevated_apps ? "on" : "off") +
                       " verbose_logging=" + (s.logging_verbose ? "on" : "off"));
         }
     }
@@ -344,6 +348,8 @@ private:
     win32::Win32Inventory inventory_;
     win32::Win32Mover mover_;
     win32::Win32PointerHook pointer_hook_;  // declared before controller_, so it outlives it
+    win32::Win32Elevation elevation_;
+    ElevatedNotice notice_{elevation_, log_};  // declared before controller_, so it outlives it
     DragController controller_;
     Settings settings_;
     UiRequests requests_;

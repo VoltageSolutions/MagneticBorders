@@ -1435,3 +1435,52 @@ TEST_F(ToolFixture, ALearnedMinimumLimitsAResize) {  // SNAP-093, RESIZE-037
     release();
     EXPECT_TRUE(mover.batches.empty());
 }
+
+namespace {
+
+/// The elevation port for the controller tests: window 2 belongs to an app running as administrator.
+struct ElevatedTwo : Elevation {
+    int shows{0};
+    bool self_elevated() override { return false; }
+    bool is_elevated(WindowId id) override { return id == 2; }
+    std::optional<std::int64_t> notice_dismissed_at() override { return std::nullopt; }
+    std::int64_t now_seconds() override { return 0; }
+    bool show_notice() override {
+        ++shows;
+        return true;
+    }
+};
+
+}  // namespace
+
+TEST_F(MoveFixture, DraggingAWindowOfAnAppRunningAsAdministratorShowsTheNotice) {  // ENG-110
+    ElevatedTwo elevation;
+    ElevatedNotice notice{elevation, log};
+    ctl.set_elevated_notice(&notice);
+    ctl.on_move_size_start(1);
+    EXPECT_EQ(elevation.shows, 0);
+    ctl.on_move_size_end(1);
+    ctl.on_move_size_start(2);
+    EXPECT_EQ(elevation.shows, 1);
+    EXPECT_TRUE(log.contains("elevated window id=2 notice shown"));
+}
+
+TEST_F(MoveFixture, AnIgnoredDragShowsNoNotice) {  // ENG-110
+    ElevatedTwo elevation;
+    ElevatedNotice notice{elevation, log};
+    ctl.set_elevated_notice(&notice);
+    ctl.set_attraction_active(false);
+    ctl.set_coupling_active(false);
+    ctl.on_move_size_start(2);
+    EXPECT_EQ(elevation.shows, 0);
+}
+
+TEST_F(QuadFixture, ResizingNextToAWindowOfAnAppRunningAsAdministratorShowsTheNotice) {  // ENG-110
+    ElevatedTwo elevation;
+    ElevatedNotice notice{elevation, log};
+    ctl.set_elevated_notice(&notice);
+    ctl.on_move_size_start(1);
+    inv.frames[1] = {0, 0, 740, 720};  // window 1's right edge: windows 2 and 4 share the seam
+    ctl.on_location_change(1);
+    EXPECT_EQ(elevation.shows, 1);
+}

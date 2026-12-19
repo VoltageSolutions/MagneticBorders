@@ -185,12 +185,18 @@ fn find_settings_app() -> Option<PathBuf> {
     candidates.into_iter().find(|p| p.is_file())
 }
 
-/// Starts the settings app with `--flyout` or as a full window. Uses `CreateProcessW` with
-/// `STARTF_FORCEOFFFEEDBACK` so Windows does not show the "app starting" busy cursor while the
-/// new process creates its first window.
+/// Starts the settings app with `--flyout` or as a full window.
 fn launch_settings(flyout: bool) -> bool {
+    launch_settings_with(if flyout { "--flyout" } else { "" })
+}
+
+/// Starts the settings app with the command-line arguments `args` (none when empty). Uses `CreateProcessW` with
+/// `STARTF_FORCEOFFFEEDBACK` so Windows does not show the "app starting" busy cursor while the new process creates
+/// its first window.
+pub(crate) fn launch_settings_with(args: &str) -> bool {
     let Some(exe) = find_settings_app() else { return false };
-    let mut cmd = wide(&format!("\"{}\"{}", exe.display(), if flyout { " --flyout" } else { "" }));
+    let tail = if args.is_empty() { String::new() } else { format!(" {args}") };
+    let mut cmd = wide(&format!("\"{}\"{tail}", exe.display()));
     let dir = exe.parent().map(|d| wide(&d.display().to_string()));
     let app = wide(&exe.display().to_string());
     let si =

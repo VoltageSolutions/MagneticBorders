@@ -67,7 +67,7 @@ mb_warnings(mb_core)
 # Version header generated from project(VERSION); mb_app and everything that links it can include "mb_version.hpp".
 configure_file(host/version.hpp.in ${CMAKE_BINARY_DIR}/generated/mb_version.hpp @ONLY)
 
-add_library(mb_app STATIC app/drag_controller.cpp app/settings.cpp app/pipe_protocol.cpp app/slow_windows.cpp
+add_library(mb_app STATIC app/drag_controller.cpp app/elevated_notice.cpp app/settings.cpp app/pipe_protocol.cpp app/slow_windows.cpp
   app/ui_requests.cpp)
 target_include_directories(mb_app PUBLIC ${CMAKE_BINARY_DIR}/generated)
 target_link_libraries(mb_app PUBLIC mb_core nlohmann_json::nlohmann_json)
@@ -91,6 +91,7 @@ if(WIN32)
   enable_language(RC)
   add_library(mb_win32 STATIC
     win32/win_common.cpp
+    win32/elevation.cpp
     win32/win32_inventory.cpp
     win32/win32_mover.cpp
     win32/system_diagnostics.cpp

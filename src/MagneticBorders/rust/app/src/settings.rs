@@ -30,6 +30,8 @@ pub struct Settings {
     pub excluded_apps: Vec<String>,
     /// Verbose logging (`logging.verbose`).
     pub logging_verbose: bool,
+    /// The notice for apps running as administrator (`warnings.elevated_apps`, ENG-112).
+    pub warn_elevated_apps: bool,
 }
 
 impl Default for Settings {
@@ -47,6 +49,7 @@ impl Default for Settings {
             attraction_grab_and_move: false,
             excluded_apps: vec![],
             logging_verbose: false,
+            warn_elevated_apps: true,
         }
     }
 }
@@ -96,7 +99,7 @@ impl Settings {
         format!(
             "settings: enabled={} magnetic_coupling={} tolerance_px={} magnetic_attraction={} attraction_distance_px={} \
              attraction_breakaway_px={} attraction_max_speed={} attraction_screen_edges={} attraction_windows={} \
-             attraction_grab_and_move={} excluded_apps={} verbose_logging={}",
+             attraction_grab_and_move={} excluded_apps={} warn_elevated_apps={} verbose_logging={}",
             self.enabled,
             on(self.coupling_enabled),
             self.coupling_tolerance_px,
@@ -108,6 +111,7 @@ impl Settings {
             on(self.attraction_windows),
             on(self.attraction_grab_and_move),
             self.excluded_apps.len(),
+            on(self.warn_elevated_apps),
             on(self.logging_verbose),
         )
     }
@@ -152,6 +156,10 @@ impl Settings {
             ),
             excluded_apps: excluded,
             logging_verbose: bool_of(logging.and_then(|g| g.get("verbose")), d.logging_verbose),
+            warn_elevated_apps: bool_of(
+                root.get("warnings").and_then(Value::as_object).and_then(|w| w.get("elevated_apps")),
+                d.warn_elevated_apps,
+            ),
         })
     }
 }
@@ -239,6 +247,15 @@ mod tests {
             (d.attraction_breakaway_px, d.attraction_max_speed, d.attraction_screen_edges, d.attraction_windows),
             (24, 600, true, true)
         );
+    }
+
+    #[test]
+    fn the_elevated_apps_warning_is_on_by_default_and_parses_only_a_boolean() {
+        // CFG-027, CFG-010
+        assert!(Settings::default().warn_elevated_apps);
+        assert!(!Settings::parse(r#"{"warnings":{"elevated_apps":false}}"#).unwrap().warn_elevated_apps);
+        assert!(Settings::parse(r#"{"warnings":{"elevated_apps":"no"}}"#).unwrap().warn_elevated_apps);
+        assert!(Settings::parse(r#"{"warnings":false}"#).unwrap().warn_elevated_apps);
     }
 
     #[test]
@@ -399,7 +416,7 @@ mod tests {
             s.log_line(),
             "settings: enabled=true magnetic_coupling=on tolerance_px=12 magnetic_attraction=on attraction_distance_px=16 \
              attraction_breakaway_px=24 attraction_max_speed=600 attraction_screen_edges=on attraction_windows=on \
-             attraction_grab_and_move=off excluded_apps=1 verbose_logging=off"
+             attraction_grab_and_move=off excluded_apps=1 warn_elevated_apps=on verbose_logging=off"
         );
     }
 }

@@ -327,6 +327,9 @@
                 <controls:SettingsCard x:Uid="LoggingCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
                     <ToggleSwitch IsOn="{x:Bind ViewModel.LoggingVerbose, Mode=TwoWay}" />
                 </controls:SettingsCard>
+                <controls:SettingsCard x:Uid="ElevatedAppsCard" IsEnabled="{x:Bind ViewModel.Editable, Mode=OneWay}">
+                    <ToggleSwitch AutomationProperties.AutomationId="ElevatedAppsToggle" IsOn="{x:Bind ViewModel.WarnElevatedApps, Mode=TwoWay}" />
+                </controls:SettingsCard>
                 <controls:SettingsCard x:Uid="LogFolderCard">
                     <Button x:Uid="OpenLogFolderButton" Click="OnOpenLogFolder" />
                 </controls:SettingsCard>

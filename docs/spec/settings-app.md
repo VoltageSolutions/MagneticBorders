@@ -46,7 +46,7 @@ One scrolling page in the style of Windows 11 Settings, with these groups in ord
 | UI-028 | While a window is open, the app must ask Magnetic Borders for its status every 2 seconds over the pipe, and re-read `settings.json` when its write time changed. The app exits when its last window closes, so nothing polls while no window is open. |
 | UI-029 | **Quit Magnetic Borders** must send `quit`, then read the status every 100 ms until the engine stops answering or 2 seconds pass. |
 | UI-030 | When Magnetic Borders is not running, the status area must say "Not running" and the buttons that need it must be disabled. |
-| UI-031 | A **Troubleshooting** group after **Excluded apps** must have a **Detailed logging** toggle that saves `logging.verbose` (CFG-019) and a **Log files** card with an **Open folder** button that opens `%LOCALAPPDATA%\MagneticBorders\logs` in File Explorer, creating the folder when it does not exist. Neither depends on Enabled. |
+| UI-031 | A **Troubleshooting** group after **Excluded apps** must have a **Detailed logging** toggle that saves `logging.verbose` (CFG-019), the **Warn about apps running as administrator** toggle (UI-071), and a **Log files** card with an **Open folder** button that opens `%LOCALAPPDATA%\MagneticBorders\logs` in File Explorer, creating the folder when it does not exist. None of them depends on Enabled. |
 | UI-032 | The **Snap to screen edges** toggle must save `attraction.screen_edges`. |
 | UI-033 | The **Snap to other windows** toggle must save `attraction.windows`. |
 | UI-034 | **Fine-tune** must start collapsed. Its **Pull-in distance** slider runs from 0 to 64 px and saves `attraction.distance_px`, labelled Stop at the low end and Snap at the high end. |
@@ -84,6 +84,13 @@ The app classifies `settings.json` each time it reads it: missing, readable, unr
 | ID | Rule |
 |---|---|
 | UI-070 | The **Start at login** toggle must show whether the startup entry `HKCU\Software\Microsoft\Windows\CurrentVersion\Run\MagneticBorders` exists, whatever path it holds. Turning it on must write the quoted path of `MagneticBorders.exe` in the folder above the settings app's folder, and turning it off must delete the value, both at once. The toggle must be disabled when that exe does not exist. A write that Windows refuses must show a warning banner with the reason, and the toggle must show the entry as it is. The app must re-read the entry on every poll (UI-028). The toggle must stay enabled while the file is unreadable (UI-060), and **Reset to defaults** must leave the entry as it is. |
+
+## Apps running as administrator
+
+| ID | Rule |
+|---|---|
+| UI-071 | The **Warn about apps running as administrator** toggle must save `warnings.elevated_apps` (CFG-027). It is on by default. |
+| UI-072 | `MagneticBorders.Settings.exe --elevated-notice` must show a Windows notification under the app's name and icon, saying that an app running as administrator is open and that Magnetic Borders cannot move or resize its windows, with a **Learn more** button that opens the [Elevated administrative applications](../troubleshooting.md#elevated-administrative-applications) section of the docs site in the browser and a **Don't show again** button. It must then exit, without single-instance redirection and without opening a window. **Don't show again** must start the app, which writes the current time to the key in ENG-113 and exits. The notification's text comes from the resource file. |
 
 ## Smoke test
 

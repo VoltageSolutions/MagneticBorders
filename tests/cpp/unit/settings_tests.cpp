@@ -169,6 +169,16 @@ TEST(Settings, AttractionKeysHaveDefaults) {  // CFG-005, CFG-006, CFG-015 to CF
     EXPECT_EQ(*parse_settings("{}"), s);
 }
 
+TEST(Settings, ParsesTheElevatedAppsWarning) {  // CFG-027
+    EXPECT_TRUE(Settings{}.warn_elevated_apps);
+    auto s = parse_settings(R"({"warnings":{"elevated_apps":false}})");
+    ASSERT_TRUE(s);
+    EXPECT_FALSE(s->warn_elevated_apps);
+    s = parse_settings(R"({"warnings":{"elevated_apps":"no"}})");
+    ASSERT_TRUE(s);
+    EXPECT_TRUE(s->warn_elevated_apps);  // CFG-010: the wrong type falls back to the default
+}
+
 TEST(Settings, ParsesTheGrabAndMoveSwitch) {  // CFG-026
     auto s = parse_settings(R"({"attraction":{"grab_and_move":true}})");
     ASSERT_TRUE(s);

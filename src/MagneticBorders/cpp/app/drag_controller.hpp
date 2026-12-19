@@ -10,6 +10,7 @@
 #include "core/attraction.hpp"
 #include "core/pointer_drag.hpp"
 #include "core/seam.hpp"
+#include "elevated_notice.hpp"
 #include "ports.hpp"
 
 namespace mb {
@@ -80,6 +81,9 @@ public:
     /// Uses `hook` (or none) to hold the cursor during moves; takes effect on the next drag. Without a hook, or
     /// when it cannot start, a move moves the window back to the held position after Windows moves it. UI thread.
     void set_pointer_hook(PointerHook* hook) { hook_ = hook; }
+    /// Sets the notice for apps running as administrator, checked at the start of each drag it handles (ENG-110).
+    /// Null (the default) means no notice.
+    void set_elevated_notice(ElevatedNotice* notice) { notice_ = notice; }
 
     /// Sets the coupling tolerance in pixels; takes effect on the next drag. UI thread.
     void set_coupling_tolerance(int px) { opts_.coupling_tolerance_px = px; }
@@ -183,6 +187,7 @@ private:
     std::optional<std::pair<Rect, Point>>
         grip_start_;  // window and cursor at the drag start (SNAP-079)
     PointerHook* hook_{nullptr};
+    ElevatedNotice* notice_{nullptr};
     bool hook_live_{
         false};         // the hook runs: the cursor is still held (it stops at the button release)
     Rect last_free_{};  // last free position fed to attraction_

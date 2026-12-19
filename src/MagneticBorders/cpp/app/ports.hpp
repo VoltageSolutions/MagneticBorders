@@ -1,5 +1,6 @@
 // Ports (pure virtual interfaces) between DragController and the operating system, plus the Snapshot value type.
 #pragma once
+#include <cstdint>
 #include <optional>
 #include <span>
 #include <string_view>
@@ -123,6 +124,23 @@ public:
     [[nodiscard]] virtual std::optional<Point> cursor() = 0;
     /// Puts the cursor at `to`, so Windows moves the window with it (SNAP-078).
     virtual void set_cursor(const Point& to) = 0;
+};
+
+/// Apps running as administrator (elevated): Windows does not let a process that is not elevated move their windows
+/// (ENG-110). Implemented by win32::Win32Elevation.
+class Elevation {
+public:
+    virtual ~Elevation() = default;
+    /// True when this process runs elevated.
+    virtual bool self_elevated() = 0;
+    /// True when the process of window `id` runs elevated. False when that cannot be read.
+    virtual bool is_elevated(WindowId id) = 0;
+    /// When the user last chose Don't show again on the notice, in seconds since 1970, or nullopt (ENG-113).
+    virtual std::optional<std::int64_t> notice_dismissed_at() = 0;
+    /// The wall-clock time in seconds since 1970.
+    virtual std::int64_t now_seconds() = 0;
+    /// Starts the settings app to show the notice (ENG-114). False when it could not be started.
+    virtual bool show_notice() = 0;
 };
 
 /// Sink for drag lifecycle events. Implemented by DragController; win32::WinEventSource calls it on the UI thread.

@@ -49,6 +49,9 @@ std::optional<Settings> parse_settings(std::string_view text) {
         s.attraction_windows = get_bool(*sn, "windows", s.attraction_windows);
         s.attraction_grab_and_move = get_bool(*sn, "grab_and_move", s.attraction_grab_and_move);
     }
+    if (const json* wn = get_obj(doc, "warnings")) {
+        s.warn_elevated_apps = get_bool(*wn, "elevated_apps", s.warn_elevated_apps);
+    }
     if (const json* lg = get_obj(doc, "logging")) {
         s.logging_verbose = get_bool(*lg, "verbose", s.logging_verbose);
     }

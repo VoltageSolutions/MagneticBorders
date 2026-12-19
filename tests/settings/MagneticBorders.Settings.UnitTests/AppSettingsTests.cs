@@ -25,6 +25,25 @@ public class AppSettingsTests
         Assert.False(s.AttractionGrabAndMove);
     }
 
+    /// <summary>CFG-027, CFG-010: warnings.elevated_apps is a boolean, on by default.</summary>
+    [Theory]
+    [InlineData("{}", true)]
+    [InlineData("{\"warnings\":{\"elevated_apps\":false}}", false)]
+    [InlineData("{\"warnings\":{\"elevated_apps\":\"no\"}}", true)]
+    [InlineData("{\"warnings\":false}", true)]
+    public void FromJson_ElevatedAppsWarning_IsABooleanThatIsOnByDefault(string json, bool expected) =>
+        Assert.Equal(expected, Parse(json).WarnElevatedApps);
+
+    /// <summary>CFG-027, CFG-021: the warning is written, and other keys under "warnings" stay.</summary>
+    [Fact]
+    public void WriteTo_WritesTheElevatedAppsWarningAndKeepsOtherWarnings()
+    {
+        var root = new JsonObject { ["warnings"] = new JsonObject { ["future"] = 1 } };
+        new AppSettings { WarnElevatedApps = false }.WriteTo(root);
+        Assert.False(root["warnings"]!["elevated_apps"]!.GetValue<bool>());
+        Assert.Equal(1, root["warnings"]!["future"]!.GetValue<int>());
+    }
+
     /// <summary>CFG-026, CFG-010: attraction.grab_and_move is a boolean, off by default.</summary>
     [Theory]
     [InlineData("{\"attraction\":{\"grab_and_move\":true}}", true)]
@@ -205,6 +224,7 @@ public class AppSettingsTests
             AttractionScreenEdges = false,
             AttractionWindows = false,
             AttractionGrabAndMove = true,
+            WarnElevatedApps = false,
             FlyoutBackdrop = FlyoutBackdrop.Solid,
             ExcludedApps = new List<string> { "one.exe", "two.exe" },
         };
@@ -221,6 +241,7 @@ public class AppSettingsTests
         Assert.False(copy.AttractionScreenEdges);
         Assert.False(copy.AttractionWindows);
         Assert.True(copy.AttractionGrabAndMove);
+        Assert.False(copy.WarnElevatedApps);
         Assert.Equal(FlyoutBackdrop.Solid, copy.FlyoutBackdrop);
         Assert.Equal(original.ExcludedApps, copy.ExcludedApps);
     }

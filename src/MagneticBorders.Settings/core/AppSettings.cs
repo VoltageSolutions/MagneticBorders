@@ -55,6 +55,8 @@ public sealed class AppSettings
     public FlyoutBackdrop FlyoutBackdrop { get; set; } = FlyoutBackdrop.Translucent;
     /// <summary>Detailed logging in Magnetic Borders (JSON "logging.verbose").</summary>
     public bool LoggingVerbose { get; set; }
+    /// <summary>Warn when Magnetic Borders cannot move a window of an app running as administrator (JSON "warnings.elevated_apps").</summary>
+    public bool WarnElevatedApps { get; set; } = true;
 
     /// <summary>The schema version this build writes.</summary>
     public const int Schema = 1;
@@ -126,6 +128,7 @@ public sealed class AppSettings
             s.FlyoutBackdrop = BackdropFromJson(b);
         }
         if (root["logging"] is JsonObject lg) s.LoggingVerbose = Bool(lg["verbose"], s.LoggingVerbose);
+        if (root["warnings"] is JsonObject w) s.WarnElevatedApps = Bool(w["elevated_apps"], s.WarnElevatedApps);
         if (root["excluded_apps"] is JsonArray arr)
         {
             s.ExcludedApps.Clear();
@@ -171,6 +174,7 @@ public sealed class AppSettings
         root["excluded_apps"] = arr;
         root["ui"] = Merge(root["ui"], ("flyout_backdrop", BackdropToJson(FlyoutBackdrop)));
         root["logging"] = Merge(root["logging"], ("verbose", LoggingVerbose));
+        root["warnings"] = Merge(root["warnings"], ("elevated_apps", WarnElevatedApps));
     }
 
     /// <summary>Returns a copy of an existing JSON object (or a new one) with the given bool, int, and string keys set, so sibling unknown keys survive.</summary>

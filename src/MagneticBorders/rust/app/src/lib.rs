@@ -4,6 +4,7 @@
 mod controller;
 pub mod diagnostics;
 mod live;
+mod notice;
 mod pipe;
 mod ports;
 mod settings;
@@ -11,10 +12,11 @@ pub mod slow;
 
 pub use controller::DragController;
 pub use live::{AttractionOptions, Live};
+pub use notice::ElevatedNotice;
 pub use pipe::{handle_request, Action, EngineState, Reply};
 pub use ports::{
-    Clock, DragEvents, EngineEvents, Log, PointerEvents, PointerHook, Snapshot, Timer, TimerKind, WindowInventory,
-    WindowMover,
+    Clock, DragEvents, Elevation, EngineEvents, Log, PointerEvents, PointerHook, Snapshot, Timer, TimerKind,
+    WindowInventory, WindowMover,
 };
 pub use settings::{apply_reload, with_enabled, Settings};
 pub use slow::SlowWindows;

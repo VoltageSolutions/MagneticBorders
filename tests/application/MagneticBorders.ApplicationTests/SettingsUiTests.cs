@@ -206,6 +206,19 @@ public sealed class SettingsUiTests
         SettingsApp.Until(() => Saved("attraction", "grab_and_move") is false, "settings.json does not have attraction.grab_and_move false");
     }
 
+    /// <summary>UI-071, CFG-027: the Warn about apps running as administrator toggle starts on and saves warnings.elevated_apps.</summary>
+    [Fact]
+    public void ElevatedAppsToggle_StartsOnAndSaves()
+    {
+        EngineSettings.Write(enabled: true);
+        using var app = SettingsApp.OpenWindow();
+        Assert.True(app.IsOn("ElevatedAppsToggle"), "the elevated apps warning is off by default");
+        app.SetToggle("ElevatedAppsToggle", false);
+        SettingsApp.Until(() => Saved("warnings", "elevated_apps") is false, "settings.json does not have warnings.elevated_apps false");
+        app.SetToggle("ElevatedAppsToggle", true);
+        SettingsApp.Until(() => Saved("warnings", "elevated_apps") is true, "settings.json does not have warnings.elevated_apps true");
+    }
+
     /// <summary>
     /// UI-069: Restore defaults sets the Snap style and both target toggles on, and leaves the Magnetic attraction
     /// toggle and the Grab And Move toggle as they are.
