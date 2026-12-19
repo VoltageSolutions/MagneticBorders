@@ -20,7 +20,8 @@ pub const ELEVATED_NOTICE_KEY: &str = r"SOFTWARE\Microsoft\Windows\CurrentVersio
 pub fn process_elevated(process: HANDLE) -> bool {
     unsafe {
         let mut token = HANDLE::default();
-        if process.is_invalid() || OpenProcessToken(process, TOKEN_QUERY, &raw mut token).is_err() {
+        // Not `is_invalid`: the pseudo handle of the current process is -1, which `is_invalid` rejects.
+        if process.0.is_null() || OpenProcessToken(process, TOKEN_QUERY, &raw mut token).is_err() {
             return false;
         }
         let mut elevation = TOKEN_ELEVATION::default();
