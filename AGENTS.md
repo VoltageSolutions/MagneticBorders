@@ -79,6 +79,7 @@ No check is required. Each job is its own check, and the run fails when any job 
 
 ## Source of truth
 
+- Share the plan before a design or behavior change, and wait for an answer before building it. A plan names what changes, which spec rules are added or changed, and how it will be tested.
 - The specs in `docs/spec/` define behaviour: [magnetic coupling](docs/spec/magnetic-coupling.md) (resize behaviour and domain algorithm), [fixtures](docs/spec/fixtures.md) (fixture format), [engine](docs/spec/engine.md), [contract](docs/spec/contract.md) (`settings.json` and the named pipe) and [settings app](docs/spec/settings-app.md). Read the relevant one before changing behaviour, and update it in the same change.
 - The two engines must behave identically. A behaviour change lands in both, with a fixture when it is geometric.
 - `src/common/assets/icon.svg` is the icon source. Regenerate `icon.ico` from `icon-small.svg` (16-32 px) and `icon.svg` (40-256 px). Never edit a copy.
