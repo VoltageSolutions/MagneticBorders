@@ -52,7 +52,8 @@ public sealed class ElevatedNoticeTests
         {
             using var rig = Rig.Open("pair");
             rig.DragCaptionBy(1, 0, 120);
-            SettingsApp.Until(() => CountOf(LogFrom(engine, offset), "elevated window id=") == 1, "the engine did not log the notice for the elevated window");
+            string why = $"the engine did not log the notice for the elevated window (engine elevated: {NativeMethods.IsElevated(running.Process)?.ToString() ?? "unknown"})";
+            SettingsApp.Until(() => CountOf(LogFrom(engine, offset), "elevated window id=") == 1, why);
             Assert.Contains(" notice ", LogFrom(engine, offset), StringComparison.Ordinal);
 
             rig.DragCaptionBy(1, 0, -120);

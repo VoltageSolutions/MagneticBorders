@@ -9,6 +9,28 @@ internal static class NativeMethods
 
     public delegate bool EnumWindowsProc(IntPtr hwnd, IntPtr lParam);
 
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool OpenProcessToken(IntPtr process, uint access, out IntPtr token);
+
+    [DllImport("advapi32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetTokenInformation(IntPtr token, int infoClass, out int info, int length, out int returned);
+
+    [DllImport("kernel32.dll")]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool CloseHandle(IntPtr handle);
+
+    /// <summary>Whether <paramref name="process"/> runs elevated (TokenElevation), or null when its token cannot be read.</summary>
+    public static bool? IsElevated(System.Diagnostics.Process process)
+    {
+        const uint TokenQuery = 0x0008;
+        const int TokenElevation = 20;
+        if (!OpenProcessToken(process.Handle, TokenQuery, out var token)) { return null; }
+        try { return GetTokenInformation(token, TokenElevation, out int elevated, sizeof(int), out _) ? elevated != 0 : null; }
+        finally { CloseHandle(token); }
+    }
+
     [DllImport("user32.dll")]
     public static extern int GetSystemMetrics(int index);
 
