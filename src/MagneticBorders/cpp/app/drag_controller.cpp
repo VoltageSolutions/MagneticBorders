@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <span>
 
 #include "diagnostics.hpp"
 
@@ -70,6 +71,7 @@ void DragController::on_move_size_start(WindowId id) {
         state_ = State::Ignoring;
         return;
     }
+    if (notice_ != nullptr) notice_->check(std::span{&id, 1});  // ENG-110: the dragged window
     // SNAP-079: the grip comes from the window and the cursor at the start, before a slow window can fall behind.
     grip_start_.reset();
     if (drag_attraction_ && hook_ != nullptr) {
@@ -124,6 +126,13 @@ bool DragController::classify(const Rect& frame) {
         for (std::size_t i = 0; i < built.members.size(); ++i)
             line += (i > 0 ? "," : "") + std::to_string(built.members[i].id);
         line += "]";
+    }
+    if (notice_ != nullptr && !seams_.empty()) {
+        // ENG-110: a window coupling would move.
+        std::vector<WindowId> members;
+        for (const Seam& s : seams_)
+            for (const SeamMember& m : s.members) members.push_back(m.id);
+        notice_->check(members);
     }
     if (drag_attraction_ && !free_edges.empty()) begin_resize_attraction(free_edges);
     if (seams_.empty() && !pointer_) return false;

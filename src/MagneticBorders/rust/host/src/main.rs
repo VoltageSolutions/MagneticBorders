@@ -6,7 +6,8 @@
 #[cfg(windows)]
 mod app {
     use mb_app::{
-        apply_reload, handle_request, with_enabled, Action, DragController, EngineState, Live, Settings, VERSION,
+        apply_reload, handle_request, with_enabled, Action, DragController, ElevatedNotice, EngineState, Live,
+        Settings, VERSION,
     };
     use mb_win32::*;
     use std::path::PathBuf;
@@ -46,6 +47,7 @@ mod app {
             self.live.active.set(s.coupling_active());
             self.live.attraction_active.set(s.attraction_active());
             self.live.attraction.set(s.attraction_options());
+            self.live.warn_elevated_apps.set(s.warn_elevated_apps);
             self.shared.set_excluded(&s.excluded_apps);
             self.set_verbose(self.cli_verbose || self.settings.logging_verbose);
         }
@@ -200,7 +202,8 @@ mod app {
             s.coupling_tolerance_px,
         )
         .with_live(live.clone())
-        .with_pointer_hook(Box::new(Win32PointerHook::new()));
+        .with_pointer_hook(Box::new(Win32PointerHook::new()))
+        .with_elevated_notice(ElevatedNotice::new(Box::new(Win32Elevation::default())));
         let mut app = App {
             live,
             settings: s,

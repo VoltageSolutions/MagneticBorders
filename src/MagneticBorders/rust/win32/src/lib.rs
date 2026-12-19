@@ -6,6 +6,7 @@
 
 mod app;
 mod diagnostics;
+mod elevation;
 mod events;
 mod inventory;
 mod misc;
@@ -17,6 +18,7 @@ mod util;
 
 pub use app::{current_user_sid, pipe_name, pipe_request, AppHandler, AppInfo, Tray, PIPE_PREFIX};
 pub use diagnostics::log_system_diagnostics;
+pub use elevation::{Win32Elevation, ELEVATED_NOTICE_KEY};
 pub use events::EventSource;
 pub use inventory::Win32Inventory;
 pub use misc::{

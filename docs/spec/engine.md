@@ -76,6 +76,20 @@ Each build is a background Windows app with a notification area icon, a context 
 | ENG-070 | There must be no pause state. The saved `enabled` key is the only on/off switch. |
 | ENG-071 | The notification area menu checkbox, the flyout toggle, and the settings window toggle must all write `enabled` to `settings.json`. |
 
+## Apps running as administrator
+
+Windows does not let a program without administrator rights move the windows of an app that runs as administrator (elevated). Like FancyZones, the engine tells the user once per run when that gets in the way.
+
+| ID | Rule |
+|---|---|
+| ENG-110 | At the start of a drag the engine handles (not one it ignores), the engine must check the dragged window and, for a resize, every window on its seams. When one of them belongs to an elevated process and the engine itself is not elevated, it shows the notice (ENG-114). |
+| ENG-111 | The engine must check at most once per run: after the first elevated window it finds, it checks no more, whether or not the notice showed. |
+| ENG-112 | The engine must not check while `warnings.elevated_apps` is false (CFG-027). |
+| ENG-113 | The engine must not show the notice within 30 days of the time in the default `REG_QWORD` value of `HKCU\SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DontShowMeThisDialogAgain\{69557e3a-943d-47b2-862f-fd9a57010d88}`, in seconds since 1970. The settings app writes it when the user chooses **Don't show again** (UI-072). |
+| ENG-114 | To show the notice, the engine must start the settings app, found as in ENG-040 to ENG-042, with `--elevated-notice`. |
+| ENG-115 | The engine must log `elevated window id=<n> notice shown`, `elevated window id=<n> notice dismissed` (ENG-113), or `elevated window id=<n> notice not shown: settings app not found`. |
+| ENG-116 | A process is elevated when its token's `TokenElevation` says so. A window whose process or token cannot be read counts as not elevated. |
+
 ## Diagnostics
 
 Verbose logging records how each move batch is applied and what the system looks like, so a report of flicker or a refused size can be traced to a cause. While verbose logging is off (ENG-008), the engine writes none of these lines and makes none of the extra reads they need.
@@ -99,7 +113,7 @@ Verbose logging records how each move batch is applied and what the system looks
 | ENG-094 | With verbose logging on, every throttled batch of a resize must write `apply`, then ` <edge>=<pos> clamp=<pos> members=<count>` per seam. |
 | ENG-095 | When Settle fires during a resize, the engine must write `settled +<ms>`, then ` <edge>=<pos> clamp=<pos> gap=<px>` per seam, then ` id<id> req=<w>x<h> got=<w>x<h>` per member whose size differs from the request, in id order. |
 | ENG-096 | The end of a resize must write `resize end id=<id> ok`, or `resize end id=<id> snapped-back` when the dragged edge was moved to the clamp. A resize that held the cursor adds `snaps=<n>`, then `lag` when the window did not follow the cursor (SNAP-081) and `dropped` when it was put on a line at the end (SNAP-082). When Verify fires, the engine must write `end +<ms> ok`, or `end +<ms> fixed` followed by the ENG-095 member details and ` dragged <edge>=<pos> want=<pos>` per seam whose dragged edge is off the clamp. When the resize attracted an edge, ` snaps=<n>` follows `ok` or `snapped-back`. A resize without a seam writes only the `resize end` line. |
-| ENG-097 | Loading settings at startup, and every change on reload, must write `settings: enabled=<true or false> magnetic_coupling=<on or off> tolerance_px=<n> magnetic_attraction=<on or off> attraction_distance_px=<n> attraction_breakaway_px=<n> attraction_max_speed=<n> attraction_screen_edges=<on or off> attraction_windows=<on or off> attraction_grab_and_move=<on or off> excluded_apps=<count> verbose_logging=<on or off>`. |
+| ENG-097 | Loading settings at startup, and every change on reload, must write `settings: enabled=<true or false> magnetic_coupling=<on or off> tolerance_px=<n> magnetic_attraction=<on or off> attraction_distance_px=<n> attraction_breakaway_px=<n> attraction_max_speed=<n> attraction_screen_edges=<on or off> attraction_windows=<on or off> attraction_grab_and_move=<on or off> excluded_apps=<count> warn_elevated_apps=<on or off> verbose_logging=<on or off>`. |
 | ENG-098 | With verbose logging on, a slow window moved on its own must write a `move: posted` line, and a slow window that keeps a request while its last move is in flight must write a `move: waiting` line. |
 | ENG-099 | The Verify pass after a resize (RESIZE-046, RESIZE-047) must write `end +<ms> ok`, or `end +<ms> fixed` with the members it moved back when a member or the dragged edge had moved. |
 

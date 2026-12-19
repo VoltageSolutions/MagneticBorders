@@ -460,4 +460,28 @@
     <value>Settings can't be saved. Open settings for details.</value>
     <comment>Warning line in the tray flyout when settings.json can't be read or saved.</comment>
   </data>
+  <data name="ElevatedAppsCard.Header" xml:space="preserve">
+    <value>Warn about apps running as administrator</value>
+    <comment>Settings card title. When on, Magnetic Borders shows a notification the first time it cannot move a window of an app running as administrator. (Settings key: warnings.elevated_apps.)</comment>
+  </data>
+  <data name="ElevatedAppsCard.Description" xml:space="preserve">
+    <value>Show a notification when Magnetic Borders can't move the windows of an app running as administrator.</value>
+    <comment>Description of the elevated apps warning toggle. Do not translate "Magnetic Borders".</comment>
+  </data>
+  <data name="ElevatedNoticeAppName" xml:space="preserve">
+    <value>Magnetic Borders</value>
+    <comment>App name shown at the top of the Windows notification about apps running as administrator. Do not translate.</comment>
+  </data>
+  <data name="ElevatedNoticeText" xml:space="preserve">
+    <value>An app running as administrator is open. Magnetic Borders can't move or resize its windows, so they won't resize with their neighbors or snap into place.</value>
+    <comment>Body of a Windows notification, shown at most once per run when a window Magnetic Borders would move belongs to an app running with administrator rights. Do not translate "Magnetic Borders".</comment>
+  </data>
+  <data name="ElevatedNoticeLearnMore" xml:space="preserve">
+    <value>Learn more</value>
+    <comment>Button on the notification about apps running as administrator. Opens the troubleshooting page in the browser.</comment>
+  </data>
+  <data name="ElevatedNoticeDontShowAgain" xml:space="preserve">
+    <value>Don't show again</value>
+    <comment>Button on the notification about apps running as administrator. Hides the notification for 30 days.</comment>
+  </data>
 </root>

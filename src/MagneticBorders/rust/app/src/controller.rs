@@ -114,6 +114,8 @@ pub struct DragController<I, M, C, T, L> {
     hook_live: bool,
     /// The Grab And Move drag, when there is one (SNAP-100).
     tool: Option<ToolDrag>,
+    /// The notice for apps running as administrator, checked at the start of each drag it handles (ENG-110).
+    notice: Option<crate::ElevatedNotice>,
 }
 
 fn ename(e: Edge) -> String {
@@ -153,6 +155,7 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
             hook: None,
             hook_live: false,
             tool: None,
+            notice: None,
         }
     }
 
@@ -162,6 +165,21 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
     pub fn with_pointer_hook(mut self, hook: Box<dyn PointerHook>) -> Self {
         self.hook = Some(hook);
         self
+    }
+
+    /// Checks `notice` at the start of each drag it handles (ENG-110). Without it there is no notice.
+    #[must_use]
+    pub fn with_elevated_notice(mut self, notice: crate::ElevatedNotice) -> Self {
+        self.notice = Some(notice);
+        self
+    }
+
+    /// Shows the notice for apps running as administrator when one of `ids` belongs to one (ENG-110).
+    fn check_notice(&mut self, ids: &[u64]) {
+        let enabled = self.live.warn_elevated_apps.get();
+        if let Some(n) = self.notice.as_mut() {
+            n.check(ids, enabled, &self.log);
+        }
     }
 
     /// Shares runtime knobs/counters with the host.
@@ -340,6 +358,11 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragControl
                 Some(seam) => seams.push(seam),
                 None => free.push(e),
             }
+        }
+        if !seams.is_empty() {
+            // ENG-110: a window coupling would move.
+            let members: Vec<u64> = seams.iter().flat_map(mb_core::Seam::ids).collect();
+            self.check_notice(&members);
         }
         let pointer = if d.attraction_on && !free.is_empty() {
             let min = windows.iter().find(|w| w.id == d.id).map_or((0, 0), |w| (w.min_w, w.min_h));
@@ -746,7 +769,8 @@ impl<I: WindowInventory, M: WindowMover, C: Clock, T: Timer, L: Log> DragEvents 
             self.state = State::Ignoring;
             return;
         }
-        // SNAP-079: the grip comes from the window and the cursor at the start, before a slow window can fall behind.
+        self.check_notice(&[id]); // ENG-110: the dragged window
+                                  // SNAP-079: the grip comes from the window and the cursor at the start, before a slow window can fall behind.
         let grip = if attraction_on {
             let frame = self.inventory.frame_of(id);
             let cursor = self.hook.as_mut().and_then(|h| h.cursor());
@@ -2549,5 +2573,67 @@ mod tests {
         r.tool_to(Rect::new(0, 0, 255, 800)); // the right edge 5 px from window 3's left edge, at 250
         r.release();
         assert_eq!(r.batch_count(), 0);
+    }
+
+    // ---- The notice for apps running as administrator (ENG-110) ----
+
+    /// Window 2 belongs to an app running as administrator; counts the notices shown.
+    struct ElevatedTwo(Rc<Cell<u32>>);
+
+    impl crate::Elevation for ElevatedTwo {
+        fn self_elevated(&self) -> bool {
+            false
+        }
+        fn is_elevated(&self, id: u64) -> bool {
+            id == 2
+        }
+        fn notice_dismissed_at(&self) -> Option<i64> {
+            None
+        }
+        fn now_seconds(&self) -> i64 {
+            0
+        }
+        fn show_notice(&self) -> bool {
+            self.0.set(self.0.get() + 1);
+            true
+        }
+    }
+
+    fn with_notice(mut r: Rig) -> (Rig, Rc<Cell<u32>>) {
+        let shows = Rc::new(Cell::new(0));
+        r.c.notice = Some(crate::ElevatedNotice::new(Box::new(ElevatedTwo(shows.clone()))));
+        (r, shows)
+    }
+
+    #[test]
+    fn dragging_a_window_of_an_app_running_as_administrator_shows_the_notice() {
+        // ENG-110
+        let (mut r, shows) = with_notice(move_rig(false));
+        r.c.on_move_size_start(1);
+        assert_eq!(shows.get(), 0);
+        r.c.on_move_size_end(1);
+        r.c.on_move_size_start(2);
+        assert_eq!(shows.get(), 1);
+        assert!(r.logged("elevated window id=2 notice shown"));
+    }
+
+    #[test]
+    fn an_ignored_drag_shows_no_notice() {
+        // ENG-110
+        let (mut r, shows) = with_notice(move_rig(false));
+        r.c.live.active.set(false);
+        r.c.live.attraction_active.set(false);
+        r.c.on_move_size_start(2);
+        assert_eq!(shows.get(), 0);
+    }
+
+    #[test]
+    fn resizing_next_to_a_window_of_an_app_running_as_administrator_shows_the_notice() {
+        // ENG-110
+        let (mut r, shows) = with_notice(rig(two(), None));
+        r.c.on_move_size_start(1);
+        r.set(1, Rect::from_xywh(0, 0, 1800, 1440));
+        r.c.on_location_change(1);
+        assert_eq!(shows.get(), 1);
     }
 }

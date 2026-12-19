@@ -19,6 +19,7 @@
 
 #include "app/settings.hpp"
 #include "host/settings.hpp"
+#include "win32/elevation.hpp"
 #include "win32/file_log.hpp"
 #include "win32/message_window.hpp"
 #include "win32/paths.hpp"
@@ -394,6 +395,31 @@ TEST(Win32ToolOverlay, WithoutAMatchingWindowTheTargetIsTheWindowUnderTheCursor)
     SetWindowPos(target.hwnd(), HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
     EXPECT_EQ(win32::find_tool_target(overlay.hwnd(), POINT{300, 300}), target.hwnd());
     EXPECT_EQ(win32::find_tool_target(nullptr, POINT{300, 300}), nullptr);
+}
+
+TEST(Win32Elevation, AWindowOfThisProcessIsElevatedExactlyWhenThisProcessIs) {  // ENG-110, ENG-116
+    const PopupWindow own{L"MbElevationTest", RECT{160, 160, 260, 260}, 0};
+    ASSERT_TRUE(own.hwnd());
+    win32::Win32Elevation elevation;
+    EXPECT_EQ(elevation.is_elevated(win32::to_id(own.hwnd())), elevation.self_elevated());
+    EXPECT_EQ(elevation.self_elevated(), win32::process_elevated(GetCurrentProcess()));
+    EXPECT_FALSE(win32::window_elevated(nullptr));
+    EXPECT_FALSE(win32::process_elevated(nullptr));
+}
+
+TEST(Win32Elevation, ReadsWhenTheNoticeWasDismissed) {  // ENG-113
+    // A leaf key next to the real one, so deleting it leaves nothing behind.
+    const std::wstring key =
+        LR"(SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\DontShowMeThisDialogAgain\MagneticBorders.IntegrationTest)";
+    RegDeleteKeyW(HKEY_CURRENT_USER, key.c_str());
+    win32::Win32Elevation elevation{key};
+    EXPECT_FALSE(elevation.notice_dismissed_at().has_value());
+    const std::uint64_t at = 1'700'000'000;
+    ASSERT_EQ(RegSetKeyValueW(HKEY_CURRENT_USER, key.c_str(), nullptr, REG_QWORD, &at, sizeof(at)),
+              ERROR_SUCCESS);
+    EXPECT_EQ(elevation.notice_dismissed_at(), 1'700'000'000);
+    EXPECT_GT(elevation.now_seconds(), 1'700'000'000);
+    EXPECT_EQ(RegDeleteKeyW(HKEY_CURRENT_USER, key.c_str()), ERROR_SUCCESS);
 }
 
 TEST(Win32MessageWindow, DeliversPostedMessagesToTheHandler) {

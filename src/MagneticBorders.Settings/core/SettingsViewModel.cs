@@ -120,6 +120,8 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     [ObservableProperty] private bool _attractionGrabAndMove;
     /// <summary>Detailed logging in Magnetic Borders (logging.verbose). Generates LoggingVerbose.</summary>
     [ObservableProperty] private bool _loggingVerbose;
+    /// <summary>Warn about apps running as administrator (warnings.elevated_apps, UI-071). Generates WarnElevatedApps.</summary>
+    [ObservableProperty] private bool _warnElevatedApps;
     /// <summary>Whether the Fine-tune section of Magnetic attraction is open; not saved. Generates FineTuneExpanded.</summary>
     [ObservableProperty] private bool _fineTuneExpanded;
     /// <summary>What the last read of settings.json found. Generates FileState.</summary>
@@ -292,6 +294,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
     partial void OnAttractionWindowsChanged(bool value) => Touch();
     partial void OnAttractionGrabAndMoveChanged(bool value) => Touch();
     partial void OnLoggingVerboseChanged(bool value) => Touch();
+    partial void OnWarnElevatedAppsChanged(bool value) => Touch();
 
     /// <summary>Re-reads settings.json into the view model without scheduling a save.</summary>
     public void ReloadFromDisk()
@@ -323,6 +326,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
                 AttractionGrabAndMove = _current.AttractionGrabAndMove;
                 FlyoutBackdrop = _current.FlyoutBackdrop;
                 LoggingVerbose = _current.LoggingVerbose;
+                WarnElevatedApps = _current.WarnElevatedApps;
                 ExcludedApps.Clear();
                 foreach (var a in _current.ExcludedApps) ExcludedApps.Add(a);
             }
@@ -374,6 +378,7 @@ public sealed partial class SettingsViewModel : ObservableObject, IDisposable
             s.AttractionCustom = _custom;
             s.FlyoutBackdrop = FlyoutBackdrop;
             s.LoggingVerbose = LoggingVerbose;
+            s.WarnElevatedApps = WarnElevatedApps;
             s.ExcludedApps = ExcludedApps.ToList();
             try
             {

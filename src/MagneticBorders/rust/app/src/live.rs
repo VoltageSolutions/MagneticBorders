@@ -52,6 +52,8 @@ pub struct Live {
     pub move_drags: Cell<u64>,
     /// Times an edge started being held.
     pub snaps: Cell<u64>,
+    /// The notice for apps running as administrator is on (`warnings.elevated_apps`, ENG-112).
+    pub warn_elevated_apps: Cell<bool>,
 }
 
 impl Live {
@@ -67,6 +69,7 @@ impl Live {
             attraction: Cell::new(AttractionOptions::default()),
             move_drags: Cell::new(0),
             snaps: Cell::new(0),
+            warn_elevated_apps: Cell::new(true),
         }
     }
 }

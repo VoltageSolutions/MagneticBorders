@@ -76,6 +76,27 @@ internal sealed class Engine : IDisposable
         }
         var process = Process.Start(new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe) })
             ?? throw new InvalidOperationException("The engine did not start: " + exe);
+        return WaitUntilItAnswers(name, process);
+    }
+
+    /// <summary>
+    /// Starts the published engine without administrator rights, from a test that has them, with the token Windows
+    /// gives an administrator's apps when they are not elevated (<see cref="NativeMethods.StartWithoutElevation"/>).
+    /// Waits until its pipe answers.
+    /// </summary>
+    public static Engine StartWithoutElevation(string name)
+    {
+        StopLeftovers();
+        var exe = ExePath(name);
+        if (!File.Exists(exe))
+        {
+            throw new FileNotFoundException($"{exe} is missing. Publish it first: ./build.ps1 -Target {name} -Steps restore,build,publish", exe);
+        }
+        return WaitUntilItAnswers(name, Process.GetProcessById(NativeMethods.StartWithoutElevation(exe)));
+    }
+
+    private static Engine WaitUntilItAnswers(string name, Process process)
+    {
         var engine = new Engine(name, process);
         var clock = Stopwatch.StartNew();
         while (clock.Elapsed < TimeSpan.FromSeconds(10))

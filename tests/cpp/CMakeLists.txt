@@ -17,7 +17,7 @@ set(MB_FIXTURES_DIR ${CMAKE_CURRENT_SOURCE_DIR}/../fixtures)
 
 add_executable(mb_unit_tests
   unit/core_tests.cpp unit/attraction_tests.cpp unit/pointer_drag_tests.cpp unit/controller_tests.cpp
-  unit/settings_tests.cpp unit/move_diagnostics_tests.cpp unit/slow_windows_tests.cpp unit/ui_requests_tests.cpp)
+  unit/settings_tests.cpp unit/elevated_notice_tests.cpp unit/move_diagnostics_tests.cpp unit/slow_windows_tests.cpp unit/ui_requests_tests.cpp)
 target_link_libraries(mb_unit_tests PRIVATE mb_app GTest::gtest_main)
 mb_warnings(mb_unit_tests)
 mb_link_flags(mb_unit_tests)

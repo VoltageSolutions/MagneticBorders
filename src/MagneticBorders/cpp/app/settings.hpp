@@ -33,6 +33,8 @@ struct Settings {
     std::vector<std::string> excluded_apps;  // UTF-8
     /// Verbose logging (`logging.verbose`).
     bool logging_verbose{false};
+    /// The notice for apps running as administrator (`warnings.elevated_apps`, ENG-112).
+    bool warn_elevated_apps{true};
 
     /// Member-wise equality.
     friend bool operator==(const Settings&, const Settings&) = default;

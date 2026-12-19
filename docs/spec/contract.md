@@ -28,7 +28,8 @@ The two engines and the settings app share two interfaces: the file `settings.js
   },
   "ui": { "flyout_backdrop": "translucent" },
   "excluded_apps": [],
-  "logging": { "verbose": false }
+  "logging": { "verbose": false },
+  "warnings": { "elevated_apps": true }
 }
 ```
 
@@ -61,12 +62,13 @@ The two engines and the settings app share two interfaces: the file `settings.js
 | ID | Rule |
 |---|---|
 | CFG-020 | A text that is not a JSON object must be treated as a parse error: the engine keeps its previous settings and logs a warning. |
-| CFG-021 | The settings app must preserve unknown keys when it saves, including unknown keys inside `coupling`, `attraction`, `ui`, and `logging`. |
+| CFG-021 | The settings app must preserve unknown keys when it saves, including unknown keys inside `coupling`, `attraction`, `ui`, `logging`, and `warnings`. |
 | CFG-022 | Every writer must write atomically: a temp file in the same directory, then a replace. |
 | CFG-023 | Parsing must be a pure function with no file or OS access, so it can be unit-tested. |
 | CFG-024 | A fractional number for an integer key must be rounded to the nearest integer, halves away from zero (12.5 becomes 13), before CFG-011 clamps it. Every reader and the settings app round the same way. |
 | CFG-025 | `attraction.custom` is an object with `distance_px`, `breakaway_px`, and `max_speed`, the custom Fine-tune values the settings app remembers (UI-068). Only the settings app reads it; the engines must ignore it. An object without all three numbers counts as missing. |
 | CFG-026 | `attraction.grab_and_move` must be a boolean, default `false`. When true, Magnetic attraction also puts windows dropped by PowerToys Grab And Move on a line (SNAP-100 to SNAP-104). The settings app's **Work with Grab And Move** toggle writes it (UI-037). |
+| CFG-027 | `warnings.elevated_apps` must be a boolean, default `true`. When true, the engine shows a notice the first time in a run that it cannot move a window of an app running as administrator (ENG-110 to ENG-116). The settings app's **Warn about apps running as administrator** toggle writes it (UI-071). |
 
 ### Watching and applying
 

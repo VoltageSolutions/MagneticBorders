@@ -246,6 +246,24 @@ public class SettingsViewModelExtraTests
         Assert.False(root["attraction"]!["grab_and_move"]!.GetValue<bool>());
     }
 
+    /// <summary>UI-071, CFG-027: the elevated apps warning is loaded, on by default, and saved.</summary>
+    [Fact]
+    public void ElevatedAppsWarning_IsLoadedAndSaved()
+    {
+        using var t = new TempDir();
+        File.WriteAllText(t.File, "{}");
+        using (var vm = Make(t))
+        {
+            Assert.True(vm.WarnElevatedApps);
+            vm.WarnElevatedApps = false;
+            vm.FlushSave();
+        }
+        var root = JsonNode.Parse(File.ReadAllText(t.File))!.AsObject();
+        Assert.False(root["warnings"]!["elevated_apps"]!.GetValue<bool>());
+        using var again = Make(t);
+        Assert.False(again.WarnElevatedApps);
+    }
+
     [Fact]
     public void EachSetting_IsPersisted()
     {

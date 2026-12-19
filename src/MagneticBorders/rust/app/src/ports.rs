@@ -82,6 +82,21 @@ pub trait Log {
     fn debug(&self, msg: &str);
 }
 
+/// Apps running as administrator (elevated): Windows does not let a process that is not elevated move their windows
+/// (ENG-110). Implemented by `mb_win32::Win32Elevation`.
+pub trait Elevation {
+    /// True when this process runs elevated.
+    fn self_elevated(&self) -> bool;
+    /// True when the process of window `id` runs elevated. False when that cannot be read.
+    fn is_elevated(&self, id: u64) -> bool;
+    /// When the user last chose Don't show again on the notice, in seconds since 1970 (ENG-113).
+    fn notice_dismissed_at(&self) -> Option<i64>;
+    /// The wall-clock time in seconds since 1970.
+    fn now_seconds(&self) -> i64;
+    /// Starts the settings app to show the notice (ENG-114). False when it could not be started.
+    fn show_notice(&self) -> bool;
+}
+
 /// Inbound side of the controller: driven by the event-source adapter and the timers, on the UI thread.
 pub trait DragEvents {
     /// The user started moving or sizing window `id`.
