@@ -21,7 +21,7 @@ A small borderless window of about 360 by 340 effective pixels.
 | ID | Rule |
 |---|---|
 | UI-010 | The flyout must be anchored at the bottom right of the work area of the monitor under the cursor, above the taskbar. |
-| UI-011 | The flyout must have rounded corners, a thin neutral grey border for the light or dark theme that never takes the accent color, and close when it loses focus. |
+| UI-011 | The flyout must have rounded corners and a thin edge drawn with the standard flyout stroke (`SurfaceStrokeColorFlyoutBrush`), which follows the light, dark, or high contrast theme and never takes the accent color. Nothing behind the flyout may show between its edge and its content. It must close when it loses focus. |
 | UI-012 | The header must show the icon, "Magnetic Borders", and a status line such as "Running · 9 coupled drags", or "Not running". |
 | UI-013 | The **Enabled** toggle must save `enabled`. |
 | UI-014 | Retired. There is no pause button. |
@@ -106,8 +106,8 @@ The settings app writes diagnostic lines to `%LOCALAPPDATA%\MagneticBorders\logs
 | `flyout open` | `os` (Windows version), `app_theme` (the app theme WinUI resolved at start-up), `content_theme` (the theme the flyout content is drawn with), `system_theme` (`dark` or `light` from the system background color) and `high_contrast`. A difference between `app_theme` and `system_theme` shows a theme that changed after the app started. |
 | `flyout backdrop` | `setting` (`translucent` or `solid`), `effective` (`acrylic`, `solid` or `solid-fallback`), the `reason` for it, `desktop_acrylic_supported` and `mica_supported` (the `IsSupported()` results of the system backdrop controllers) and `transparency_effects` (`UISettings.AdvancedEffectsEnabled`). `solid-fallback` means acrylic is requested but Windows is expected to draw a solid color: acrylic is unsupported, transparency effects are off or energy saver is on. |
 | `flyout power` | `energy_saver` (`PowerManager.EnergySaverStatus`) and `power_supply` (`PowerManager.PowerSupplyStatus`). |
-| `flyout dwm` | The HRESULT of each DWM call: the corner preference, the border color applied (a COLORREF, `0x00BBGGRR`) with its HRESULT, the border color read back with its HRESULT, and the frame extension. A read back that differs from the applied color means DWM did not keep it. An HRESULT other than `0x00000000` means the call failed. |
-| `flyout window` | `dpi` and `scale` of the window, `size` and `position` in physical pixels, and the `work_area` of the monitor it was placed in. |
+| `flyout dwm` | The HRESULT of each DWM call: the corner preference, turning off the DWM border (`border_color=none`), and the frame extension that gives the flyout its shadow. An HRESULT other than `0x00000000` means the call failed. |
+| `flyout window` | `dpi` and `scale` of the window, `size` and `position` in physical pixels, the `work_area` of the monitor it was placed in, and `client_inset`: how far the client area is inset from the window rectangle on the left, top, right, and bottom, in physical pixels. |
 | `flyout activation` | The activation `state` (`CodeActivated`, `PointerActivated` or `Deactivated`) and `after_ms`, the time since the flyout was shown. |
 | `flyout closed` | `after_ms`, the time since the flyout was shown. |
 

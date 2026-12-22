@@ -32,18 +32,18 @@ public class FlyoutDiagnosticsTests
             FlyoutDiagnostics.Backdrop(FlyoutBackdrop.Translucent, new("acrylic", "setting is translucent"), true, false, true));
         Assert.Equal("flyout power energy_saver=Off power_supply=Adequate", FlyoutDiagnostics.Power("Off", "Adequate"));
         Assert.Equal(
-            "flyout dwm corner_preference=round hr=0x00000000 border_color=0x00404040 hr=0x00000000 border_color_readback=0x00404040 hr=0x00000000 frame_extend hr=0x00000000",
-            FlyoutDiagnostics.Dwm(0, 0x404040, 0, 0x404040, 0, 0));
+            "flyout dwm corner_preference=round hr=0x00000000 border_color=none hr=0x80070057 frame_extend hr=0x00000000",
+            FlyoutDiagnostics.Dwm(0, unchecked((int)0x80070057), 0));
         Assert.Equal(
-            "flyout window dpi=144 scale=1.50 size=540x450 position=1380,690 work_area=0,0,1920,1160",
-            FlyoutDiagnostics.Window(144, 540, 450, 1380, 690, 0, 0, 1920, 1160));
+            "flyout window dpi=144 scale=1.50 size=540x450 position=1380,690 work_area=0,0,1920,1160 client_inset=1,1,1,1",
+            FlyoutDiagnostics.Window(144, 540, 450, 1380, 690, 0, 0, 1920, 1160, new Insets(1, 1, 1, 1)));
         Assert.Equal("flyout activation state=Deactivated after_ms=812", FlyoutDiagnostics.Activation("Deactivated", 812));
         Assert.Equal("flyout closed after_ms=3000", FlyoutDiagnostics.Closed(3000));
     }
 
     [Fact]
     public void Window_TreatsAnUnknownDpiAsFullScale() =>
-        Assert.Contains("scale=1.00", FlyoutDiagnostics.Window(0, 1, 1, 0, 0, 0, 0, 1, 1), StringComparison.Ordinal);
+        Assert.Contains("scale=1.00", FlyoutDiagnostics.Window(0, 1, 1, 0, 0, 0, 0, 1, 1, default), StringComparison.Ordinal);
 }
 
 public class DiagnosticsLogTests

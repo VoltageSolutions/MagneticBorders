@@ -24,8 +24,6 @@ namespace MagneticBorders.Settings;
 /// </summary>
 public sealed partial class FlyoutWindow : Window
 {
-    /// <summary>Border colors as COLORREF (0x00BBGGRR): a subtle grey edge on the dark and the light flyout.</summary>
-    private const int BorderDark = 0x00404040, BorderLight = 0x00D9D9D9;
     /// <summary>Flyout size and distance from the work-area edges, in effective pixels (scaled by monitor DPI).</summary>
     private const double WidthEpx = 360, HeightEpx = 340, MarginEpx = 12;
     /// <summary>Native window handle, used for DPI, foreground, and DWM calls.</summary>
@@ -36,14 +34,14 @@ public sealed partial class FlyoutWindow : Window
     private DateTime _shownAt;
     /// <summary>Set once a close has started so Close is only called once.</summary>
     private bool _closing;
-    /// <summary>HRESULTs of the DWM calls made in the constructor and the border color that was applied, for settings.log.</summary>
-    private readonly int _cornerHr, _borderHr, _frameHr, _borderColor;
+    /// <summary>HRESULTs of the DWM calls made in the constructor, for settings.log.</summary>
+    private readonly int _cornerHr, _borderHr, _frameHr;
 
     /// <summary>Shared view model, the source for x:Bind in FlyoutWindow.xaml.</summary>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "x:Bind needs an instance property.")]
     public SettingsViewModel ViewModel => App.ViewModel;
 
-    /// <summary>Strips the title bar, makes the window non-resizable and topmost, asks DWM for rounded corners, the default border colour, and a system shadow, and wires the close-on-focus-loss logic.</summary>
+    /// <summary>Strips the title bar, makes the window non-resizable and topmost, asks DWM for rounded corners, no border of its own, and a system shadow, and wires the close-on-focus-loss logic.</summary>
     public FlyoutWindow()
     {
         InitializeComponent();
@@ -61,14 +59,15 @@ public sealed partial class FlyoutWindow : Window
         p.IsMinimizable = false;
         p.IsAlwaysOnTop = true;
         AppWindow.SetPresenter(p);
+        RemoveFrame();
 
         var round = DWMWCP_ROUND;
         _cornerHr = DwmSetWindowAttribute(_hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, ref round, sizeof(int));
-        // A fixed neutral border for the theme. DWMWA_COLOR_DEFAULT would follow "Show accent color on title bars and
-        // window borders", which draws the flyout's edge in the accent color.
-        var borderColor = Application.Current.RequestedTheme == ApplicationTheme.Dark ? BorderDark : BorderLight;
-        _borderColor = borderColor;
-        _borderHr = DwmSetWindowAttribute(_hwnd, DWMWA_BORDER_COLOR, ref borderColor, sizeof(int));
+        // No DWM border: a solid border color reads as a bright line around the light flyout on a dark desktop, and
+        // DWMWA_COLOR_DEFAULT follows "Show accent color on title bars and window borders". The XAML edge in
+        // FlyoutWindow.xaml draws the standard flyout stroke instead (UI-011).
+        var noBorder = DWMWA_COLOR_NONE;
+        _borderHr = DwmSetWindowAttribute(_hwnd, DWMWA_BORDER_COLOR, ref noBorder, sizeof(int));
         var margins = new MARGINS { Bottom = 1 };   // a one pixel glass edge makes DWM draw the system shadow
         _frameHr = DwmExtendFrameIntoClientArea(_hwnd, ref margins);
 
@@ -92,6 +91,30 @@ public sealed partial class FlyoutWindow : Window
             _focusWatch.Stop();
             Log(FlyoutDiagnostics.Closed(ElapsedMs()));
         };
+    }
+
+    /// <summary>The window procedure each flyout window had before <see cref="RemoveFrame"/>, by window handle.</summary>
+    private static readonly Dictionary<nint, nint> PreviousProc = [];
+
+    /// <summary>
+    /// Makes the client area fill the window. Without a title bar the window still keeps a thin non-client frame,
+    /// which nothing paints, so the desktop shows through between the edge and the content (UI-011).
+    /// </summary>
+    private unsafe void RemoveFrame()
+    {
+        PreviousProc[_hwnd] = SetWindowLongPtrW(_hwnd, GWLP_WNDPROC, (nint)(delegate* unmanaged<nint, uint, nint, nint, nint>)&FrameProc);
+        _ = SetWindowPos(_hwnd, 0, 0, 0, 0, 0, SWP_FRAMEONLY);
+    }
+
+    /// <summary>Answers WM_NCCALCSIZE with "the client area is the whole window" and passes every other message on.</summary>
+    [System.Runtime.InteropServices.UnmanagedCallersOnly]
+    private static nint FrameProc(nint hwnd, uint msg, nint wParam, nint lParam)
+    {
+        if (msg == WM_NCCALCSIZE && wParam != 0) return 0;
+        if (!PreviousProc.TryGetValue(hwnd, out var previous)) return DefWindowProcW(hwnd, msg, wParam, lParam);
+        var result = CallWindowProcW(previous, hwnd, msg, wParam, lParam);
+        if (msg == WM_NCDESTROY) PreviousProc.Remove(hwnd);
+        return result;
     }
 
     /// <summary>Appends one line to settings.log (the smoke-test folder during a smoke test).</summary>
@@ -122,12 +145,11 @@ public sealed partial class FlyoutWindow : Window
             Log(FlyoutDiagnostics.Backdrop(setting, choice, acrylic, MicaController.IsSupported(), effects));
             Log(FlyoutDiagnostics.Power(saver.ToString(), PowerManager.PowerSupplyStatus.ToString()));
 
-            var readHr = DwmGetWindowAttribute(_hwnd, DWMWA_BORDER_COLOR, out var readback, sizeof(int));
-            Log(FlyoutDiagnostics.Dwm(_cornerHr, _borderColor, _borderHr, readback, readHr, _frameHr));
+            Log(FlyoutDiagnostics.Dwm(_cornerHr, _borderHr, _frameHr));
 
             var position = AppWindow.Position;
             var size = AppWindow.Size;
-            Log(FlyoutDiagnostics.Window(GetDpiForWindow(_hwnd), size.Width, size.Height, position.X, position.Y, work.X, work.Y, work.X + work.Width, work.Y + work.Height));
+            Log(FlyoutDiagnostics.Window(GetDpiForWindow(_hwnd), size.Width, size.Height, position.X, position.Y, work.X, work.Y, work.X + work.Width, work.Y + work.Height, ClientInsets(_hwnd)));
         }
 #pragma warning disable CA1031 // Diagnostics must never stop the flyout from opening.
         catch (Exception ex)
