@@ -107,7 +107,7 @@ The settings app writes diagnostic lines to `%LOCALAPPDATA%\MagneticBorders\logs
 | `flyout backdrop` | `setting` (`translucent` or `solid`), `effective` (`acrylic`, `solid` or `solid-fallback`), the `reason` for it, `desktop_acrylic_supported` and `mica_supported` (the `IsSupported()` results of the system backdrop controllers) and `transparency_effects` (`UISettings.AdvancedEffectsEnabled`). `solid-fallback` means acrylic is requested but Windows is expected to draw a solid color: acrylic is unsupported, transparency effects are off or energy saver is on. |
 | `flyout power` | `energy_saver` (`PowerManager.EnergySaverStatus`) and `power_supply` (`PowerManager.PowerSupplyStatus`). |
 | `flyout dwm` | The HRESULT of each DWM call: the corner preference, the border color applied (a COLORREF, `0x00BBGGRR`) with its HRESULT, the border color read back with its HRESULT, and the frame extension. A read back that differs from the applied color means DWM did not keep it. An HRESULT other than `0x00000000` means the call failed. |
-| `flyout window` | `dpi` and `scale` of the window, `size` and `position` in physical pixels, and the `work_area` of the monitor it was placed in. |
+| `flyout window` | `dpi` and `scale` of the window, `size` and `position` in physical pixels, the `work_area` of the monitor it was placed in, and `client_inset`: how far the client area is inset from the window rectangle on the left, top, right, and bottom, in physical pixels. |
 | `flyout activation` | The activation `state` (`CodeActivated`, `PointerActivated` or `Deactivated`) and `after_ms`, the time since the flyout was shown. |
 | `flyout closed` | `after_ms`, the time since the flyout was shown. |
 

@@ -44,10 +44,13 @@ public static class FlyoutDiagnostics
         string.Create(CultureInfo.InvariantCulture,
             $"flyout dwm corner_preference=round hr={Hex(cornerHr)} border_color={Hex(borderColor)} hr={Hex(borderHr)} border_color_readback={Hex(borderReadback)} hr={Hex(readbackHr)} frame_extend hr={Hex(frameHr)}");
 
-    /// <summary>Line with the window DPI, size and position in physical pixels, and the work area it was placed in.</summary>
-    public static string Window(uint dpi, int width, int height, int x, int y, int workLeft, int workTop, int workRight, int workBottom) =>
+    /// <summary>
+    /// Line with the window DPI, size and position in physical pixels, the work area it was placed in, and how far the
+    /// client area is inset from the window on the left, top, right, and bottom (all 0 when the content fills the window).
+    /// </summary>
+    public static string Window(uint dpi, int width, int height, int x, int y, int workLeft, int workTop, int workRight, int workBottom, Insets client) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"flyout window dpi={dpi} scale={(dpi == 0 ? 1.0 : dpi / 96.0):F2} size={width}x{height} position={x},{y} work_area={workLeft},{workTop},{workRight},{workBottom}");
+            $"flyout window dpi={dpi} scale={(dpi == 0 ? 1.0 : dpi / 96.0):F2} size={width}x{height} position={x},{y} work_area={workLeft},{workTop},{workRight},{workBottom} client_inset={client.Left},{client.Top},{client.Right},{client.Bottom}");
 
     /// <summary>Line for an activation change of the flyout window.</summary>
     public static string Activation(string state, long msSinceShown) =>
@@ -61,3 +64,6 @@ public static class FlyoutDiagnostics
 
     private static string Bool(bool value) => value ? "true" : "false";
 }
+
+/// <summary>Distances in physical pixels from the edges of one rectangle to the edges of another inside it.</summary>
+public readonly record struct Insets(int Left, int Top, int Right, int Bottom);

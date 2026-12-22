@@ -127,7 +127,7 @@ public sealed partial class FlyoutWindow : Window
 
             var position = AppWindow.Position;
             var size = AppWindow.Size;
-            Log(FlyoutDiagnostics.Window(GetDpiForWindow(_hwnd), size.Width, size.Height, position.X, position.Y, work.X, work.Y, work.X + work.Width, work.Y + work.Height));
+            Log(FlyoutDiagnostics.Window(GetDpiForWindow(_hwnd), size.Width, size.Height, position.X, position.Y, work.X, work.Y, work.X + work.Width, work.Y + work.Height, ClientInsets(_hwnd)));
         }
 #pragma warning disable CA1031 // Diagnostics must never stop the flyout from opening.
         catch (Exception ex)

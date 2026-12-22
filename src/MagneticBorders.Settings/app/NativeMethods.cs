@@ -9,6 +9,25 @@ internal static class NativeMethods
     [StructLayout(LayoutKind.Sequential)]
     public struct POINT { public int X; public int Y; }
 
+    /// <summary>Rectangle in pixels (Win32 RECT).</summary>
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RECT { public int Left; public int Top; public int Right; public int Bottom; }
+
+    /// <summary>The window's rectangle in screen coordinates, including its frame.</summary>
+    [DllImport("user32.dll")] public static extern bool GetWindowRect(nint hwnd, out RECT r);
+    /// <summary>The client area's size; its left and top are always 0.</summary>
+    [DllImport("user32.dll")] public static extern bool GetClientRect(nint hwnd, out RECT r);
+    /// <summary>Converts a client point to screen coordinates.</summary>
+    [DllImport("user32.dll")] public static extern bool ClientToScreen(nint hwnd, ref POINT p);
+
+    /// <summary>How far the client area of <paramref name="hwnd"/> is inset from its window rectangle.</summary>
+    public static Core.Insets ClientInsets(nint hwnd)
+    {
+        var origin = new POINT();
+        if (!GetWindowRect(hwnd, out var w) || !GetClientRect(hwnd, out var c) || !ClientToScreen(hwnd, ref origin)) return default;
+        return new Core.Insets(origin.X - w.Left, origin.Y - w.Top, w.Right - (origin.X + c.Right), w.Bottom - (origin.Y + c.Bottom));
+    }
+
     /// <summary>Cursor position in screen coordinates; picks the monitor for the flyout.</summary>
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     /// <summary>DPI of the monitor a window is on (96 = 100 percent); 0 when the handle is invalid.</summary>

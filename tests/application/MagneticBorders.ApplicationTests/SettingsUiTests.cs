@@ -94,6 +94,65 @@ public sealed class SettingsUiTests
         Assert.True(r.Left >= work.Left && r.Top >= work.Top, $"the flyout {r} is not inside the work area {work}");
     }
 
+    /// <summary>
+    /// UI-011: over a black window, the flyout's edge goes straight from its border to its content. No ring of pixels
+    /// between them shows what is behind the flyout, which over a dark desktop reads as a second, dark line inside a
+    /// light flyout's border.
+    /// </summary>
+    [Fact]
+    [Trait("Surface", Flyout)]
+    public void TheFlyoutEdge_ShowsNothingBehindIt()
+    {
+        EngineSettings.Write(enabled: true);
+        var work = System.Windows.Forms.Screen.PrimaryScreen!.WorkingArea;
+        using var black = BlackWindow.Show(new System.Drawing.Rectangle(work.Right - 700, work.Bottom - 700, 700, 700));
+        _ = NativeMethods.SetCursorPos(work.Left + (work.Width / 2), work.Top + (work.Height / 2));
+        using var app = SettingsApp.OpenFlyout();
+        Thread.Sleep(1000);
+        var r = app.WindowWith("FlyoutEnabled").BoundingRectangle;
+        using var shot = new System.Drawing.Bitmap(r.Width + 16, r.Height + 16);
+        using (var g = System.Drawing.Graphics.FromImage(shot))
+        {
+            g.CopyFromScreen(r.Left - 8, r.Top - 8, 0, 0, shot.Size);
+        }
+        var problems = new List<string>();
+        int midX = (r.Width / 2) + 8, midY = (r.Height / 2) + 8;
+        Scan(problems, "left", shot, i => (i, midY));
+        Scan(problems, "right", shot, i => (shot.Width - 1 - i, midY));
+        Scan(problems, "top", shot, i => (midX, i));
+        Scan(problems, "bottom", shot, i => (midX, shot.Height - 1 - i));
+        if (problems.Count > 0)
+        {
+            var dir = Path.Combine(Paths.Diagnostics, nameof(TheFlyoutEdge_ShowsNothingBehindIt));
+            Directory.CreateDirectory(dir);
+            shot.Save(Path.Combine(dir, "flyout.png"), System.Drawing.Imaging.ImageFormat.Png);
+        }
+        Assert.True(problems.Count == 0, string.Join("\n", problems));
+    }
+
+    /// <summary>
+    /// Walks 16 pixels from outside the flyout inward. After the first pixel that is not black (the border or the
+    /// content), a black pixel again means the black window shows through inside the flyout.
+    /// </summary>
+    private static void Scan(List<string> problems, string side, System.Drawing.Bitmap shot, Func<int, (int X, int Y)> at)
+    {
+        var seen = new List<string>();
+        bool inside = false;
+        for (int i = 0; i < 16; i++)
+        {
+            var (x, y) = at(i);
+            var c = shot.GetPixel(x, y);
+            seen.Add($"{c.R:X2}{c.G:X2}{c.B:X2}");
+            bool dark = c.R <= 8 && c.G <= 8 && c.B <= 8;
+            if (!dark) { inside = true; }
+            else if (inside)
+            {
+                problems.Add($"{side} edge: the window behind shows through {i} px in from outside: {string.Join(' ', seen)}");
+                return;
+            }
+        }
+    }
+
     /// <summary>UI-007: every control in the flyout that a keyboard can reach has a name a screen reader can say.</summary>
     [Fact]
     [Trait("Surface", Flyout)]
