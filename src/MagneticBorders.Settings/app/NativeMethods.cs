@@ -28,6 +28,23 @@ internal static class NativeMethods
         return new Core.Insets(origin.X - w.Left, origin.Y - w.Top, w.Right - (origin.X + c.Right), w.Bottom - (origin.Y + c.Bottom));
     }
 
+    /// <summary>Replaces a window's window procedure (GWLP_WNDPROC) and returns the previous one.</summary>
+    [DllImport("user32.dll")] public static extern nint SetWindowLongPtrW(nint hwnd, int index, nint value);
+    /// <summary>Passes a message on to a previous window procedure.</summary>
+    [DllImport("user32.dll")] public static extern nint CallWindowProcW(nint previous, nint hwnd, uint msg, nint wParam, nint lParam);
+    /// <summary>The default handling of a window message.</summary>
+    [DllImport("user32.dll")] public static extern nint DefWindowProcW(nint hwnd, uint msg, nint wParam, nint lParam);
+    /// <summary>Moves, sizes, or (with SWP_FRAMECHANGED) recalculates the frame of a window.</summary>
+    [DllImport("user32.dll")] public static extern bool SetWindowPos(nint hwnd, nint after, int x, int y, int cx, int cy, uint flags);
+    /// <summary>Window long index of the window procedure.</summary>
+    public const int GWLP_WNDPROC = -4;
+    /// <summary>Message that asks a window how large its client area is.</summary>
+    public const uint WM_NCCALCSIZE = 0x0083;
+    /// <summary>Last message a window receives.</summary>
+    public const uint WM_NCDESTROY = 0x0082;
+    /// <summary>SetWindowPos flags: recalculate the frame only, without moving, sizing, reordering, or activating.</summary>
+    public const uint SWP_FRAMEONLY = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020;
+
     /// <summary>Cursor position in screen coordinates; picks the monitor for the flyout.</summary>
     [DllImport("user32.dll")] public static extern bool GetCursorPos(out POINT p);
     /// <summary>DPI of the monitor a window is on (96 = 100 percent); 0 when the handle is invalid.</summary>
@@ -44,8 +61,6 @@ internal static class NativeMethods
     public const int SW_RESTORE = 9;
     /// <summary>Sets a DWM window attribute (corner preference and border colour).</summary>
     [DllImport("dwmapi.dll")] public static extern int DwmSetWindowAttribute(nint hwnd, int attr, ref int value, int size);
-    /// <summary>Reads a DWM window attribute (used to read the border colour back).</summary>
-    [DllImport("dwmapi.dll")] public static extern int DwmGetWindowAttribute(nint hwnd, int attr, out int value, int size);
     /// <summary>Extends the window frame into the client area by the given margins.</summary>
     [DllImport("dwmapi.dll")] public static extern int DwmExtendFrameIntoClientArea(nint hwnd, ref MARGINS margins);
 
@@ -57,8 +72,8 @@ internal static class NativeMethods
     public const int DWMWA_WINDOW_CORNER_PREFERENCE = 33;
     /// <summary>DWM attribute id for the window border colour.</summary>
     public const int DWMWA_BORDER_COLOR = 34;
-    /// <summary>Border colour value that restores the system default.</summary>
-    public const int DWMWA_COLOR_DEFAULT = unchecked((int)0xFFFFFFFF);
+    /// <summary>Border colour value that makes DWM draw no border.</summary>
+    public const int DWMWA_COLOR_NONE = unchecked((int)0xFFFFFFFE);
     /// <summary>Corner preference value: rounded corners.</summary>
     public const int DWMWCP_ROUND = 2;
 

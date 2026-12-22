@@ -39,10 +39,10 @@ public static class FlyoutDiagnostics
     public static string Power(string energySaver, string powerSupply) =>
         string.Create(CultureInfo.InvariantCulture, $"flyout power energy_saver={energySaver} power_supply={powerSupply}");
 
-    /// <summary>Line with the DWM attribute calls and their HRESULTs; the border color read back shows whether DWM kept it.</summary>
-    public static string Dwm(int cornerHr, int borderColor, int borderHr, int borderReadback, int readbackHr, int frameHr) =>
+    /// <summary>Line with the HRESULTs of the DWM calls: the corner preference, the border (none), and the frame extension for the shadow.</summary>
+    public static string Dwm(int cornerHr, int borderHr, int frameHr) =>
         string.Create(CultureInfo.InvariantCulture,
-            $"flyout dwm corner_preference=round hr={Hex(cornerHr)} border_color={Hex(borderColor)} hr={Hex(borderHr)} border_color_readback={Hex(borderReadback)} hr={Hex(readbackHr)} frame_extend hr={Hex(frameHr)}");
+            $"flyout dwm corner_preference=round hr={Hex(cornerHr)} border_color=none hr={Hex(borderHr)} frame_extend hr={Hex(frameHr)}");
 
     /// <summary>
     /// Line with the window DPI, size and position in physical pixels, the work area it was placed in, and how far the
