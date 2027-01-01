@@ -11,9 +11,9 @@ version = "0.6.0"
 mb-core = { path = "core" }
 mb-app = { path = "app" }
 mb-win32 = { path = "win32" }
-thiserror = "=2.0.21"
+thiserror = "=2.0.27"
 anyhow = "=1.0.105"
-serde = { version = "=1.0.229", features = ["derive"] }
+serde = { version = "=1.0.230", features = ["derive"] }
 # preserve_order keeps the key order of settings.json when the tray toggle rewrites it.
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }
 
