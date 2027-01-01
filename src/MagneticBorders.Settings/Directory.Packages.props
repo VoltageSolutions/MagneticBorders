@@ -4,23 +4,23 @@
   </PropertyGroup>
   <ItemGroup>
     <!-- Component packages instead of the Microsoft.WindowsAppSDK metapackage: no ONNX Runtime, DirectML or AI/ML payload. Versions are the ones the 2.7.0 metapackage resolved. -->
-    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.AI" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.ML" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.Windows.AI.MachineLearning" Version="2.5.96" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Search" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Widgets" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Base" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.0" />
-    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.0" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.AI" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.ML" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.Windows.AI.MachineLearning" Version="2.6.93" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Search" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.DWrite" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Widgets" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Runtime" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Base" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.Foundation" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.InteractiveExperiences" Version="2.7.2" />
+    <PackageVersion Include="Microsoft.WindowsAppSDK.WinUI" Version="2.7.2" />
     <PackageVersion Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.2.251219" />
-    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
+    <PackageVersion Include="CommunityToolkit.WinUI.Controls.SettingsControls" Version="8.3.261208" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.13.0" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
-    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.2" />
   </ItemGroup>
 </Project>
